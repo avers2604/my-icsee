@@ -6,7 +6,16 @@ import org.json.*;
 final class DvripSmartStatus {
     final Integer tracking,returnTime,sensitivity;
     final Boolean human,motion,beep,alarmLight,box;
+    final Integer nightVision,nightEnhance,dayNight;
+    final DvripAlarmAbilities abilities;
     DvripSmartStatus(Object track,Object person,Object detect){
+        this(track,person,detect,null,null);
+    }
+    DvripSmartStatus(Object track,Object person,Object detect,Object extended,Object system){
+        abilities=new DvripAlarmAbilities(system);
+        nightVision=DvripSmartField.NIGHT_VISION.read(extended);
+        nightEnhance=DvripSmartField.NIGHT_ENHANCE.read(extended);
+        dayNight=DvripSmartField.DAY_NIGHT.read(extended);
         JSONObject t=DvripLightingStatus.channel(track),h=DvripLightingStatus.channel(person),m=DvripLightingStatus.channel(detect);
         tracking=integer(t,"Enable",0,1);
         returnTime=integer(t,"ReturnTime",3,1800);
@@ -34,6 +43,10 @@ final class DvripSmartStatus {
             case MOTION:return motion==null?null:motion?1:0;
             case SENSITIVITY:return sensitivity;
             case BEEP:return beep==null?null:beep?1:0;
+            case ALARM_LIGHT:return !abilities.light||alarmLight==null?null:alarmLight?1:0;
+            case NIGHT_VISION:return nightVision;
+            case NIGHT_ENHANCE:return nightEnhance;
+            case DAY_NIGHT:return dayNight;
             default:return null;
         }
     }

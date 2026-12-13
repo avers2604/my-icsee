@@ -99,4 +99,17 @@
     <string name="smart_range">Allowed value: %1$d–%2$d</string>
     <string name="smart_invalid_value">Enter a different value within the allowed range.</string>
     <string name="smart_change_confirm">%1$s: %2$s → %3$s. Apply this setting? The camera may move or change its alarm behavior. Other fields are not intentionally changed.</string>
+    <string name="smart_field_alarm_light">Alarm light</string>
+    <string name="smart_field_night_vision">Night vision (OpenDNC)</string>
+    <string name="smart_field_night_enhance">Night enhancement</string>
+    <string name="smart_field_day_night">Day/night mode</string>
+    <string name="night_auto">Automatic</string>
+    <string name="night_day">Day</string>
+    <string name="night_night">Night</string>
+    <string name="night_schedule">Scheduled</string>
+    <string name="siren_on">Start siren</string>
+    <string name="siren_off">Stop siren</string>
+    <string name="siren_confirm_on">Start the camera siren? It may be loud. The device does not report its actual siren state or duration.</string>
+    <string name="siren_confirm_off">Send a command to stop the siren?</string>
+    <string name="siren_ack">Camera acknowledged the command. Actual siren state is not verified. Use Stop siren if needed.</string>
 </resources>

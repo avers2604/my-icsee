@@ -58,8 +58,14 @@ final class DvripSmartDialog implements AutoCloseable {
         for(DvripSmartField field:DvripSmartField.values()){
             Integer value=s.value(field);if(value==null)continue;
             Button edit=new Button(activity);edit.setAllCaps(false);
-            edit.setText(activity.getString(label(field))+" · "+(field.toggle()?flag(value==1):number(value)));
+            edit.setText(activity.getString(label(field))+" · "+(display(field,value)));
             form.addView(edit);edit.setOnClickListener(v->editValue(u,p,field,value));
+        }
+        if(s.abilities.siren){
+            for(boolean on:new boolean[]{true,false}){
+                Button siren=new Button(activity);siren.setAllCaps(false);siren.setText(on?R.string.siren_on:R.string.siren_off);
+                form.addView(siren);siren.setOnClickListener(v->confirmSiren(u,p,on));
+            }
         }
         ScrollView scroll=new ScrollView(activity);scroll.addView(form);
         replace(builder().setView(scroll).setNegativeButton(android.R.string.cancel,null).create());
@@ -73,10 +79,22 @@ final class DvripSmartDialog implements AutoCloseable {
             case MOTION:return R.string.smart_field_motion;
             case SENSITIVITY:return R.string.smart_field_sensitivity;
             case BEEP:return R.string.smart_field_beep;
+            case ALARM_LIGHT:return R.string.smart_field_alarm_light;
+            case NIGHT_VISION:return R.string.smart_field_night_vision;
+            case NIGHT_ENHANCE:return R.string.smart_field_night_enhance;
+            case DAY_NIGHT:return R.string.smart_field_day_night;
             default:throw new IllegalArgumentException("Unknown field");
         }
     }
+    private String display(DvripSmartField field,int value){
+        if(field==DvripSmartField.DAY_NIGHT)return activity.getString(new int[]{R.string.night_auto,R.string.night_day,R.string.night_night,R.string.night_schedule}[value]);
+        return field.toggle()?flag(value==1):number(value);
+    }
     private void editValue(String u,String p,DvripSmartField field,int expected){
+        if(field==DvripSmartField.DAY_NIGHT){
+            String[] options=new String[4];for(int i=0;i<4;i++)options[i]=display(field,i);
+            replace(builder().setSingleChoiceItems(options,expected,(di,target)->{if(target!=expected)confirm(u,p,field,expected,target);}).setNegativeButton(android.R.string.cancel,null).create());return;
+        }
         if(field.toggle()){confirm(u,p,field,expected,1-expected);return;}
         EditText value=new EditText(activity);value.setInputType(InputType.TYPE_CLASS_NUMBER);
         value.setSingleLine(true);value.setSaveEnabled(false);
@@ -94,7 +112,7 @@ final class DvripSmartDialog implements AutoCloseable {
         });
     }
     private void confirm(String u,String p,DvripSmartField field,int expected,int target){
-        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label(field)),field.toggle()?flag(expected==1):number(expected),field.toggle()?flag(target==1):number(target))).setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
+        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label(field)),display(field,expected),display(field,target))).setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;working();
@@ -107,6 +125,22 @@ final class DvripSmartDialog implements AutoCloseable {
                         result==DvripLightingClient.Change.NOT_SENT?R.string.smart_not_sent:R.string.smart_uncertain);});
                 }catch(Exception e){failure(e);}
             },"MyICSee-smart-write").start();
+        });
+    }
+    private void confirmSiren(String u,String p,boolean on){
+        replace(builder().setMessage(on?R.string.siren_confirm_on:R.string.siren_confirm_off).setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
+        if(dialog==null)return;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(closed)return;working();
+            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            new Thread(()->{
+                try{
+                    if(closed)return;
+                    DvripLightingClient.SirenResult result=current.setSiren(u,p,on);
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(result==DvripLightingClient.SirenResult.ACKNOWLEDGED?R.string.siren_ack:
+                        result==DvripLightingClient.SirenResult.NOT_SENT?R.string.smart_not_sent:R.string.smart_uncertain);});
+                }catch(Exception e){failure(e);}
+            },"MyICSee-siren").start();
         });
     }
     private void working(){replace(builder().setMessage(R.string.camera_dvrip_loading).setNegativeButton(android.R.string.cancel,null).create());}

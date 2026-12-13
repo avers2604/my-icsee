@@ -10,7 +10,11 @@ enum DvripSmartField {
     BOX(DvripLightingWire.Section.HUMAN,"ShowTrack",true,0,1,false),
     MOTION(DvripLightingWire.Section.MOTION,"Enable",true,0,1,false),
     SENSITIVITY(DvripLightingWire.Section.MOTION,"Level",false,1,6,false),
-    BEEP(DvripLightingWire.Section.MOTION,"BeepEnable",true,0,1,true);
+    BEEP(DvripLightingWire.Section.MOTION,"BeepEnable",true,0,1,true),
+    ALARM_LIGHT(DvripLightingWire.Section.MOTION,"AlarmOutEnable",true,0,1,true),
+    NIGHT_VISION(DvripLightingWire.Section.EXTENDED,"OpenDNC",true,0,1,false),
+    NIGHT_ENHANCE(DvripLightingWire.Section.EXTENDED,"NightEnhance",true,0,1,false),
+    DAY_NIGHT(DvripLightingWire.Section.EXTENDED,"SwitchMode",false,0,3,false);
 
     final DvripLightingWire.Section section;
     final String key;
@@ -23,7 +27,9 @@ enum DvripSmartField {
     boolean toggle(){return min==0&&max==1;}
     private JSONObject object(Object root){
         JSONObject channel=DvripLightingStatus.channel(root);
-        return channel==null?null:nested?channel.optJSONObject("EventHandler"):channel;
+        if(channel==null)return null;
+        if(this==DAY_NIGHT)return DvripLightingStatus.channel(channel.opt("DayNightSwitch"));
+        return nested?channel.optJSONObject("EventHandler"):channel;
     }
     Integer read(Object root){
         JSONObject obj=object(root);

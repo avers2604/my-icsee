@@ -99,4 +99,17 @@
     <string name="smart_range">Допустимое значение: %1$d–%2$d</string>
     <string name="smart_invalid_value">Введите другое значение в допустимом диапазоне.</string>
     <string name="smart_change_confirm">%1$s: %2$s → %3$s. Применить настройку? Камера может начать движение или изменить поведение сигнализации. Остальные поля намеренно не изменяются.</string>
+    <string name="smart_field_alarm_light">Световая тревога</string>
+    <string name="smart_field_night_vision">Ночное видение (OpenDNC)</string>
+    <string name="smart_field_night_enhance">Ночное усиление</string>
+    <string name="smart_field_day_night">Режим день/ночь</string>
+    <string name="night_auto">Автоматически</string>
+    <string name="night_day">День</string>
+    <string name="night_night">Ночь</string>
+    <string name="night_schedule">По расписанию</string>
+    <string name="siren_on">Включить сирену</string>
+    <string name="siren_off">Выключить сирену</string>
+    <string name="siren_confirm_on">Включить сирену камеры? Возможен громкий звук. Камера не сообщает фактическое состояние и длительность сирены.</string>
+    <string name="siren_confirm_off">Отправить команду выключения сирены?</string>
+    <string name="siren_ack">Камера подтвердила команду. Фактическое состояние сирены не проверено. При необходимости используйте выключение сирены.</string>
 </resources>

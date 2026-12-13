@@ -9,7 +9,7 @@ import org.json.JSONObject;
 
 /** Small, single-use DVRIP-Web subset. Login, named lighting reads and one typed white-light write. */
 final class DvripLightingWire {
-    static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,MAX=32768;
+    static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,ABILITY=1360,ABILITY_REPLY=1361,SIREN=4000,SIREN_REPLY=4001,MAX=32768;
     enum Section {
         PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
         TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect");
@@ -23,7 +23,7 @@ final class DvripLightingWire {
         return out.toString();
     }
     static byte[] encode(int session,int sequence,int id,String json)throws IOException{
-        if(!((id==LOGIN&&session==0&&sequence==0)||(id==READ&&session!=0&&sequence>=1&&sequence<=3)))
+        if(!((id==LOGIN&&session==0&&sequence==0)||(id==READ&&session!=0&&sequence>=1&&sequence<=5)))
             throw new IOException("DVRIP request denied");
         return encodeFrame(session,sequence,id,json);
     }
@@ -40,13 +40,28 @@ final class DvripLightingWire {
         return encodeSmartWrite(session,DvripSmartField.TRACKING,fresh,expected,target);
     }
     static byte[] encodeSmartWrite(int session,DvripSmartField field,Object fresh,int expected,int target)throws Exception{
-        if(session==0||field==null)throw new IOException("DVRIP session or field");
+        return encodeSmartWrite(session,2,field,fresh,expected,target);
+    }
+    static byte[] encodeSmartWrite(int session,int sequence,DvripSmartField field,Object fresh,int expected,int target)throws Exception{
+        if(session==0||field==null||(sequence!=2&&sequence!=3))throw new IOException("DVRIP session or field");
         Object patched=field.patch(fresh,expected,target);
         if(patched==null)throw new IOException("DVRIP smart transition denied");
         String key=field.section.key;
         JSONObject envelope=new JSONObject().put("Name",key).put(key,patched)
             .put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
-        return encodeFrame(session,2,WRITE,envelope.toString());
+        return encodeFrame(session,sequence,WRITE,envelope.toString());
+    }
+    static byte[] encodeAbility(int session,int sequence)throws Exception{
+        if(session==0||(sequence!=1&&sequence!=5))throw new IOException("Ability request denied");
+        JSONObject query=new JSONObject().put("Name","SystemFunction").put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
+        return encodeFrame(session,sequence,ABILITY,query.toString());
+    }
+    static byte[] encodeSiren(int session,boolean on)throws Exception{
+        if(session==0)throw new IOException("DVRIP session");
+        JSONObject body=new JSONObject().put("Type","ManuIntelAlarm").put("msg",on?"0x00000001":"0x00000000")
+            .put("P1","0x00000000").put("P2","0x00000000");
+        JSONObject envelope=new JSONObject().put("Name","OPRemoteCtrl").put("SessionID",String.format(Locale.ROOT,"0x%08x",session)).put("OPRemoteCtrl",body);
+        return encodeFrame(session,2,SIREN,envelope.toString());
     }
     private static byte[] encodeFrame(int session,int sequence,int id,String json)throws IOException{
         byte[] bytes=json.getBytes(StandardCharsets.UTF_8);
@@ -67,7 +82,7 @@ final class DvripLightingWire {
         int magic=b.get()&255,type=b.get()&255;short reserved=b.getShort();
         int sid=b.getInt(),seq=b.getInt();short reserved2=b.getShort();int id=b.getShort()&65535,len=b.getInt();
         if(magic!=255||(type!=0&&type!=1)||reserved!=0||reserved2!=0||id!=expectedId||seq!=sequence||
-            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==WRITE_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
+            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
         byte[] payload=new byte[len];in.readFully(payload);
         if(payload[len-1]!=0)throw new IOException("DVRIP terminator");
         int end=len-1;if(end>0&&payload[end-1]==10)end--;

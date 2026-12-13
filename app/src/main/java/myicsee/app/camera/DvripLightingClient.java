@@ -114,7 +114,33 @@ final class DvripLightingClient implements AutoCloseable {
             Object track=readConfig(s,network,sid,session,1,DvripLightingWire.Section.TRACK);
             Object human=readConfig(s,network,sid,session,2,DvripLightingWire.Section.HUMAN);
             Object motion=readConfig(s,network,sid,session,3,DvripLightingWire.Section.MOTION);
-            check(network);return new DvripSmartStatus(track,human,motion);
+            Object extended=readConfig(s,network,sid,session,4,DvripLightingWire.Section.EXTENDED);
+            Object system=readAbilities(s,network,sid,5);
+            check(network);return new DvripSmartStatus(track,human,motion,extended,system);
+        });
+    }
+    private Object readAbilities(Socket s,Network network,int sid,int seq)throws Exception{
+        check(network);
+        s.getOutputStream().write(DvripLightingWire.encodeAbility(sid,seq));s.getOutputStream().flush();
+        DvripLightingWire.Frame frame=DvripLightingWire.read(s.getInputStream(),DvripLightingWire.ABILITY_REPLY,seq);
+        JSONObject reply=object(frame);
+        if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!"SystemFunction".equals(reply.optString("Name","")))throw new IOException("Ability response mismatch");
+        int ret=reply.optInt("Ret",-1);
+        return ret==100||ret==515?reply.opt("SystemFunction"):null;
+    }
+    enum SirenResult { ACKNOWLEDGED, NOT_SENT, UNCERTAIN }
+    SirenResult setSiren(String user,String password,boolean on)throws Exception{
+        return session(user,password,(s,network,sid,session)->{
+            if(!new DvripAlarmAbilities(readAbilities(s,network,sid,1)).siren)return SirenResult.NOT_SENT;
+            byte[] request=DvripLightingWire.encodeSiren(sid,on);check(network);
+            try{
+                s.getOutputStream().write(request);s.getOutputStream().flush();
+                DvripLightingWire.Frame frame=DvripLightingWire.read(s.getInputStream(),DvripLightingWire.SIREN_REPLY,2);
+                JSONObject reply=object(frame);
+                if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!"OPRemoteCtrl".equals(reply.optString("Name","")))return SirenResult.UNCERTAIN;
+                int ret=reply.optInt("Ret",-1);
+                return ret==100||ret==515?SirenResult.ACKNOWLEDGED:SirenResult.UNCERTAIN;
+            }catch(Exception uncertain){return SirenResult.UNCERTAIN;}
         });
     }
     Change setTracking(String username,String password,int expected,int target)throws Exception{
@@ -124,15 +150,20 @@ final class DvripLightingClient implements AutoCloseable {
         if(field==null||!field.valid(expected)||!field.valid(target)||expected==target)return Change.NOT_SENT;
         return session(username,password,(s,network,sid,session)->{
             DvripLightingWire.Section section=field.section;
-            Object fresh=readConfig(s,network,sid,session,1,section);
+            int readSeq=1;
+            if(field==DvripSmartField.ALARM_LIGHT){
+                if(!new DvripAlarmAbilities(readAbilities(s,network,sid,1)).light)return Change.NOT_SENT;
+                readSeq=2;
+            }
+            Object fresh=readConfig(s,network,sid,session,readSeq,section);
             if(!Integer.valueOf(expected).equals(field.read(fresh)))return Change.NOT_SENT;
-            byte[] request=DvripLightingWire.encodeSmartWrite(sid,field,fresh,expected,target);
+            byte[] request=DvripLightingWire.encodeSmartWrite(sid,readSeq+1,field,fresh,expected,target);
             check(network);
             try{
                 s.getOutputStream().write(request);s.getOutputStream().flush();
-                JSONObject ack=checkedReply(DvripLightingWire.read(s.getInputStream(),DvripLightingWire.WRITE_REPLY,2),sid,section);
+                JSONObject ack=checkedReply(DvripLightingWire.read(s.getInputStream(),DvripLightingWire.WRITE_REPLY,readSeq+1),sid,section);
                 if(ack.optInt("Ret",-1)!=100)return Change.UNCERTAIN;
-                Object observed=readConfig(s,network,sid,session,3,section);
+                Object observed=readConfig(s,network,sid,session,readSeq+2,section);
                 check(network);
                 return Integer.valueOf(target).equals(field.read(observed))?Change.VERIFIED:Change.UNCERTAIN;
             }catch(Exception uncertain){return Change.UNCERTAIN;}
