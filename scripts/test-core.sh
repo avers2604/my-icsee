@@ -14,3 +14,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.LensPairTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ActiveLensTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ChannelPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.QualityProfilesTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.XmArchiveTestKt

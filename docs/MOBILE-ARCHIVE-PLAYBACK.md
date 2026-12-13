@@ -1,0 +1,10 @@
+# SD archive playback: media parser foundation
+Sources (MIT notice already retained in licenses/ICSEE-ANDROID-MIT.txt):
+- https://github.com/voidnullvalue/Icsee-android/blob/8d29e55a16b78b4e28d903c3ce004bd661cb3ce0/app/src/main/kotlin/com/voidnullvalue/icseelocal/recordings/XmMediaDemuxer.kt
+- https://github.com/voidnullvalue/Icsee-android/blob/8d29e55a16b78b4e28d903c3ce004bd661cb3ce0/app/src/main/kotlin/com/voidnullvalue/icseelocal/recordings/DvripPlaybackSession.kt
+## Implemented
+Adapted the upstream length-delimited XM framing to a pure JVM parser. FC video configuration/picture, FD subsequent picture, FA A-law or unsupported audio, F9 metadata; three/four-byte prefix; arbitrary chunk boundaries, packed camera-local time, H.264/H.265 codec metadata, resolution/FPS, bounded memory and strict frame lengths. No leading-partial resynchronization in this initial version: invalid input aborts the operation and the parser must be discarded. No codec validation or Annex-B assembly yet. Payloads are not rendered or persisted. Existing archive UI is unchanged.
+## Verified
+Local focused kotlinc RED (unresolved references), GREEN (12 assertions on synthetic frames including byte-at-a-time feed, timestamp, codec and malformed input). Full repository suite and Android compilation not run here. No APK assembled.
+## Next integration
+Use upstream OPPlayBack Claim (1424/1425), Start (1420/1421), media 1422, end 1423, Stop (1420) with an authenticated dedicated socket and explicit catalog entry/channel/time interval, only after fresh validation. Enforce operation/session correlation, cancellation, read deadline and byte budget; no reuse of configuration socket for media. Port RecordingVideoAssembler and test SPS/PPS/VPS, multi-slice pictures and keyframe gating before feeding Android MediaCodec. Audio playback via G.711 and AudioTrack requires further testing. Avoid claiming support for encrypted playback until compatible with real firmware. Then connect timeline/player with explicit pause/seek/stop and no automatic downloads. User-device interoperability, real recordings, thumbnails and export remain unverified/unimplemented.
