@@ -6,3 +6,4 @@ trap 'rm -rf "$tmp"' EXIT
 kotlinc core/src/main/kotlin/myicsee/core/*.kt core/src/test/kotlin/myicsee/core/*.kt -include-runtime -d "$tmp/core-test.jar"
 java -cp "$tmp/core-test.jar" myicsee.core.CoreTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DiscoveryTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ProfileSelectionTestKt

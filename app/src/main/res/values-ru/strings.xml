@@ -7,4 +7,23 @@
     <string name="error">Ошибка поиска. Проверьте Wi-Fi и повторите попытку.</string>
     <string name="found">Найденные устройства (без авторизации)</string>
     <string name="not_ready">Видео и расширенное управление пока не реализованы.</string>
+    <string name="saved_cameras">Мои камеры</string>
+    <string name="no_saved">Сохранённых камер пока нет.</string>
+    <string name="unreadable">Не удалось прочитать зашифрованную запись</string>
+    <string name="remove">Удалить</string>
+    <string name="configure">Настроить камеру</string>
+    <string name="camera_name">Название камеры</string>
+    <string name="username">Логин камеры</string>
+    <string name="password">Пароль камеры</string>
+    <string name="local_warning">Используйте доверенную локальную сеть. Некоторые протоколы камер не шифруются. По возможности используйте отдельную учётную запись устройства.</string>
+    <string name="approve_camera">Это моя камера. Разрешаю локальные запросы к этому адресу.</string>
+    <string name="read_profiles">Получить видеопрофили</string>
+    <string name="no_profiles">Поддерживаемые профили не найдены.</string>
+    <string name="select_profile">Выберите видеопрофиль</string>
+    <string name="save_camera">Сохранить камеру</string>
+    <string name="cancel">Отмена</string>
+    <string name="saved_ok">Камера сохранена. Просмотр видео пока недоступен.</string>
+    <string name="save_error">Не удалось сохранить или удалить локальную запись.</string>
+    <string name="setup_error">Ошибка запроса или действует ограничение повторного входа. Проверьте сеть и данные входа; повторите позже.</string>
+    <string name="remove_confirm">Удалить локальную запись камеры и данные входа? Настройки самой камеры не изменятся.</string>
 </resources>

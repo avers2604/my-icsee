@@ -7,4 +7,23 @@
     <string name="error">Discovery failed. Check Wi-Fi and try again.</string>
     <string name="found">Discovered endpoints (not authenticated)</string>
     <string name="not_ready">Video and advanced controls are not yet implemented.</string>
+    <string name="saved_cameras">My cameras</string>
+    <string name="no_saved">No saved cameras yet.</string>
+    <string name="unreadable">Unreadable encrypted record</string>
+    <string name="remove">Remove</string>
+    <string name="configure">Set up camera</string>
+    <string name="camera_name">Camera name</string>
+    <string name="username">Camera username</string>
+    <string name="password">Camera password</string>
+    <string name="local_warning">Use a trusted local network. Some camera protocols are not encrypted. Use a separate device account where available.</string>
+    <string name="approve_camera">This is my camera; I approve local requests to this address.</string>
+    <string name="read_profiles">Read video profiles</string>
+    <string name="no_profiles">No supported profiles returned.</string>
+    <string name="select_profile">Select a video profile</string>
+    <string name="save_camera">Save camera</string>
+    <string name="cancel">Cancel</string>
+    <string name="saved_ok">Camera saved. Video playback is not yet available.</string>
+    <string name="save_error">Local record could not be saved or removed.</string>
+    <string name="setup_error">Request failed or retry cooldown active. Verify credentials and network; wait before trying again.</string>
+    <string name="remove_confirm">Remove the locally saved camera and credentials? Camera settings are not changed.</string>
 </resources>
