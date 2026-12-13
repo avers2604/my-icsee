@@ -22,4 +22,17 @@ public class CameraStreamPolicyTest {
         assertNull(CameraStreamPolicy.playbackUri(camera("","secret")));
         assertEquals(camera("","").endpoint,CameraStreamPolicy.playbackUri(camera("","")));
     }
+    @Test public void nullArgumentsAndUnicodeCredentialsPreserveJavaContract(){
+        CameraProfile p=camera("viewer","secret");
+        assertFalse(CameraStreamPolicy.allows(p,null,8554));
+        assertFalse(CameraStreamPolicy.allows(null,"192.168.1.9",8554));
+        assertNull(CameraStreamPolicy.playbackUri(null));
+        for(String user:new String[]{"viewer","view@er","юзер","space user","%?/#","a+b"})
+            for(String pass:new String[]{"","p:a@ss /?","пароль","%?/#","a+b"}){
+                URI u=URI.create(CameraStreamPolicy.playbackUri(camera(user,pass)));
+                assertEquals(user+":"+pass,u.getUserInfo());assertEquals("192.168.1.9",u.getHost());
+                assertEquals(8554,u.getPort());assertEquals("/sub",u.getRawPath());
+                assertEquals("channel=1",u.getRawQuery());
+            }
+    }
 }
