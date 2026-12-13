@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import myicsee.app.R;
 import myicsee.core.ArchiveBrowse;
+import myicsee.core.ArchiveUiPolicy;
 import android.graphics.Bitmap;
 
 /** Read-only SD catalogue, one camera-local day, explicit credentials and cancel. */
@@ -40,16 +41,24 @@ final class DvripArchiveDialog implements AutoCloseable {
         f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
         f.setHint(hint);f.setText(initial);form.addView(f);return f;
     }
-    void show(){showForm(camera.user,camera.password,false,null,false);}
-    private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked){
+    void show(){showForm(camera.user,camera.password,false,null,false,0);}
+    private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked,int preferredChannel){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         if(fromEvent){TextView hint=new TextView(activity);hint.setText(activity.getString(R.string.events_archive_note)+
             (eventChannel==null?"": "\n"+activity.getString(R.string.channel_number,eventChannel)));form.addView(hint);}
         user=field(form,R.string.camera_user,false,initialUser);password=field(form,R.string.camera_password,true,initialPassword);
-        Button pick=new Button(activity);pick.setAllCaps(false);pick.setText(date.toString());form.addView(pick);
+        LinearLayout dateRow=new LinearLayout(activity);dateRow.setOrientation(LinearLayout.HORIZONTAL);form.addView(dateRow);
+        Button earlier=new Button(activity);earlier.setText("‹");earlier.setContentDescription(activity.getString(R.string.archive_previous_day));
+        Button pick=new Button(activity);pick.setAllCaps(false);pick.setText(date.toString());
+        Button later=new Button(activity);later.setText("›");later.setContentDescription(activity.getString(R.string.archive_next_day));
+        dateRow.addView(earlier);dateRow.addView(pick,new LinearLayout.LayoutParams(0,-2,1));dateRow.addView(later);
+        earlier.setOnClickListener(v->{date=ArchiveUiPolicy.shiftDay(date,-1);pick.setText(date.toString());});
+        later.setOnClickListener(v->{date=ArchiveUiPolicy.shiftDay(date,1);pick.setText(date.toString());});
+        Button today=new Button(activity);today.setAllCaps(false);today.setText(R.string.archive_today);form.addView(today);
+        today.setOnClickListener(v->{date=LocalDate.now();pick.setText(date.toString());});
         pick.setOnClickListener(v->{
             datePicker=new DatePickerDialog(activity,(view,y,m,d)->{
-                if(!closed){date=LocalDate.of(y,m+1,d);pick.setText(date.toString());}
+                if(!closed){if(y>=1970&&y<=9999){date=LocalDate.of(y,m+1,d);pick.setText(date.toString());}}
             },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());
             datePicker.show();
         });
@@ -59,23 +68,25 @@ final class DvripArchiveDialog implements AutoCloseable {
         for(int i=0;i<choices.length;i++)choices[i]=activity.getString(R.string.channel_number,i);
         ArrayAdapter<String> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,choices);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);channels.setAdapter(adapter);form.addView(channels);
         if(eventChannel!=null&&eventChannel>=0&&eventChannel<choices.length)channels.setSelection(eventChannel);
+        else if(preferredChannel>=0&&preferredChannel<choices.length)channels.setSelection(preferredChannel);
         Button detect=new Button(activity);detect.setAllCaps(false);detect.setText(R.string.channels_detect);form.addView(detect);
         detect.setOnClickListener(v->{
             if(closed)return;
             String u=user.getText().toString(),p=password.getText().toString();
             if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
-            boolean mode=compatibility.isChecked();clearFields();
+            boolean mode=compatibility.isChecked();int preferred=channels.getSelectedItemPosition();clearFields();
             replace(builder().setMessage(R.string.channels_loading).setNegativeButton(android.R.string.cancel,null).create());
             DvripLightingClient current=new DvripLightingClient(activity,camera,mode);client=current;
             new Thread(()->{
                 try{
                     if(closed)return;
                     Integer observed=current.channels(u,p);
-                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showForm(u,p,mode,observed,true);});
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showForm(u,p,mode,observed,true,preferred);});
                 }catch(Exception e){failure(e);}
             },"MyICSee-channels").start();
         });
-        replace(builder().setMessage(R.string.archive_consent).setView(form).setPositiveButton(R.string.archive_query,null)
+        ScrollView inputScroll=new ScrollView(activity);inputScroll.addView(form);
+        replace(builder().setMessage(R.string.archive_consent).setView(inputScroll).setPositiveButton(R.string.archive_query,null)
             .setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -84,6 +95,7 @@ final class DvripArchiveDialog implements AutoCloseable {
             if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
             LocalDate chosen=date;int channel=channels.getSelectedItemPosition();
             if(fromEvent&&eventChannel!=null&&eventChannel!=0&&count==null){channelInfo.setText(R.string.events_archive_detect);return;}
+            if(fromEvent&&!ArchiveUiPolicy.eventChannelMatches(eventChannel,channel)){channelInfo.setText(R.string.archive_event_channel_mismatch);return;}
             boolean useCompat=compatibility.isChecked();clearFields();
             replace(builder().setMessage(R.string.archive_loading).setNegativeButton(android.R.string.cancel,null).create());
             DvripLightingClient current=new DvripLightingClient(activity,camera,useCompat);client=current;
@@ -91,7 +103,7 @@ final class DvripArchiveDialog implements AutoCloseable {
                 try{
                     if(closed)return;
                     DvripArchiveCatalog result=current.archive(u,p,chosen,channel);
-                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showResults(chosen,channel,result,u,p,useCompat);});
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showResults(chosen,channel,result,u,p,useCompat,count);});
                 }catch(Exception e){failure(e);}
             },"MyICSee-archive").start();
         });
@@ -102,11 +114,13 @@ final class DvripArchiveDialog implements AutoCloseable {
             e instanceof DvripLightingClient.LoginDenied?(((DvripLightingClient.LoginDenied)e).code==205?R.string.dvrip_locked:R.string.dvrip_denied):R.string.archive_failed;
         activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
     }
-    private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result,String u,String p,boolean compat){
+    private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result,String u,String p,boolean compat,Integer count){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
             activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
         form.addView(summary);
+        Button changeDay=new Button(activity);changeDay.setAllCaps(false);changeDay.setText(R.string.archive_change_day);form.addView(changeDay);
+        changeDay.setOnClickListener(v->{if(closed)return;clearThumbnails();date=chosen;showForm(u,p,compat,count,count!=null,channel);});
         if(!compat){Button clear=new Button(activity);clear.setAllCaps(false);clear.setText(R.string.archive_thumbnail_clear);form.addView(clear);clear.setOnClickListener(v->clearThumbnails());}
         java.util.List<DvripArchiveCatalog.Entry> entries=result.entries();
         ArchiveDayTimeline timeline=new ArchiveDayTimeline(activity,chosen,entries);
@@ -132,20 +146,41 @@ final class DvripArchiveDialog implements AutoCloseable {
         int timelineHeight=Math.round(200*activity.getResources().getDisplayMetrics().density);
         form.addView(timeline,new LinearLayout.LayoutParams(-1,timelineHeight));
         DateTimeFormatter format=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss",Locale.ROOT);
-        for(DvripArchiveCatalog.Entry entry:entries){
+        LinearLayout pager=new LinearLayout(activity);pager.setOrientation(LinearLayout.HORIZONTAL);form.addView(pager);
+        Button previousPage=new Button(activity);previousPage.setText("‹");previousPage.setContentDescription(activity.getString(R.string.archive_previous_page));pager.addView(previousPage);
+        TextView pageInfo=new TextView(activity);pageInfo.setGravity(android.view.Gravity.CENTER);pager.addView(pageInfo,new LinearLayout.LayoutParams(0,-2,1));
+        Button nextPage=new Button(activity);nextPage.setText("›");nextPage.setContentDescription(activity.getString(R.string.archive_next_page));pager.addView(nextPage);
+        LinearLayout rows=new LinearLayout(activity);rows.setOrientation(LinearLayout.VERTICAL);form.addView(rows);
+        int[] page={0};int pages=ArchiveUiPolicy.pages(entries.size());
+        Runnable render=()->{
+            clearThumbnails();rows.removeAllViews();
+            pageInfo.setText(activity.getString(R.string.archive_page,page[0]+1,pages));
+            previousPage.setEnabled(page[0]>0);nextPage.setEnabled(page[0]+1<pages);
+            for(int index:ArchiveUiPolicy.indices(entries.size(),page[0])){
+            DvripArchiveCatalog.Entry entry=entries.get(index);
+            LinearLayout card=new LinearLayout(activity);card.setOrientation(LinearLayout.VERTICAL);
+            int pad=Math.round(12*activity.getResources().getDisplayMetrics().density);
+            card.setPadding(pad,pad,pad,pad);
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xff22303e);bg.setCornerRadius(pad);
+            card.setBackground(bg);
+            LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,-2);cardParams.bottomMargin=pad;rows.addView(card,cardParams);
             TextView row=new TextView(activity);
             String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
             row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size+" · "+activity.getString(R.string.archive_duration,java.time.Duration.between(entry.begin,entry.end).getSeconds()));
-            row.setPadding(0,12,0,12);form.addView(row);
+            row.setPadding(0,0,0,pad);row.setTextColor(0xffe2e9f2);card.addView(row);
             if(!compat){
                 ImageView thumb=new ImageView(activity);thumb.setAdjustViewBounds(true);thumb.setMaxHeight(Math.round(180*activity.getResources().getDisplayMetrics().density));thumb.setVisibility(android.view.View.GONE);
-                thumb.setContentDescription(activity.getString(R.string.archive_thumbnail_action));form.addView(thumb);
-                Button capture=new Button(activity);capture.setAllCaps(false);capture.setText(R.string.archive_thumbnail_action);form.addView(capture);
+                thumb.setContentDescription(activity.getString(R.string.archive_thumbnail_action));card.addView(thumb);
+                Button capture=new Button(activity);capture.setAllCaps(false);capture.setText(R.string.archive_thumbnail_action);card.addView(capture);
                 capture.setOnClickListener(v->requestThumbnail(chosen,channel,entry,u,p,thumb));
-                Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_choose_fragment);form.addView(play);
+                Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_choose_fragment);card.addView(play);
                 play.setOnClickListener(v->openAt(chosen,channel,entry,-1,u,p));
             }
-        }
+            }
+        };
+        previousPage.setOnClickListener(v->{if(page[0]>0){page[0]--;render.run();}});
+        nextPage.setOnClickListener(v->{if(page[0]+1<pages){page[0]++;render.run();}});
+        render.run();
         ScrollView scroll=new ScrollView(activity);scroll.addView(form);
         replace(builder().setView(scroll).setPositiveButton(android.R.string.ok,null).create());
     }

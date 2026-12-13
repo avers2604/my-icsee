@@ -337,4 +337,12 @@
     <string name="archive_select_next">Stop and select fragment</string>
     <string name="archive_switching">Stopping current playback…</string>
     <string name="archive_work_busy">A previous archive operation is still releasing resources. Close this dialog and try again.</string>
+    <string name="archive_previous_day">Previous day</string>
+    <string name="archive_next_day">Next day</string>
+    <string name="archive_today">Today (phone date)</string>
+    <string name="archive_change_day">Change date or channel</string>
+    <string name="archive_event_channel_mismatch">The selected channel does not match the event. Open the archive directly to browse a different channel.</string>
+    <string name="archive_previous_page">Previous recording page</string>
+    <string name="archive_next_page">Next recording page</string>
+    <string name="archive_page">Page %1$d of %2$d</string>
 </resources>

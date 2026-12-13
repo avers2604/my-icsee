@@ -12,6 +12,7 @@ import java.time.LocalDate
 import java.util.Locale
 import myicsee.app.R
 import myicsee.core.ArchiveNavigation
+import myicsee.core.ArchiveUiPolicy
 import myicsee.core.TimelineViewport
 
 /** Zoomable day overview. Tap a reported interval; list remains accessible alternative. */
@@ -34,7 +35,7 @@ internal class ArchiveDayTimeline(context:Context, day:LocalDate, entries:List<D
     private val slop=ViewConfiguration.get(context).scaledTouchSlop
     init { contentDescription=context.getString(R.string.archive_timeline_desc) }
     fun setSelection(listener:Selection){selection=listener;isClickable=true;isFocusable=true}
-    fun zoom(direction:Int){viewport=viewport.zoom(direction);invalidate()}
+    fun zoom(direction:Int){viewport=ArchiveUiPolicy.zoom(viewport,direction,selectedSecond);invalidate()}
     fun page(direction:Int){viewport=viewport.page(direction);invalidate()}
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
@@ -60,8 +61,11 @@ internal class ArchiveDayTimeline(context:Context, day:LocalDate, entries:List<D
             canvas.drawText(String.format(Locale.ROOT,"%02d:%02d",second/3600,(second/60)%60),4*density,y(second)+4*density,paint)
         }
         selectedSecond?.takeIf{it>=viewport.start&&it<end}?.let {
-            paint.color=0xffffffff.toInt();paint.strokeWidth=2*density
+            paint.color=0xffffbf72.toInt();paint.strokeWidth=2*density
             canvas.drawLine(x,y(it),right,y(it),paint)
+            paint.textSize=12*density
+            val label=String.format(Locale.ROOT,"%02d:%02d:%02d",it/3600,it/60%60,it%60)
+            canvas.drawText(label,x+4*density,(y(it)-4*density).coerceAtLeast(top+12*density),paint)
         }
     }
     override fun onTouchEvent(event:MotionEvent):Boolean{

@@ -337,4 +337,12 @@
     <string name="archive_select_next">Остановить и выбрать фрагмент</string>
     <string name="archive_switching">Остановка текущего просмотра…</string>
     <string name="archive_work_busy">Предыдущая операция с архивом ещё освобождает ресурсы. Закройте окно и повторите запрос.</string>
+    <string name="archive_previous_day">Предыдущий день</string>
+    <string name="archive_next_day">Следующий день</string>
+    <string name="archive_today">Сегодня (дата телефона)</string>
+    <string name="archive_change_day">Изменить дату или канал</string>
+    <string name="archive_event_channel_mismatch">Выбранный канал не совпадает с каналом события. Для другого канала откройте архив напрямую.</string>
+    <string name="archive_previous_page">Предыдущая страница записей</string>
+    <string name="archive_next_page">Следующая страница записей</string>
+    <string name="archive_page">Страница %1$d из %2$d</string>
 </resources>
