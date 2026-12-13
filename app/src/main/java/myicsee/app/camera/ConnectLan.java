@@ -18,6 +18,14 @@ final class ConnectLan {
             int mask=(0xff<<(8-bits))&0xff;
             if(((a[i]^b[i])&mask)!=0)return false;
         }
-        return true;
+        // Both endpoints must be usable unicast hosts, not subnet or broadcast addresses.
+        return usableHost(a,prefix)&&usableHost(b,prefix);
+    }
+    private static boolean usableHost(byte[] address,int prefix){
+        long value=0;
+        for(byte octet:address)value=(value<<8)|(octet&255);
+        long hostMask=(1L<<(32-prefix))-1;
+        long host=value&hostMask;
+        return host!=0&&host!=hostMask;
     }
 }
