@@ -42,6 +42,9 @@ public final class CameraPreviewActivity extends Activity {
     private int selected,mode=1;
     private final Button[] modeButtons=new Button[3];
     private CameraPtzDialog ptz;
+    private CameraQualityDialog qualityDialog;
+    private CameraProfile primaryQuality,secondaryQuality;
+    private Button quality;
     private DvripLightingDialog lighting;
     private DvripSmartDialog smart;
     private DvripArchiveDialog archive;
@@ -53,7 +56,7 @@ public final class CameraPreviewActivity extends Activity {
     private ConnectivityManager manager;
     private Network network;
     private boolean started,registered,rendered,resumed;
-    private final Runnable timeout=()->stopWith(R.string.camera_preview_timeout);
+    private final Runnable timeout=()->failPrimary(R.string.camera_preview_timeout);
     private final ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
         @Override public void onLost(Network n){main.post(()->{if(started&&network!=null&&network.equals(n))stopWith(R.string.camera_preview_network);});}
         @Override public void onAvailable(Network n){check();}
@@ -103,6 +106,8 @@ public final class CameraPreviewActivity extends Activity {
         buttons.addView(retry);
         control=new Button(this);control.setText(R.string.camera_ptz);buttons.addView(control);
         control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||!target.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target);ptz.show();});
+        quality=new Button(this);quality.setAllCaps(false);quality.setText(R.string.quality_title);buttons.addView(quality);
+        quality.setOnClickListener(v->chooseQuality());
         light=new Button(this);light.setText(R.string.camera_dvrip);buttons.addView(light);
         light.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
         ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
@@ -137,7 +142,7 @@ public final class CameraPreviewActivity extends Activity {
             (index==selected&&mode==nextMode))return;
         closeControls();
         release(); // detach/release before creating the next surface or decoder
-        selected=index;mode=nextMode;camera=cameras.get(index);dual=mode==1&&camera.hasSecondLens();
+        selected=index;mode=nextMode;camera=cameras.get(index);primaryQuality=null;secondaryQuality=null;dual=mode==1&&camera.hasSecondLens();
         buildGrid();open();
     }
     private void buildGrid(){
@@ -189,14 +194,25 @@ public final class CameraPreviewActivity extends Activity {
         if(camera!=null&&!isFinishing())open();
     }
     private void open(){
-        if(!started||camera==null||player!=null)return;
-        String uri=CameraStreamPolicy.playbackUri(camera);
-        network=CameraReachability.network(this,camera);
-        if(uri==null||network==null){stopWith(uri==null?R.string.camera_preview_credentials:R.string.camera_preview_network);return;}
+        if(!started||camera==null)return;
+        Network currentNetwork=CameraReachability.network(this,camera);
+        if(currentNetwork==null||(network!=null&&!network.equals(currentNetwork))){stopWith(R.string.camera_preview_network);return;}
+        network=currentNetwork;
+        try{
+            if(!registered){manager=getSystemService(ConnectivityManager.class);manager.registerDefaultNetworkCallback(callback);registered=true;}
+            if(player==null)openPrimary();
+            if(dual&&secondFrame!=null&&secondPlayer==null&&network!=null)openSecond();
+        }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
+    }
+    private CameraProfile playbackProfile(int lens){
+        return lens==1?(secondaryQuality==null?camera.secondLens():secondaryQuality):(primaryQuality==null?camera:primaryQuality);
+    }
+    private void openPrimary(){
+        CameraProfile playback=playbackProfile(0);
+        String uri=CameraStreamPolicy.playbackUri(playback);
+        if(uri==null||network==null||!network.equals(CameraReachability.network(this,playback))){failPrimary(uri==null?R.string.camera_preview_credentials:R.string.camera_preview_network);return;}
         retry.setEnabled(false);rendered=false;status.setText(R.string.camera_preview_connecting);
         try{
-            manager=getSystemService(ConnectivityManager.class);
-            manager.registerDefaultNetworkCallback(callback);registered=true;
             ExoPlayer current=new ExoPlayer.Builder(this)
                 .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build())
                 .build();
@@ -219,7 +235,7 @@ public final class CameraPreviewActivity extends Activity {
                 }
                 @Override public void onPlaybackStateChanged(int state){
                     if(player!=current||!started)return;
-                    if(state==Player.STATE_ENDED){stopWith(R.string.camera_preview_failed);return;}
+                    if(state==Player.STATE_ENDED){failPrimary(R.string.camera_preview_failed);return;}
                     if(state==Player.STATE_BUFFERING&&rendered){
                         status.setText(R.string.camera_preview_connecting);main.removeCallbacks(timeout);main.postDelayed(timeout,12000);
                     }else if(state==Player.STATE_READY&&rendered){
@@ -227,20 +243,19 @@ public final class CameraPreviewActivity extends Activity {
                     }
                 }
                 @Override public void onPlayerError(PlaybackException error){
-                    if(player==current)stopWith(R.string.camera_preview_failed);
+                    if(player==current)failPrimary(R.string.camera_preview_failed);
                 }
             });
             RtspMediaSource source=new RtspMediaSource.Factory().setForceUseRtpTcp(true)
                 .setTimeoutMs(8000).setDebugLoggingEnabled(false)
-                .setSocketFactory(new CameraSocketFactory(this,network,camera))
+                .setSocketFactory(new CameraSocketFactory(this,network,playback))
                 .createMediaSource(MediaItem.fromUri(uri));
             current.setMediaSource(source);main.postDelayed(timeout,15000);
             current.prepare();current.play();
-            if(dual&&secondFrame!=null)openSecond();
-        }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
+        }catch(RuntimeException failure){failPrimary(R.string.camera_preview_failed);}
     }
     private void openSecond(){
-        CameraProfile secondary=camera.secondLens();
+        CameraProfile secondary=playbackProfile(1);
         if(secondary==null||secondFrame==null||network==null||!network.equals(CameraReachability.network(this,secondary))){failSecond(R.string.camera_preview_network);return;}
         String uri=CameraStreamPolicy.playbackUri(secondary);
         if(uri==null){failSecond(R.string.camera_preview_credentials);return;}
@@ -304,8 +319,33 @@ public final class CameraPreviewActivity extends Activity {
         ai.setText(dual?R.string.lens_device_ai:R.string.smart_title);
         recordings.setText(R.string.archive_title);
         CameraProfile target=activeProfile();
+        quality.setEnabled(target!=null&&target.hasOnvif()&&talking==null);
         control.setVisibility(target!=null&&target.hasOnvif()?View.VISIBLE:View.GONE);
         audio.setEnabled(talking==null&&activePlayer()!=null);
+    }
+    private void chooseQuality(){
+        if(!started||!resumed||camera==null||isInPictureInPictureMode()||pipRequested)return;
+        final CameraProfile owner=camera,anchor=activeProfile();
+        final int lens=activeLens.getIndex();
+        if(anchor==null||!anchor.hasOnvif())return;
+        closeControls();setAudio(false);
+        String expected=lens==1?owner.secondSource:owner.firstSource;
+        qualityDialog=new CameraQualityDialog(this,anchor,playbackProfile(lens),expected,result->{
+            if(!started||!resumed||camera!=owner||activeLens.getIndex()!=lens||isInPictureInPictureMode())return;
+            qualityDialog=null;
+            CameraProfile other=lens==0?(owner.hasSecondLens()?playbackProfile(1):null):playbackProfile(0);
+            if(other!=null&&other.endpoint.equals(result.endpoint)){
+                Toast.makeText(this,R.string.quality_failed,Toast.LENGTH_SHORT).show();return;
+            }
+            if(network==null||!network.equals(CameraReachability.network(this,result))){
+                Toast.makeText(this,R.string.camera_preview_network,Toast.LENGTH_SHORT).show();return;
+            }
+            setAudio(false);
+            if(lens==0){primaryQuality=result;releasePrimary();openPrimary();}
+            else{secondaryQuality=result;releaseSecond();secondRendered=false;openSecond();}
+            refreshLensControls();
+        });
+        qualityDialog.show();
     }
     private void selectLens(int next){
         if(!started||!resumed||isInPictureInPictureMode()||!dual||mode!=1||next==activeLens.getIndex())return;
@@ -367,6 +407,7 @@ public final class CameraPreviewActivity extends Activity {
         if(audio!=null)audio.setEnabled(activePlayer()!=null);
     }
     private void closeControls(){
+        if(qualityDialog!=null){qualityDialog.close();qualityDialog=null;}
         if(talkConsent!=null){talkConsent.dismiss();talkConsent=null;}
         stopTalk();
         if(ptz!=null){ptz.close();ptz=null;}
@@ -381,11 +422,23 @@ public final class CameraPreviewActivity extends Activity {
     }
     private void release(){
         stopTalk();setAudio(false);releaseSecond();
-        main.removeCallbacks(timeout);network=null;rendered=false;
+        releasePrimary();network=null;
         if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
+        secondRendered=false;activeLens.reset();refreshLensControls();
+    }
+    private void releasePrimary(){
+        main.removeCallbacks(timeout);rendered=false;
         ExoPlayer old=player;player=null;
         if(old!=null){try{old.clearVideoSurfaceView(surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
-        secondRendered=false;activeLens.reset();refreshLensControls();
+    }
+    private void failPrimary(int message){
+        if(!dual){stopWith(message);return;}
+        if(activeLens.getIndex()==0){closeControls();setAudio(false);}
+        releasePrimary();
+        if(status!=null)status.setText(message);
+        if(retry!=null)retry.setEnabled(started);
+        if(pip!=null)pip.setEnabled(false);
+        refreshLensControls();
     }
     private void enterPip(){
         if(Build.VERSION.SDK_INT<26||mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;

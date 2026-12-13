@@ -155,4 +155,8 @@
     <string name="channels_unknown">Channel count unknown. Only default channel 0 is available.</string>
     <string name="channel_number">DVRIP channel %1$d</string>
     <string name="channels_changed">Requested channel is no longer confirmed. Detect channels again.</string>
+    <string name="quality_title">Stream quality (SD / HD)</string>
+    <string name="quality_loading">Reading video profiles…</string>
+    <string name="quality_unknown">No verified quality profiles for this source. The existing stream is unchanged.</string>
+    <string name="quality_failed">Cannot switch to this profile. Choose another profile or retry.</string>
 </resources>

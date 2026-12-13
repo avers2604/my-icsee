@@ -155,4 +155,8 @@
     <string name="channels_unknown">Число каналов неизвестно. Доступен только канал 0 по умолчанию.</string>
     <string name="channel_number">Канал DVRIP %1$d</string>
     <string name="channels_changed">Выбранный канал больше не подтверждён. Определите каналы повторно.</string>
+    <string name="quality_title">Качество потока (SD / HD)</string>
+    <string name="quality_loading">Чтение видеопрофилей…</string>
+    <string name="quality_unknown">Нет подтверждённых профилей качества для этого источника. Текущий поток не изменён.</string>
+    <string name="quality_failed">Не удалось переключиться на этот профиль. Выберите другой профиль или повторите попытку.</string>
 </resources>
