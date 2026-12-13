@@ -1,8 +1,8 @@
-name: Android validation without APK
+name: First hardware-test APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [test/first-apk]
 permissions:
   contents: read
 jobs:
@@ -49,3 +49,29 @@ jobs:
         run: |
           gradle --no-daemon :app:writeRuntimeInventory
           python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/runtime-maven.txt
+
+      - name: Assemble first hardware-test APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify installable APK and create checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools_dir="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p test-package
+          install -m 0644 app/build/outputs/apk/debug/app-debug.apk test-package/MyICSee-0.1.0-hardware-test.apk
+          cd test-package
+          "$tools_dir/apksigner" verify --verbose --print-certs --min-sdk-version 30 MyICSee-0.1.0-hardware-test.apk | tee signature.txt
+          "$tools_dir/aapt" dump badging MyICSee-0.1.0-hardware-test.apk > manifest-badging.txt
+          grep -F "package: name='myicsee.app' versionCode='1' versionName='0.1.0-dev'" manifest-badging.txt
+          grep -Fx "sdkVersion:'30'" manifest-badging.txt
+          grep -Fx "targetSdkVersion:'35'" manifest-badging.txt
+          sha256sum MyICSee-0.1.0-hardware-test.apk | tee SHA256SUMS.txt
+          printf 'Commit: %s\nWorkflow run: %s\nSigning: ephemeral CI debug key; hardware testing only.\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > build-info.txt
+      - name: Upload hardware-test package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MyICSee-0.1.0-hardware-test
+          path: test-package/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

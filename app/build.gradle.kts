@@ -41,13 +41,16 @@ tasks.register("writeRuntimeInventory") {
     outputs.file(destination)
     outputs.upToDateWhen { false }
     doLast {
-        val result = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
-        check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
-            "Unresolved runtime dependency"
-        }
-        val rows = result.allComponents.mapNotNull {
-            val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
-            id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+        // The hardware test APK is debug-signed; check both actual runtime graphs.
+        val rows = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath").flatMap { variant ->
+            val result = configurations.getByName(variant).incoming.resolutionResult
+            check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
+                "Unresolved runtime dependency in "+variant
+            }
+            result.allComponents.mapNotNull {
+                val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+                id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+            }
         }.distinct().sorted()
         check(rows.isNotEmpty()) { "Empty runtime inventory" }
         destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
