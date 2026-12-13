@@ -35,6 +35,7 @@ public final class CameraPreviewActivity extends Activity {
     private CameraPtzDialog ptz;
     private DvripLightingDialog lighting;
     private DvripSmartDialog smart;
+    private DvripArchiveDialog archive;
     private TextView title;
     private LinearLayout layout,buttons;
     private int pad;
@@ -89,6 +90,8 @@ public final class CameraPreviewActivity extends Activity {
         light.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
         Button ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
         ai.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
+        Button recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
+        recordings.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
@@ -257,6 +260,7 @@ public final class CameraPreviewActivity extends Activity {
         if(ptz!=null){ptz.close();ptz=null;}
         if(lighting!=null){lighting.close();lighting=null;}
         if(smart!=null){smart.close();smart=null;}
+        if(archive!=null){archive.close();archive=null;}
     }
     private void stopWith(int message){
         closeControls();

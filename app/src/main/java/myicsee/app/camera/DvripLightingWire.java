@@ -9,7 +9,7 @@ import org.json.JSONObject;
 
 /** Small, single-use DVRIP-Web subset. Login, named lighting reads and one typed white-light write. */
 final class DvripLightingWire {
-    static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,ABILITY=1360,ABILITY_REPLY=1361,SIREN=4000,SIREN_REPLY=4001,MAX=32768;
+    static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,ABILITY=1360,ABILITY_REPLY=1361,SIREN=4000,SIREN_REPLY=4001,FILE_QUERY=1440,FILE_REPLY=1441,MAX=32768;
     enum Section {
         PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
         TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect");
@@ -63,6 +63,14 @@ final class DvripLightingWire {
         JSONObject envelope=new JSONObject().put("Name","OPRemoteCtrl").put("SessionID",String.format(Locale.ROOT,"0x%08x",session)).put("OPRemoteCtrl",body);
         return encodeFrame(session,2,SIREN,envelope.toString());
     }
+    static byte[] encodeArchive(int sid,int seq,java.time.LocalDate day,String codec)throws Exception{
+        if(sid==0||seq<1||seq>4||day==null||(!"h264".equals(codec)&&!"h265".equals(codec)))throw new IOException("Archive query denied");
+        JSONObject query=new JSONObject().put("BeginTime",DvripArchiveCatalog.wireTime(day.atStartOfDay()))
+            .put("EndTime",DvripArchiveCatalog.wireTime(day.plusDays(1).atStartOfDay().minusSeconds(1)))
+            .put("Channel",0).put("DriverTypeMask","0x0000FFFF").put("Event","*").put("Type",codec).put("StreamType","0x00000000");
+        JSONObject envelope=new JSONObject().put("Name","OPFileQuery").put("SessionID",String.format(Locale.ROOT,"0x%08x",sid)).put("OPFileQuery",query);
+        return encodeFrame(sid,seq,FILE_QUERY,envelope.toString());
+    }
     private static byte[] encodeFrame(int session,int sequence,int id,String json)throws IOException{
         byte[] bytes=json.getBytes(StandardCharsets.UTF_8);
         if(bytes.length<2||bytes.length>MAX-2)throw new IOException("DVRIP length");
@@ -82,7 +90,7 @@ final class DvripLightingWire {
         int magic=b.get()&255,type=b.get()&255;short reserved=b.getShort();
         int sid=b.getInt(),seq=b.getInt();short reserved2=b.getShort();int id=b.getShort()&65535,len=b.getInt();
         if(magic!=255||(type!=0&&type!=1)||reserved!=0||reserved2!=0||id!=expectedId||seq!=sequence||
-            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==DvripTalkWire.CLAIM_REPLY&&sequence==1)&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
+            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==FILE_REPLY&&sequence>=1&&sequence<=4)&&!(id==DvripTalkWire.CLAIM_REPLY&&sequence==1)&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
         byte[] payload=new byte[len];in.readFully(payload);
         if(payload[len-1]!=0)throw new IOException("DVRIP terminator");
         int end=len-1;if(end>0&&payload[end-1]==10)end--;

@@ -125,4 +125,13 @@
     <string name="talk_failed">Голосовая связь недоступна или прервана. Проверьте данные входа, сеть и поддержку классического DVRIP.</string>
     <string name="talk_sent">Аудиопакеты отправлены. Воспроизведение динамиком не подтверждено.</string>
     <string name="talk_stopped">Микрофон выключен.</string>
+    <string name="archive_title">Архив SD-карты</string>
+    <string name="archive_consent">Чтение списка записей только этой камеры. Выберите день по местному времени камеры. Видео не скачивается и не удаляется.</string>
+    <string name="archive_query">Найти записи</string>
+    <string name="archive_loading">Чтение каталога записей…</string>
+    <string name="archive_count">Найдено записей: %1$d</string>
+    <string name="archive_partial">Неполный результат: часть запросов не выполнена или камера ограничила выдачу. Некоторые записи могут отсутствовать.</string>
+    <string name="archive_bounded">Ограниченный поиск завершён. Прошивка всё ещё может пропускать записи.</string>
+    <string name="archive_no_playback">Воспроизведение и экспорт в этой версии пока недоступны.</string>
+    <string name="archive_failed">Не удалось подключиться к каталогу записей.</string>
 </resources>

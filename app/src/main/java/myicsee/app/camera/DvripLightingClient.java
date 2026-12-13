@@ -183,6 +183,31 @@ final class DvripLightingClient implements AutoCloseable {
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
     }
+    DvripArchiveCatalog archive(String username,String password,java.time.LocalDate day)throws Exception{
+        if(day==null)throw new IOException("Missing archive day");
+        return session(username,password,(s,network,sid,session)->{
+            DvripArchiveCatalog result=new DvripArchiveCatalog(day);
+            int sequence=0;
+            for(java.time.LocalDate date:new java.time.LocalDate[]{day,day.minusDays(1)}){
+                for(String codec:new String[]{"h264","h265"}){
+                    try{
+                        check(network);int seq=++sequence;
+                        sendPacket(s,DvripLightingWire.encodeArchive(sid,seq,date,codec));
+                        DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.FILE_REPLY,seq);
+                        JSONObject reply=object(frame);
+                        if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid)
+                            throw new IOException("Archive session mismatch");
+                        String name=reply.optString("Name","");
+                        int ret=reply.optInt("Ret",-1);
+                        if(!"OPFileQuery".equals(name)&&!"FileList".equals(name)&&!(name.isEmpty()&&(ret==109||ret==119)))
+                            throw new IOException("Archive reply mismatch");
+                        result.accept(reply,date,codec);
+                    }catch(Exception failure){result.incomplete();return result;}
+                }
+            }
+            return result;
+        });
+    }
     interface TalkListener { void recording(); }
     int talk(String username,String password,TalkListener listener)throws Exception{
         if(compatibilityMode||closed)throw new IOException("Talk requires a dedicated classic session");

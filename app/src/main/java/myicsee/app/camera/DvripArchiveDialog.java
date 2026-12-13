@@ -1,0 +1,82 @@
+package myicsee.app.camera;
+
+import android.app.*;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.widget.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import myicsee.app.R;
+
+/** Read-only SD catalogue, one camera-local day, explicit credentials and cancel. */
+final class DvripArchiveDialog implements AutoCloseable {
+    private final Activity activity;private final CameraProfile camera;
+    private AlertDialog dialog;private EditText user,password;private LocalDate date=LocalDate.now();
+    private volatile DvripLightingClient client;private volatile boolean closed;
+    DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
+    private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
+    private void replace(AlertDialog next){
+        if(closed)return;
+        if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();}
+        dialog=next;next.setOnDismissListener(d->close());next.show();
+        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private EditText field(LinearLayout form,int hint,boolean secret,String initial){
+        EditText f=new EditText(activity);f.setSingleLine(true);f.setSaveEnabled(false);
+        f.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        f.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        f.setHint(hint);f.setText(initial);form.addView(f);return f;
+    }
+    void show(){
+        LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
+        user=field(form,R.string.camera_user,false,camera.user);password=field(form,R.string.camera_password,true,camera.password);
+        Button pick=new Button(activity);pick.setAllCaps(false);pick.setText(date.toString());form.addView(pick);
+        pick.setOnClickListener(v->new DatePickerDialog(activity,(view,y,m,d)->{
+            if(!closed){date=LocalDate.of(y,m+1,d);pick.setText(date.toString());}
+        },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth()).show());
+        CheckBox compatibility=new CheckBox(activity);compatibility.setText(R.string.dvrip_compat_mode);form.addView(compatibility);
+        replace(builder().setMessage(R.string.archive_consent).setView(form).setPositiveButton(R.string.archive_query,null)
+            .setNegativeButton(android.R.string.cancel,null).create());
+        if(dialog==null)return;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(closed)return;
+            String u=user.getText().toString(),p=password.getText().toString();
+            if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
+            LocalDate chosen=date;boolean compat=compatibility.isChecked();clearFields();
+            replace(builder().setMessage(R.string.archive_loading).setNegativeButton(android.R.string.cancel,null).create());
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compat);client=current;
+            new Thread(()->{
+                try{
+                    if(closed)return;
+                    DvripArchiveCatalog result=current.archive(u,p,chosen);
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showResults(chosen,result);});
+                }catch(Exception e){
+                    int error=e instanceof DvripLightingClient.Cooldown?R.string.dvrip_cooldown:
+                        e instanceof DvripLightingClient.LoginDenied?(((DvripLightingClient.LoginDenied)e).code==205?R.string.dvrip_locked:R.string.dvrip_denied):R.string.archive_failed;
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
+                }
+            },"MyICSee-archive").start();
+        });
+    }
+    private void showResults(LocalDate chosen,DvripArchiveCatalog result){
+        LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
+        TextView summary=new TextView(activity);summary.setText(chosen+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
+            activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(R.string.archive_no_playback));
+        form.addView(summary);
+        DateTimeFormatter format=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss",Locale.ROOT);
+        for(DvripArchiveCatalog.Entry entry:result.entries()){
+            TextView row=new TextView(activity);
+            String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
+            row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size);
+            row.setPadding(0,12,0,12);form.addView(row);
+        }
+        ScrollView scroll=new ScrollView(activity);scroll.addView(form);
+        replace(builder().setView(scroll).setPositiveButton(android.R.string.ok,null).create());
+    }
+    private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
+    private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
+    @Override public void close(){closed=true;clearFields();if(client!=null){client.close();client=null;}
+        if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
+}

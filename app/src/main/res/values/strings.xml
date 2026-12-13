@@ -125,4 +125,13 @@
     <string name="talk_failed">Talk unavailable or interrupted. Check camera credentials, local network and classic DVRIP support.</string>
     <string name="talk_sent">Audio packets sent. Speaker playback not verified.</string>
     <string name="talk_stopped">Microphone stopped.</string>
+    <string name="archive_title">SD card archive</string>
+    <string name="archive_consent">Read recording metadata from this camera only. Select the day in camera-local time. No video will be downloaded or deleted.</string>
+    <string name="archive_query">Find recordings</string>
+    <string name="archive_loading">Reading recording catalog…</string>
+    <string name="archive_count">Records found: %1$d</string>
+    <string name="archive_partial">Partial results: some requests failed or the camera returned a limited page. Missing records are possible.</string>
+    <string name="archive_bounded">Bounded catalog scan finished. Firmware may still omit recordings.</string>
+    <string name="archive_no_playback">Playback and export are not available in this version.</string>
+    <string name="archive_failed">Could not connect to the recording catalog.</string>
 </resources>
