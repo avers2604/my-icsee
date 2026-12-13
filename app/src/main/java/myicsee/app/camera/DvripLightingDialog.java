@@ -11,6 +11,7 @@ import android.widget.*;
 final class DvripLightingDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
     private AlertDialog dialog;private EditText user,password;
+    private boolean compatibilityMode;
     private volatile DvripLightingClient client;private volatile boolean closed;
     DvripLightingDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private void replace(AlertDialog next){
@@ -30,6 +31,7 @@ final class DvripLightingDialog implements AutoCloseable {
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         user=field(form,R.string.camera_user,false,camera.user);
         password=field(form,R.string.camera_password,true,camera.password);
+        CheckBox compatibility=new CheckBox(activity);compatibility.setText(R.string.dvrip_compat_mode);form.addView(compatibility);
         replace(new AlertDialog.Builder(activity).setTitle(R.string.camera_dvrip).setMessage(
             activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(form)
             .setPositiveButton(R.string.camera_dvrip_read,null).setNegativeButton(android.R.string.cancel,null).create());
@@ -38,10 +40,10 @@ final class DvripLightingDialog implements AutoCloseable {
             if(closed)return;
             String u=user.getText().toString(),p=password.getText().toString();
             if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
-            clearFields();
+            compatibilityMode=compatibility.isChecked();clearFields();
             replace(new AlertDialog.Builder(activity).setTitle(R.string.camera_dvrip).setMessage(R.string.camera_dvrip_loading)
                 .setNegativeButton(android.R.string.cancel,null).create());
-            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
             new Thread(()->{
                 DvripLightingStatus result=null; int failure=R.string.camera_dvrip_failed;
                 try{if(!closed)result=current.inspect(u,p);}catch(Exception e){failure=errorText(e);}
@@ -76,7 +78,7 @@ final class DvripLightingDialog implements AutoCloseable {
             if(closed)return;
             replace(new AlertDialog.Builder(activity).setTitle(R.string.camera_dvrip)
                 .setMessage(R.string.camera_white_changing).setNegativeButton(android.R.string.cancel,null).create());
-            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
             new Thread(()->{
                 DvripLightingClient.Change result=DvripLightingClient.Change.NOT_SENT;int failure=0;
                 try{if(!closed)result=current.setWhite(u,p,expected,target);}catch(Exception e){failure=errorText(e);}

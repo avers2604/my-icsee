@@ -21,7 +21,10 @@ final class DvripLightingClient implements AutoCloseable {
     private final Context context;private final CameraProfile camera;
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean closed;private Socket socket;
-    DvripLightingClient(Context context,CameraProfile camera){this.context=context.getApplicationContext();this.camera=camera;}
+    private final boolean compatibilityMode;
+    private DvripCompatTransport transport;
+    DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
+    DvripLightingClient(Context context,CameraProfile camera,boolean compatibilityMode){this.context=context.getApplicationContext();this.camera=camera;this.compatibilityMode=compatibilityMode;}
     private synchronized void own(Socket next)throws IOException{
         if(closed){next.close();throw new IOException("Closed");}socket=next;
     }
@@ -34,9 +37,17 @@ final class DvripLightingClient implements AutoCloseable {
         if(!(value instanceof JSONObject)||tokener.nextClean()!=0)throw new IOException("JSON response");
         return (JSONObject)value;
     }
-    private static DvripLightingWire.Frame exchange(Socket s,int session,int seq,int command,int reply,JSONObject payload)throws Exception{
-        s.getOutputStream().write(DvripLightingWire.encode(session,seq,command,payload.toString()));
-        s.getOutputStream().flush();return DvripLightingWire.read(s.getInputStream(),reply,seq);
+    private void sendPacket(Socket s,byte[] packet)throws Exception{
+        if(transport!=null)packet=transport.encode(packet);
+        else if(compatibilityMode&&((packet[14]&255)|((packet[15]&255)<<8))==DvripLightingWire.LOGIN)packet=DvripCompatTransport.plainLogin(packet);
+        s.getOutputStream().write(packet);s.getOutputStream().flush();
+    }
+    private DvripLightingWire.Frame readPacket(Socket s,int reply,int seq)throws Exception{
+        return transport==null?DvripLightingWire.read(s.getInputStream(),reply,seq):transport.read(s.getInputStream(),reply,seq);
+    }
+    private DvripLightingWire.Frame exchange(Socket s,int session,int seq,int command,int reply,JSONObject payload)throws Exception{
+        sendPacket(s,DvripLightingWire.encode(session,seq,command,payload.toString()));
+        return readPacket(s,reply,seq);
     }
     private interface SessionTask<T>{ T run(Socket socket,Network network,int sid,String session)throws Exception; }
     private <T> T session(String username,String password,SessionTask<T> task)throws Exception{
@@ -59,11 +70,12 @@ final class DvripLightingClient implements AutoCloseable {
             DvripLightingWire.Frame first=exchange(s,0,0,DvripLightingWire.LOGIN,DvripLightingWire.LOGIN_REPLY,login);
             JSONObject response=object(first);
             int ret=response.optInt("Ret",-1);
-            if(ret!=100){attempt.code=ret;throw new LoginDenied(ret);}
+            if(ret!=100&&!(compatibilityMode&&ret==515)){attempt.code=ret;throw new LoginDenied(ret);}
             int sid=DvripLightingWire.session(response.optString("SessionID",""));
             if(first.session!=0&&first.session!=sid)throw new IOException("Session mismatch");
             attempt.code=100;
             String session=String.format(Locale.ROOT,"0x%08x",sid);
+            if(compatibilityMode){check(network);transport=DvripCompatTransport.negotiate(s.getInputStream(),s.getOutputStream(),sid);check(network);}
             return task.run(s,network,sid,session);
         }finally{main.removeCallbacks(deadline);close();}
     }
@@ -100,8 +112,8 @@ final class DvripLightingClient implements AutoCloseable {
             check(network);
             // After any attempt to write, never retry, even if the answer is lost.
             try{
-                s.getOutputStream().write(request);s.getOutputStream().flush();
-                JSONObject ack=checkedReply(DvripLightingWire.read(s.getInputStream(),DvripLightingWire.WRITE_REPLY,2),sid,section);
+                sendPacket(s,request);
+                JSONObject ack=checkedReply(readPacket(s,DvripLightingWire.WRITE_REPLY,2),sid,section);
                 if(ack.optInt("Ret",-1)!=100)return Change.UNCERTAIN;
                 Object observed=readConfig(s,network,sid,session,3,section);
                 check(network);
@@ -121,8 +133,8 @@ final class DvripLightingClient implements AutoCloseable {
     }
     private Object readAbilities(Socket s,Network network,int sid,int seq)throws Exception{
         check(network);
-        s.getOutputStream().write(DvripLightingWire.encodeAbility(sid,seq));s.getOutputStream().flush();
-        DvripLightingWire.Frame frame=DvripLightingWire.read(s.getInputStream(),DvripLightingWire.ABILITY_REPLY,seq);
+        sendPacket(s,DvripLightingWire.encodeAbility(sid,seq));
+        DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.ABILITY_REPLY,seq);
         JSONObject reply=object(frame);
         if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!"SystemFunction".equals(reply.optString("Name","")))throw new IOException("Ability response mismatch");
         int ret=reply.optInt("Ret",-1);
@@ -134,8 +146,8 @@ final class DvripLightingClient implements AutoCloseable {
             if(!new DvripAlarmAbilities(readAbilities(s,network,sid,1)).siren)return SirenResult.NOT_SENT;
             byte[] request=DvripLightingWire.encodeSiren(sid,on);check(network);
             try{
-                s.getOutputStream().write(request);s.getOutputStream().flush();
-                DvripLightingWire.Frame frame=DvripLightingWire.read(s.getInputStream(),DvripLightingWire.SIREN_REPLY,2);
+                sendPacket(s,request);
+                DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.SIREN_REPLY,2);
                 JSONObject reply=object(frame);
                 if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!"OPRemoteCtrl".equals(reply.optString("Name","")))return SirenResult.UNCERTAIN;
                 int ret=reply.optInt("Ret",-1);
@@ -160,8 +172,8 @@ final class DvripLightingClient implements AutoCloseable {
             byte[] request=DvripLightingWire.encodeSmartWrite(sid,readSeq+1,field,fresh,expected,target);
             check(network);
             try{
-                s.getOutputStream().write(request);s.getOutputStream().flush();
-                JSONObject ack=checkedReply(DvripLightingWire.read(s.getInputStream(),DvripLightingWire.WRITE_REPLY,readSeq+1),sid,section);
+                sendPacket(s,request);
+                JSONObject ack=checkedReply(readPacket(s,DvripLightingWire.WRITE_REPLY,readSeq+1),sid,section);
                 if(ack.optInt("Ret",-1)!=100)return Change.UNCERTAIN;
                 Object observed=readConfig(s,network,sid,session,readSeq+2,section);
                 check(network);

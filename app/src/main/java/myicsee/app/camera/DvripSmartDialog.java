@@ -10,6 +10,7 @@ import myicsee.app.R;
 final class DvripSmartDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
     private AlertDialog dialog;private EditText user,password;
+    private boolean compatibilityMode;
     private volatile DvripLightingClient client;private volatile boolean closed;
     DvripSmartDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private void replace(AlertDialog next){
@@ -30,6 +31,7 @@ final class DvripSmartDialog implements AutoCloseable {
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         user=field(form,R.string.camera_user,false,camera.user);
         password=field(form,R.string.camera_password,true,camera.password);
+        CheckBox compatibility=new CheckBox(activity);compatibility.setText(R.string.dvrip_compat_mode);form.addView(compatibility);
         replace(builder().setMessage(activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(form)
             .setPositiveButton(R.string.smart_read,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
@@ -37,8 +39,8 @@ final class DvripSmartDialog implements AutoCloseable {
             if(closed)return;
             String u=user.getText().toString(),p=password.getText().toString();
             if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
-            clearFields();working();
-            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            compatibilityMode=compatibility.isChecked();clearFields();working();
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
             new Thread(()->{
                 try{
                     if(closed)return;
@@ -116,7 +118,7 @@ final class DvripSmartDialog implements AutoCloseable {
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;working();
-            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
             new Thread(()->{
                 try{
                     if(closed)return;
@@ -132,7 +134,7 @@ final class DvripSmartDialog implements AutoCloseable {
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;working();
-            DvripLightingClient current=new DvripLightingClient(activity,camera);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
             new Thread(()->{
                 try{
                     if(closed)return;

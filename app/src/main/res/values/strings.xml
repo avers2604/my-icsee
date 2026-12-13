@@ -112,4 +112,5 @@
     <string name="siren_confirm_on">Start the camera siren? It may be loud. The device does not report its actual siren state or duration.</string>
     <string name="siren_confirm_off">Send a command to stop the siren?</string>
     <string name="siren_ack">Camera acknowledged the command. Actual siren state is not verified. Use Stop siren if needed.</string>
+    <string name="dvrip_compat_mode">Compatibility with newer firmware (experimental XM transport)</string>
 </resources>

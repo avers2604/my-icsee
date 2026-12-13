@@ -8,3 +8,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.CoreTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DiscoveryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ProfileSelectionTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DvripAttemptGuardTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.DvripCipherTestKt
