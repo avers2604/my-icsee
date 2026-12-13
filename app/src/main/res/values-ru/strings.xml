@@ -190,4 +190,23 @@
     <string name="archive_export_running">Получение и проверка видео…</string>
     <string name="archive_export_done">MP4 сохранён в Movies/My iCSee. Только видео.</string>
     <string name="archive_export_failed">Экспорт прерван или не поддерживается. Незавершённый файл удаляется.</string>
+    <string name="events_title">События камеры</string>
+    <string name="events_notice">Наблюдение 30 секунд в открытом приложении с сохранёнными данными входа. Только классический DVRIP. Локальные оповещения не заменяют круглосуточную охрану.</string>
+    <string name="events_off">Оповещения выключены</string>
+    <string name="events_human_only">Только обнаружение человека</string>
+    <string name="events_all">Все поддерживаемые события</string>
+    <string name="events_idle">Наблюдение остановлено</string>
+    <string name="events_start">Начать наблюдение</string>
+    <string name="events_stop">Остановить наблюдение</string>
+    <string name="events_connecting">Подключение к событиям камеры…</string>
+    <string name="events_monitoring">Ожидание событий камеры</string>
+    <string name="events_finished">Интервал наблюдения завершён</string>
+    <string name="events_failed">Соединение с событиями прервано или не поддерживается</string>
+    <string name="events_empty">События пока не получены</string>
+    <string name="events_unknown_channel">Канал неизвестен</string>
+    <string name="events_human">Обнаружение человека</string>
+    <string name="events_motion">Обнаружение движения</string>
+    <string name="events_other">Другое событие камеры</string>
+    <string name="events_begin">Начало</string>
+    <string name="events_end">Окончание</string>
 </resources>

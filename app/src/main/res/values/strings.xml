@@ -190,4 +190,23 @@
     <string name="archive_export_running">Receiving and checking the video…</string>
     <string name="archive_export_done">MP4 saved in Movies/My iCSee. Video only.</string>
     <string name="archive_export_failed">Export interrupted or unsupported. Unfinished file discarded.</string>
+    <string name="events_title">Camera events</string>
+    <string name="events_notice">Observe for 30 seconds in the foreground using saved camera credentials. Classic DVRIP only. Local alerts are not continuous security monitoring.</string>
+    <string name="events_off">Alerts off</string>
+    <string name="events_human_only">Human detection only</string>
+    <string name="events_all">All supported events</string>
+    <string name="events_idle">Observation stopped</string>
+    <string name="events_start">Start observation</string>
+    <string name="events_stop">Stop observation</string>
+    <string name="events_connecting">Connecting to camera events…</string>
+    <string name="events_monitoring">Listening for camera events</string>
+    <string name="events_finished">Observation interval ended</string>
+    <string name="events_failed">Event connection interrupted or unsupported</string>
+    <string name="events_empty">No events received</string>
+    <string name="events_unknown_channel">Unknown channel</string>
+    <string name="events_human">Human detection</string>
+    <string name="events_motion">Motion detection</string>
+    <string name="events_other">Other camera alarm</string>
+    <string name="events_begin">Started</string>
+    <string name="events_end">Ended</string>
 </resources>

@@ -80,6 +80,12 @@ final class DvripLightingWire {
         JSONObject envelope=new JSONObject().put("Name","OPFileQuery").put("SessionID",String.format(Locale.ROOT,"0x%08x",sid)).put("OPFileQuery",query);
         return encodeFrame(sid,seq,FILE_QUERY,envelope.toString());
     }
+    static byte[] encodeAlarm(int session,int seq,boolean subscribe)throws Exception{
+        if(session==0||seq<1||seq>16||(subscribe&&seq!=1)||(!subscribe&&seq==1))throw new IOException("Alarm request denied");
+        JSONObject body=new JSONObject().put("Name",subscribe?"":"KeepAlive")
+            .put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
+        return encodeFrame(session,seq,subscribe?1500:1006,body.toString());
+    }
     private static byte[] encodeFrame(int session,int sequence,int id,String json)throws IOException{
         byte[] bytes=json.getBytes(StandardCharsets.UTF_8);
         if(bytes.length<2||bytes.length>MAX-2)throw new IOException("DVRIP length");

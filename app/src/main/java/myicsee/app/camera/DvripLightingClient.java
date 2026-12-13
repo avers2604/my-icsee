@@ -5,6 +5,7 @@ import android.net.Network;
 import android.os.*;
 import myicsee.core.DvripAttemptGuard;
 import myicsee.core.ChannelPolicy;
+import myicsee.core.AlarmWire;
 import myicsee.core.ArchivePlaybackWire;
 import org.json.*;
 import java.io.*;
@@ -25,7 +26,7 @@ final class DvripLightingClient implements AutoCloseable {
     private volatile boolean closed;private Socket socket;
     private final boolean compatibilityMode;
     private volatile DvripTalkCapture capture;
-    private boolean talkMode,playbackMode;
+    private boolean talkMode,playbackMode,alarmMode;
     private DvripCompatTransport transport;
     DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
     DvripLightingClient(Context context,CameraProfile camera,boolean compatibilityMode){this.context=context.getApplicationContext();this.camera=camera;this.compatibilityMode=compatibilityMode;}
@@ -65,7 +66,7 @@ final class DvripLightingClient implements AutoCloseable {
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
         Socket s=network.getSocketFactory().createSocket();own(s);
-        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:talkMode?18000:12000);
+        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:alarmMode?45000:talkMode?18000:12000);
         try{
             check(network);s.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),34567),2500);
             s.setSoTimeout(2500);check(network);
@@ -302,6 +303,75 @@ final class DvripLightingClient implements AutoCloseable {
             try{sendPacket(s,playbackCommand(sid,startSeq+1,ArchivePlaybackWire.CONTROL,session,"Stop",entry,channel,from,until));}
             catch(IOException ignored){}
             return completion;
+        });
+    }
+    interface AlarmListener {
+        void ready();
+        void event(Integer channel,String code,String status);
+    }
+    private static JSONObject alarmJson(AlarmWire.Frame frame,int sid)throws Exception{
+        byte[] body=frame.getBody();int end=body.length;
+        while(end>0&&(body[end-1]==0||body[end-1]==10||body[end-1]==13))end--;
+        String text=java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(body,0,end)).toString();
+        DvripLightingWire.validateJsonBounds(text);
+        JSONTokener tokener=new JSONTokener(text);Object value=tokener.nextValue();
+        if(!(value instanceof JSONObject)||tokener.nextClean()!=0)throw new IOException("Invalid alarm JSON");
+        JSONObject reply=(JSONObject)value;
+        if(reply.has("SessionID")&&DvripLightingWire.session(reply.optString("SessionID",""))!=sid)
+            throw new IOException("Alarm session mismatch");
+        return reply;
+    }
+    /** Dedicated foreground-only alarm subscription. Never changes the camera alarm configuration. */
+    void monitorAlarms(String username,String password,AlarmListener listener)throws Exception{
+        if(closed||compatibilityMode||listener==null)throw new IOException("Alarm mode unavailable");
+        alarmMode=true;
+        session(username,password,(s,network,sid,session)->{
+            s.setSoTimeout(1000);check(network);
+            sendPacket(s,DvripLightingWire.encodeAlarm(sid,1,true));
+            boolean subscribed=false;
+            int seq=1,pending=1;
+            long deadline=SystemClock.elapsedRealtime()+30000L;
+            long ackDeadline=SystemClock.elapsedRealtime()+5000L;
+            long heartbeat=Long.MAX_VALUE;
+            for(int frames=0;frames<2048&&SystemClock.elapsedRealtime()<deadline;frames++){
+                check(network);
+                long now=SystemClock.elapsedRealtime();
+                if(pending!=0&&now>=ackDeadline)throw new IOException("Alarm acknowledgement timeout");
+                if(subscribed&&pending==0&&now>=heartbeat){
+                    pending=++seq;sendPacket(s,DvripLightingWire.encodeAlarm(sid,seq,false));
+                    ackDeadline=SystemClock.elapsedRealtime()+5000L;
+                }
+                AlarmWire.Frame frame=AlarmWire.read(s.getInputStream(),sid);
+                if(frame==null)continue;
+                JSONObject reply=alarmJson(frame,sid);
+                int id=frame.getId();
+                if(id==AlarmWire.EVENT){
+                    if(!subscribed||!"AlarmInfo".equals(reply.optString("Name","")))continue;
+                    JSONObject body=reply.optJSONObject("AlarmInfo");
+                    if(body==null)continue;
+                    Object status=body.opt("Status"),channel=body.opt("Channel"),code=body.opt("Event");
+                    if(!(status instanceof String))continue;
+                    if(channel==JSONObject.NULL)channel=null;
+                    if(code==JSONObject.NULL)code=null;
+                    if(channel!=null&&!(channel instanceof Integer)&&!(channel instanceof Long))continue;
+                    if(channel!=null&&(((Number)channel).longValue()<0||((Number)channel).longValue()>63))continue;
+                    if(code!=null&&!(code instanceof String))continue;
+                    listener.event(channel==null?null:((Number)channel).intValue(),(String)code,(String)status);
+                    continue;
+                }
+                if(pending==0||id!=(subscribed?AlarmWire.HEARTBEAT_REPLY:AlarmWire.SUBSCRIBE_REPLY)||
+                    (frame.getSequence()!=0&&frame.getSequence()!=pending))
+                    throw new IOException("Unexpected alarm acknowledgement");
+                int ret=reply.optInt("Ret",-1);
+                if(ret!=100&&ret!=515)throw new IOException("Alarm subscription rejected");
+                pending=0;heartbeat=SystemClock.elapsedRealtime()+5000L;
+                if(!subscribed){subscribed=true;listener.ready();}
+            }
+            if(!subscribed)throw new IOException("Alarm subscription not acknowledged");
+            return null;
         });
     }
     interface TalkListener { void recording(); }

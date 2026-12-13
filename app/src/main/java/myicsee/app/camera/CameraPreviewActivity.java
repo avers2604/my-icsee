@@ -48,6 +48,7 @@ public final class CameraPreviewActivity extends Activity {
     private DvripLightingDialog lighting;
     private DvripSmartDialog smart;
     private DvripArchiveDialog archive;
+    private CameraEventsDialog events;
     private TextView title;
     private LinearLayout layout,buttons;
     private int pad;
@@ -114,6 +115,8 @@ public final class CameraPreviewActivity extends Activity {
         ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
         recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
         recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);archive=new DvripArchiveDialog(this,camera);archive.show();});
+        Button eventButton=new Button(this);eventButton.setText(R.string.events_title);buttons.addView(eventButton);
+        eventButton.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();setAudio(false);events=new CameraEventsDialog(this,camera);events.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
@@ -414,6 +417,7 @@ public final class CameraPreviewActivity extends Activity {
         if(lighting!=null){lighting.close();lighting=null;}
         if(smart!=null){smart.close();smart=null;}
         if(archive!=null){archive.close();archive=null;}
+        if(events!=null){events.close();events=null;}
     }
     private void stopWith(int message){
         closeControls();
