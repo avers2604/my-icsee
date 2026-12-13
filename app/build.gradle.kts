@@ -26,9 +26,14 @@ dependencies {
         }
     }
     testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.json)
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
@@ -41,14 +46,23 @@ tasks.register("writeRuntimeInventory") {
     outputs.file(destination)
     outputs.upToDateWhen { false }
     doLast {
-        val result = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
-        check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
-            "Unresolved runtime dependency"
-        }
-        val rows = result.allComponents.mapNotNull {
-            val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
-            id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+        val rows = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath").flatMap { variant ->
+            val result = configurations.getByName(variant).incoming.resolutionResult
+            check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
+                "Unresolved runtime dependency in "+variant
+            }
+            result.allComponents.mapNotNull {
+                val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+                id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+            }
         }.distinct().sorted()
+        check(rows.none {
+            it.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-test:") ||
+            it.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:") ||
+            it.startsWith("org.jetbrains.kotlin:kotlin-test:") ||
+            it.startsWith("org.jetbrains.kotlin:kotlin-test-junit:") ||
+            it.startsWith("junit:junit:")
+        }) { "Test-only dependency in app runtime graph" }
         check(rows.isNotEmpty()) { "Empty runtime inventory" }
         destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
         println("Resolved Maven coordinates: "+rows.size)

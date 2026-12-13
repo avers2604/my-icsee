@@ -2,7 +2,7 @@ name: Android validation without APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, migration/kotlin-first]
 permissions:
   contents: read
 jobs:
@@ -34,6 +34,10 @@ jobs:
         run: gradle --no-daemon :app:compileDebugJavaWithJavac
       - name: Run all standalone Kotlin core checks
         run: gradle --no-daemon :core:verifyCore
+      - name: Run Kotlin JUnit tests
+        run: gradle --no-daemon :core:test --tests 'myicsee.core.infrastructure.KotlinInfrastructureTest'
+      - name: Resolve Android test dependency graph
+        run: gradle --no-daemon :app:dependencies --configuration debugUnitTestRuntimeClasspath
       - name: Run Android local unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Android static analysis

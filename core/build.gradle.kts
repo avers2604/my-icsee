@@ -1,5 +1,10 @@
 plugins { alias(libs.plugins.kotlin.jvm) }
 kotlin { jvmToolchain(17) }
+dependencies {
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.coroutines.test)
+}
+tasks.test { useJUnit() }
 
 // The existing JVM tests are executable main functions, not JUnit classes.
 val coreChecks = fileTree("src/test/kotlin/myicsee/core") {
