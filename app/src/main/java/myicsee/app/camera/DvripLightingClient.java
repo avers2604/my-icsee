@@ -22,6 +22,8 @@ final class DvripLightingClient implements AutoCloseable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean closed;private Socket socket;
     private final boolean compatibilityMode;
+    private volatile DvripTalkCapture capture;
+    private boolean talkMode;
     private DvripCompatTransport transport;
     DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
     DvripLightingClient(Context context,CameraProfile camera,boolean compatibilityMode){this.context=context.getApplicationContext();this.camera=camera;this.compatibilityMode=compatibilityMode;}
@@ -39,7 +41,7 @@ final class DvripLightingClient implements AutoCloseable {
     }
     private void sendPacket(Socket s,byte[] packet)throws Exception{
         if(transport!=null)packet=transport.encode(packet);
-        else if(compatibilityMode&&((packet[14]&255)|((packet[15]&255)<<8))==DvripLightingWire.LOGIN)packet=DvripCompatTransport.plainLogin(packet);
+        else if((compatibilityMode||talkMode)&&((packet[14]&255)|((packet[15]&255)<<8))==DvripLightingWire.LOGIN)packet=DvripCompatTransport.plainLogin(packet);
         s.getOutputStream().write(packet);s.getOutputStream().flush();
     }
     private DvripLightingWire.Frame readPacket(Socket s,int reply,int seq)throws Exception{
@@ -61,7 +63,7 @@ final class DvripLightingClient implements AutoCloseable {
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
         Socket s=network.getSocketFactory().createSocket();own(s);
-        Runnable deadline=this::close;main.postDelayed(deadline,12000);
+        Runnable deadline=this::close;main.postDelayed(deadline,talkMode?18000:12000);
         try{
             check(network);s.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),34567),2500);
             s.setSoTimeout(2500);check(network);
@@ -70,7 +72,7 @@ final class DvripLightingClient implements AutoCloseable {
             DvripLightingWire.Frame first=exchange(s,0,0,DvripLightingWire.LOGIN,DvripLightingWire.LOGIN_REPLY,login);
             JSONObject response=object(first);
             int ret=response.optInt("Ret",-1);
-            if(ret!=100&&!(compatibilityMode&&ret==515)){attempt.code=ret;throw new LoginDenied(ret);}
+            if(ret!=100&&!((compatibilityMode||talkMode)&&ret==515)){attempt.code=ret;throw new LoginDenied(ret);}
             int sid=DvripLightingWire.session(response.optString("SessionID",""));
             if(first.session!=0&&first.session!=sid)throw new IOException("Session mismatch");
             attempt.code=100;
@@ -181,7 +183,44 @@ final class DvripLightingClient implements AutoCloseable {
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
     }
+    interface TalkListener { void recording(); }
+    int talk(String username,String password,TalkListener listener)throws Exception{
+        if(compatibilityMode||closed)throw new IOException("Talk requires a dedicated classic session");
+        talkMode=true;
+        return session(username,password,(s,network,sid,session)->{
+            check(network);sendPacket(s,DvripTalkWire.control(sid,true));
+            DvripLightingWire.Frame frame=readPacket(s,DvripTalkWire.CLAIM_REPLY,1);
+            JSONObject ack=object(frame);int ret=ack.optInt("Ret",-1);
+            if(frame.session!=sid||DvripLightingWire.session(ack.optString("SessionID",""))!=sid||!"OPTalk".equals(ack.optString("Name",""))||(ret!=100&&ret!=515))
+                throw new IOException("Talk claim rejected");
+            check(network);
+            DvripTalkCapture current=new DvripTalkCapture();capture=current;
+            try{
+                if(closed)throw new IOException("Talk cancelled");
+                sendPacket(s,DvripTalkWire.control(sid,false));
+                current.start();listener.recording();
+                // Drain incoming audio/acks without storing or playing them.
+                Thread drain=new Thread(()->{
+                    byte[] discard=new byte[4096];
+                    try{while(!closed){try{if(s.getInputStream().read(discard)<0){close();break;}}
+                    catch(SocketTimeoutException wait){}}}catch(IOException end){close();}
+                },"MyICSee-talk-drain");drain.setDaemon(true);drain.start();
+                long start=SystemClock.elapsedRealtime(),end=start+8000;
+                int sent=0;
+                while(!closed&&sent<DvripTalkWire.MAX_PACKETS&&SystemClock.elapsedRealtime()<end){
+                    check(network);
+                    short[] pcm=current.nextBlock(end);if(pcm==null||closed)break;
+                    long delay=start+sent*40L-SystemClock.elapsedRealtime();
+                    if(delay>0)Thread.sleep(delay);
+                    check(network);if(SystemClock.elapsedRealtime()>=end)break;
+                    try{sendPacket(s,DvripTalkWire.audio(sid,sent,pcm));sent++;}
+                    finally{java.util.Arrays.fill(pcm,(short)0);}
+                }
+                return sent;
+            }finally{current.close();capture=null;}
+        });
+    }
     @Override public synchronized void close(){
-        closed=true;if(socket!=null){try{socket.close();}catch(IOException ignored){}socket=null;}
+        closed=true;DvripTalkCapture mic=capture;if(mic!=null)mic.close();if(socket!=null){try{socket.close();}catch(IOException ignored){}socket=null;}
     }
 }

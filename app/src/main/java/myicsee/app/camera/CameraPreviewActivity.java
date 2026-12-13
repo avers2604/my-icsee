@@ -3,6 +3,9 @@ package myicsee.app.camera;
 import myicsee.app.R;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.content.Context;
 import android.net.*;
 import android.os.*;
@@ -20,7 +23,10 @@ public final class CameraPreviewActivity extends Activity {
     private ExoPlayer player;
     private SurfaceView surface;
     private TextView status;
-    private Button retry,pip,control,prev,next;
+    private Button retry,pip,control,prev,next,audio,talkButton;
+    private boolean audioOn;
+    private DvripLightingClient talking;
+    private static final int MIC_PERMISSION=71;
     private LinearLayout grid,gridControls;
     private CameraVideoFrame videoFrame;
     private final java.util.List<CameraProfile> cameras=new java.util.ArrayList<>();
@@ -36,7 +42,7 @@ public final class CameraPreviewActivity extends Activity {
     private CameraProfile camera;
     private ConnectivityManager manager;
     private Network network;
-    private boolean started,registered,rendered;
+    private boolean started,registered,rendered,resumed;
     private final Runnable timeout=()->stopWith(R.string.camera_preview_timeout);
     private final ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
         @Override public void onLost(Network n){main.post(()->{if(started&&network!=null&&network.equals(n))stopWith(R.string.camera_preview_network);});}
@@ -83,6 +89,12 @@ public final class CameraPreviewActivity extends Activity {
         light.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
         Button ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
         ai.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
+        LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
+        audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
+        talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
+        sound.addView(audio,new LinearLayout.LayoutParams(0,-2,1));sound.addView(talkButton,new LinearLayout.LayoutParams(0,-2,1));
+        audio.setOnClickListener(v->{if(started&&player!=null&&talking==null&&!isInPictureInPictureMode())setAudio(!audioOn);});
+        talkButton.setOnClickListener(v->{if(talking!=null){stopTalk();return;}requestTalk();});
         if(Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);buttons.addView(pip);pip.setOnClickListener(v->enterPip());
         }
@@ -163,9 +175,14 @@ public final class CameraPreviewActivity extends Activity {
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             current.addListener(new Player.Listener(){
+                @Override public void onTracksChanged(Tracks tracks){
+                    if(player==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
+                        setAudio(false);Toast.makeText(CameraPreviewActivity.this,R.string.audio_unavailable,Toast.LENGTH_SHORT).show();
+                    }
+                }
                 @Override public void onRenderedFirstFrame(){
                     if(player!=current||!started)return;
-                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.camera_preview_live);if(pip!=null)pip.setEnabled(mode==1);
+                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.audio_preview_live);if(pip!=null)pip.setEnabled(mode==1);
                 }
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(player==current&&videoFrame!=null)videoFrame.videoSize(size.width,size.height,size.pixelWidthHeightRatio);
@@ -191,7 +208,52 @@ public final class CameraPreviewActivity extends Activity {
             current.prepare();current.play();
         }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
     }
+    private void setAudio(boolean enabled){
+        audioOn=enabled&&player!=null;
+        if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
+        ExoPlayer current=player;if(current==null)return;
+        current.setVolume(0f);
+        current.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),audioOn);
+        current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,!audioOn).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
+        if(audioOn)current.setVolume(1f);
+    }
+    private void requestTalk(){
+        if(!started||camera==null||isInPictureInPictureMode()||isFinishing())return;
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_PERMISSION);return;
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.talk_start).setMessage(R.string.talk_consent)
+            .setPositiveButton(android.R.string.ok,(di,w)->startTalk()).setNegativeButton(android.R.string.cancel,null).show();
+    }
+    private void startTalk(){
+        if(!started||!resumed||isInPictureInPictureMode()||isFinishing()||talking!=null||
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return;
+        closeControls();setAudio(false);
+        CameraProfile chosen=camera;
+        DvripLightingClient current=new DvripLightingClient(this,chosen,false);talking=current;
+        talkButton.setText(R.string.talk_stop);audio.setEnabled(false);status.setText(R.string.talk_connecting);
+        new Thread(()->{
+            int count=0;boolean failed=false;
+            try{count=current.talk(chosen.user,chosen.password,()->runOnUiThread(()->{
+                if(talking==current)status.setText(R.string.talk_recording);
+            }));}catch(Exception e){failed=true;}
+            final int packets=count;final boolean error=failed;
+            runOnUiThread(()->{
+                if(talking!=current)return;
+                stopTalk();status.setText(error||packets==0?R.string.talk_failed:R.string.talk_sent);
+            });
+        },"MyICSee-talk").start();
+    }
+    private void stopTalk(){
+        DvripLightingClient previous=talking;talking=null;
+        if(previous!=null){previous.close();if(status!=null)status.setText(R.string.talk_stopped);}
+        if(talkButton!=null)talkButton.setText(R.string.talk_start);
+        if(audio!=null)audio.setEnabled(true);
+    }
     private void closeControls(){
+        stopTalk();
         if(ptz!=null){ptz.close();ptz=null;}
         if(lighting!=null){lighting.close();lighting=null;}
         if(smart!=null){smart.close();smart=null;}
@@ -202,6 +264,7 @@ public final class CameraPreviewActivity extends Activity {
         if(isInPictureInPictureMode())finish();
     }
     private void release(){
+        stopTalk();setAudio(false);
         main.removeCallbacks(timeout);network=null;rendered=false;
         if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
         ExoPlayer old=player;player=null;
@@ -233,8 +296,9 @@ public final class CameraPreviewActivity extends Activity {
         layout.requestApplyInsets();
         closeControls();
     }
+    @Override protected void onResume(){super.onResume();resumed=true;}
     @Override protected void onPause(){
-        closeControls();
+        resumed=false;closeControls();setAudio(false);
         super.onPause();
     }
     @Override protected void onStop(){started=false;release();super.onStop();if(!isFinishing())finish();}

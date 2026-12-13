@@ -113,4 +113,16 @@
     <string name="siren_confirm_off">Send a command to stop the siren?</string>
     <string name="siren_ack">Camera acknowledged the command. Actual siren state is not verified. Use Stop siren if needed.</string>
     <string name="dvrip_compat_mode">Compatibility with newer firmware (experimental XM transport)</string>
+    <string name="audio_enable">Listen</string>
+    <string name="audio_disable">Mute</string>
+    <string name="audio_unavailable">No supported audio track in this RTSP stream.</string>
+    <string name="audio_preview_live">Live preview</string>
+    <string name="talk_start">Talk (8 s)</string>
+    <string name="talk_stop">Stop</string>
+    <string name="talk_consent">Send microphone audio to this saved camera for up to 8 seconds? Audio is not stored. Classic DVRIP only. Incoming playback will be muted. You can stop at any time.</string>
+    <string name="talk_connecting">Connecting speaker…</string>
+    <string name="talk_recording">Microphone active · up to 8 s</string>
+    <string name="talk_failed">Talk unavailable or interrupted. Check camera credentials, local network and classic DVRIP support.</string>
+    <string name="talk_sent">Audio packets sent. Speaker playback not verified.</string>
+    <string name="talk_stopped">Microphone stopped.</string>
 </resources>

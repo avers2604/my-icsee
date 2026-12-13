@@ -113,4 +113,16 @@
     <string name="siren_confirm_off">Отправить команду выключения сирены?</string>
     <string name="siren_ack">Камера подтвердила команду. Фактическое состояние сирены не проверено. При необходимости используйте выключение сирены.</string>
     <string name="dvrip_compat_mode">Совместимость с новыми прошивками (экспериментальный транспорт XM)</string>
+    <string name="audio_enable">Слушать</string>
+    <string name="audio_disable">Без звука</string>
+    <string name="audio_unavailable">В этом RTSP-потоке нет поддерживаемой звуковой дорожки.</string>
+    <string name="audio_preview_live">Прямой эфир</string>
+    <string name="talk_start">Говорить (8 сек.)</string>
+    <string name="talk_stop">Стоп</string>
+    <string name="talk_consent">Передавать звук микрофона на сохранённую камеру до 8 секунд? Звук не сохраняется. Только классический DVRIP. Входящий звук будет отключён. Передачу можно остановить.</string>
+    <string name="talk_connecting">Подключение динамика…</string>
+    <string name="talk_recording">Микрофон включён · до 8 сек.</string>
+    <string name="talk_failed">Голосовая связь недоступна или прервана. Проверьте данные входа, сеть и поддержку классического DVRIP.</string>
+    <string name="talk_sent">Аудиопакеты отправлены. Воспроизведение динамиком не подтверждено.</string>
+    <string name="talk_stopped">Микрофон выключен.</string>
 </resources>
