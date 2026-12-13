@@ -38,3 +38,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.PlaybackBufferPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveBrowseTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveWorkTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveUiPolicyTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.PreviewLayoutPolicyTestKt

@@ -345,4 +345,6 @@
     <string name="archive_previous_page">Previous recording page</string>
     <string name="archive_next_page">Next recording page</string>
     <string name="archive_page">Page %1$d of %2$d</string>
+    <string name="preview_fullscreen">Full screen</string>
+    <string name="preview_exit_fullscreen">Exit full screen</string>
 </resources>

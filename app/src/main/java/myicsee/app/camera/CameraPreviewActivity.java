@@ -3,6 +3,7 @@ package myicsee.app.camera;
 import myicsee.app.R;
 import myicsee.core.ActiveLens;
 import myicsee.core.PlaybackBufferPolicy;
+import myicsee.core.PreviewLayoutPolicy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -52,7 +53,7 @@ public final class CameraPreviewActivity extends Activity {
     private CameraEventsDialog events;
     private CameraDiagnosticsDialog diagnostics;
     private TextView title;
-    private LinearLayout layout,buttons,header;
+    private LinearLayout layout,buttons,header,body,controlPanel;
     private ScrollView controlScroll;
     private Button focusButton;
     private boolean focusMode;
@@ -76,6 +77,7 @@ public final class CameraPreviewActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        getWindow().setDecorFitsSystemWindows(false);
         CameraVault vault=new CameraVault(this);
         String requested=getIntent().getStringExtra(EXTRA_ID);
         for(String id:vault.ids()){CameraProfile p=vault.read(id);if(p!=null)cameras.add(p);}
@@ -89,31 +91,36 @@ public final class CameraPreviewActivity extends Activity {
         layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(0xff101720);
         pad=Math.round(12*getResources().getDisplayMetrics().density);layout.setPadding(pad,pad,pad,pad);
         header=new LinearLayout(this);header.setOrientation(LinearLayout.HORIZONTAL);header.setGravity(Gravity.CENTER_VERTICAL);layout.addView(header);
-        title=new TextView(this);title.setText(camera.name);title.setTextSize(20);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title=new TextView(this);title.setText(camera.name);title.setTextSize(20);title.setAccessibilityHeading(true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        focusButton=new Button(this);focusButton.setAllCaps(false);focusButton.setText(R.string.preview_focus);
-        header.addView(focusButton);focusButton.setOnClickListener(v->{if(started&&resumed&&!isInPictureInPictureMode()){closeControls();focusMode=!focusMode;applyFocus();}});
-        gridControls=new LinearLayout(this);gridControls.setOrientation(LinearLayout.HORIZONTAL);layout.addView(gridControls);
+        focusButton=new Button(this);focusButton.setAllCaps(false);focusButton.setText(R.string.preview_fullscreen);
+        header.addView(focusButton);focusButton.setOnClickListener(v->{if(started&&resumed&&!isInPictureInPictureMode()){closeControls();setAudio(false);focusMode=!focusMode;applyFocus();}});
+        status=new TextView(this);status.setText(R.string.camera_preview_connecting);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        layout.addView(status);
+        body=new LinearLayout(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);body.addView(grid,new LinearLayout.LayoutParams(-1,0,3));
+        controlScroll=new ScrollView(this);controlScroll.setFillViewport(false);body.addView(controlScroll,new LinearLayout.LayoutParams(-1,0,2));
+        controlPanel=new LinearLayout(this);controlPanel.setOrientation(LinearLayout.VERTICAL);controlScroll.addView(controlPanel);
+        gridControls=new LinearLayout(this);gridControls.setOrientation(LinearLayout.VERTICAL);controlPanel.addView(gridControls);
+        LinearLayout modesRow=new LinearLayout(this);modesRow.setOrientation(LinearLayout.HORIZONTAL);gridControls.addView(modesRow);
         int[] modes={1,2,4};
         for(int i=0;i<modes.length;i++){
             int value=modes[i];Button b=new Button(this);b.setText(getString(R.string.camera_grid_mode,value));modeButtons[i]=b;
-            gridControls.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->select(selected,value));
+            modesRow.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->select(selected,value));
         }
-        prev=new Button(this);prev.setText(R.string.camera_grid_prev);gridControls.addView(prev,new LinearLayout.LayoutParams(0,-2,1));
-        next=new Button(this);next.setText(R.string.camera_grid_next);gridControls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout pagesRow=new LinearLayout(this);pagesRow.setOrientation(LinearLayout.HORIZONTAL);gridControls.addView(pagesRow);
+        prev=new Button(this);prev.setAllCaps(false);prev.setText(R.string.camera_grid_prev);pagesRow.addView(prev,new LinearLayout.LayoutParams(0,-2,1));
+        next=new Button(this);next.setAllCaps(false);next.setText(R.string.camera_grid_next);pagesRow.addView(next,new LinearLayout.LayoutParams(0,-2,1));
         prev.setOnClickListener(v->page(-1));next.setOnClickListener(v->page(1));
-        lensToggle=new Button(this);lensToggle.setAllCaps(false);layout.addView(lensToggle);
+        lensToggle=new Button(this);lensToggle.setAllCaps(false);controlPanel.addView(lensToggle);
         lensToggle.setOnClickListener(v->{if(!started||!camera.hasSecondLens()||mode!=1||isInPictureInPictureMode())return;closeControls();release();dual=!dual;buildGrid();open();});
-        lensControls=new LinearLayout(this);lensControls.setOrientation(LinearLayout.HORIZONTAL);layout.addView(lensControls);
+        lensControls=new LinearLayout(this);lensControls.setOrientation(LinearLayout.HORIZONTAL);controlPanel.addView(lensControls);
         firstSelect=new Button(this);firstSelect.setAllCaps(false);firstSelect.setText(R.string.lens_select_first);
         secondSelect=new Button(this);secondSelect.setAllCaps(false);secondSelect.setText(R.string.lens_select_second);
         lensControls.addView(firstSelect,new LinearLayout.LayoutParams(0,-2,1));lensControls.addView(secondSelect,new LinearLayout.LayoutParams(0,-2,1));
         firstSelect.setOnClickListener(v->selectLens(0));secondSelect.setOnClickListener(v->selectLens(1));
-        grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);layout.addView(grid,new LinearLayout.LayoutParams(-1,0,3));
-        status=new TextView(this);status.setText(R.string.camera_preview_connecting);layout.addView(status);
-        controlScroll=new ScrollView(this);controlScroll.setFillViewport(false);
-        layout.addView(controlScroll,new LinearLayout.LayoutParams(-1,0,2));
-        buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.VERTICAL);controlScroll.addView(buttons);
+        buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.VERTICAL);controlPanel.addView(buttons);
         retry=new Button(this);retry.setText(R.string.camera_preview_retry);retry.setEnabled(false);retry.setOnClickListener(v->open());
         buttons.addView(retry);
         control=new Button(this);control.setText(R.string.camera_ptz);buttons.addView(control);
@@ -141,10 +148,10 @@ public final class CameraPreviewActivity extends Activity {
         }
         Button close=new Button(this);close.setText(android.R.string.cancel);close.setOnClickListener(v->finish());buttons.addView(close);
         pairControls(retry,quality);pairControls(control,light);pairControls(ai,recordings);pairControls(eventButton,settings);
-        buildGrid();setContentView(layout);
+        buildGrid();setContentView(layout);applyBodyLayout(getResources().getConfiguration());
         layout.setOnApplyWindowInsetsListener((view,insets)->{
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            int p=isInPictureInPictureMode()?0:pad;
+            int p=isInPictureInPictureMode()||focusMode?0:pad;
             layout.setPadding(bars.left+p,bars.top+p,bars.right+p,bars.bottom+p);
             return insets;
         });
@@ -160,15 +167,37 @@ public final class CameraPreviewActivity extends Activity {
             button.setAllCaps(false);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));
         }
     }
+    private void applyBodyLayout(android.content.res.Configuration config){
+        boolean wide=PreviewLayoutPolicy.sideBySide(config.screenWidthDp,config.screenHeightDp)&&!isInPictureInPictureMode();
+        body.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        grid.setLayoutParams(wide?new LinearLayout.LayoutParams(0,-1,3):new LinearLayout.LayoutParams(-1,0,3));
+        controlScroll.setLayoutParams(wide?new LinearLayout.LayoutParams(0,-1,2):new LinearLayout.LayoutParams(-1,0,2));
+    }
+    private void updateSystemBars(){
+        WindowInsetsController controller=getWindow().getInsetsController();
+        if(controller==null)return;
+        if(PreviewLayoutPolicy.immersive(focusMode,isInPictureInPictureMode(),resumed)){
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        }else controller.show(WindowInsets.Type.systemBars());
+        if(layout!=null)layout.requestApplyInsets();
+    }
     private void applyFocus(){
         boolean pipMode=isInPictureInPictureMode();
         header.setVisibility(pipMode?View.GONE:View.VISIBLE);
         status.setVisibility(pipMode?View.GONE:View.VISIBLE);
-        controlScroll.setVisibility(pipMode||focusMode?View.GONE:View.VISIBLE);
+        boolean show=PreviewLayoutPolicy.controls(focusMode,pipMode);
+        boolean reveal=show&&controlScroll.getVisibility()!=View.VISIBLE;
+        controlScroll.animate().cancel();controlScroll.setAlpha(1f);
+        controlScroll.setVisibility(show?View.VISIBLE:View.GONE);
+        if(reveal&&resumed&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+            controlScroll.setAlpha(0f);controlScroll.animate().alpha(1f).setDuration(150L).start();
+        }
         gridControls.setVisibility(pipMode||focusMode?View.GONE:View.VISIBLE);
         lensToggle.setVisibility(!pipMode&&!focusMode&&mode==1&&camera.hasSecondLens()?View.VISIBLE:View.GONE);
-        focusButton.setText(focusMode?R.string.preview_show_controls:R.string.preview_focus);
-        refreshLensControls();
+        focusButton.setText(focusMode?R.string.preview_exit_fullscreen:R.string.preview_fullscreen);
+        focusButton.setSelected(focusMode);
+        refreshLensControls();updateSystemBars();
     }
     private void page(int delta){
         int target=CameraGridPolicy.pageTarget(cameras.size(),selected,mode,delta);
@@ -509,13 +538,20 @@ public final class CameraPreviewActivity extends Activity {
     @Override public void onPictureInPictureModeChanged(boolean inPip,android.content.res.Configuration config){
         super.onPictureInPictureModeChanged(inPip,config);pipRequested=false;
         if(layout==null)return;
-        focusMode=false;applyFocus();
+        focusMode=false;applyBodyLayout(config);applyFocus();
         layout.requestApplyInsets();
         closeControls();
     }
-    @Override protected void onResume(){super.onResume();resumed=true;}
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);if(body!=null){applyBodyLayout(config);updateSystemBars();}
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&layout!=null)updateSystemBars();}
+    @Override public void onBackPressed(){if(focusMode&&!isInPictureInPictureMode()){focusMode=false;applyFocus();}else super.onBackPressed();}
+    @Override protected void onResume(){super.onResume();resumed=true;if(layout!=null)updateSystemBars();}
     @Override protected void onPause(){
         resumed=false;closeControls();setAudio(false);
+        if(controlScroll!=null){controlScroll.animate().cancel();controlScroll.setAlpha(1f);}
+        if(layout!=null)updateSystemBars();
         super.onPause();
     }
     @Override protected void onStop(){started=false;release();super.onStop();if(!isFinishing())finish();}
