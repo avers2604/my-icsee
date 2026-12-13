@@ -140,4 +140,12 @@
     <string name="primary_lens_controls">Основной объектив · управление и звук</string>
     <string name="second_lens_live">Второй объектив · прямой эфир</string>
     <string name="second_lens_failed">Второй объектив: %1$s. Для повтора переключите режим просмотра.</string>
+    <string name="lens_select_first">Объектив 1</string>
+    <string name="lens_select_second">Объектив 2</string>
+    <string name="lens_first_active">Объектив 1 · выбран</string>
+    <string name="lens_second_active">Объектив 2 · выбран</string>
+    <string name="lens_first_label">Первый видеоисточник</string>
+    <string name="lens_device_light">Свет устройства · канал 0</string>
+    <string name="lens_device_ai">ИИ устройства · канал 0</string>
+    <string name="lens_device_archive">Архив SD · канал 0</string>
 </resources>

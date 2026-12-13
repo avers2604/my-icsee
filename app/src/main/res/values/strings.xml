@@ -140,4 +140,12 @@
     <string name="primary_lens_controls">Primary source · controls and audio</string>
     <string name="second_lens_live">Second source · live</string>
     <string name="second_lens_failed">Second source: %1$s. Toggle the two-source view to retry.</string>
+    <string name="lens_select_first">Source 1</string>
+    <string name="lens_select_second">Source 2</string>
+    <string name="lens_first_active">Source 1 · selected</string>
+    <string name="lens_second_active">Source 2 · selected</string>
+    <string name="lens_first_label">First video source</string>
+    <string name="lens_device_light">Device light · channel 0</string>
+    <string name="lens_device_ai">Device AI · channel 0</string>
+    <string name="lens_device_archive">SD archive · channel 0</string>
 </resources>

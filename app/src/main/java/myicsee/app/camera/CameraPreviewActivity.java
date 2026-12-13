@@ -1,6 +1,7 @@
 package myicsee.app.camera;
 
 import myicsee.app.R;
+import myicsee.core.ActiveLens;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -15,7 +16,7 @@ import androidx.media3.common.*;
 import androidx.media3.exoplayer.*;
 import androidx.media3.exoplayer.rtsp.RtspMediaSource;
 
-/** Camera-only foreground preview, one muted RTSP/TCP stream. No TV/HDMI capture. */
+/** Foreground preview, up to two RTSP/TCP sources, at most one audible stream. */
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public final class CameraPreviewActivity extends Activity {
     public static final String EXTRA_ID="camera_id";
@@ -23,7 +24,10 @@ public final class CameraPreviewActivity extends Activity {
     private ExoPlayer player,secondPlayer;
     private CameraVideoFrame secondFrame;
     private TextView secondStatus;
-    private Button lensToggle;
+    private Button lensToggle,firstSelect,secondSelect,light,ai,recordings;
+    private LinearLayout lensControls;
+    private final ActiveLens activeLens=new ActiveLens();
+    private AlertDialog talkConsent;
     private boolean dual,secondRendered;
     private final Runnable secondTimeout=()->failSecond(R.string.camera_preview_timeout);
     private SurfaceView surface;
@@ -87,24 +91,29 @@ public final class CameraPreviewActivity extends Activity {
         prev.setOnClickListener(v->page(-1));next.setOnClickListener(v->page(1));
         lensToggle=new Button(this);lensToggle.setAllCaps(false);layout.addView(lensToggle);
         lensToggle.setOnClickListener(v->{if(!started||!camera.hasSecondLens()||mode!=1||isInPictureInPictureMode())return;closeControls();release();dual=!dual;buildGrid();open();});
+        lensControls=new LinearLayout(this);lensControls.setOrientation(LinearLayout.HORIZONTAL);layout.addView(lensControls);
+        firstSelect=new Button(this);firstSelect.setAllCaps(false);firstSelect.setText(R.string.lens_select_first);
+        secondSelect=new Button(this);secondSelect.setAllCaps(false);secondSelect.setText(R.string.lens_select_second);
+        lensControls.addView(firstSelect,new LinearLayout.LayoutParams(0,-2,1));lensControls.addView(secondSelect,new LinearLayout.LayoutParams(0,-2,1));
+        firstSelect.setOnClickListener(v->selectLens(0));secondSelect.setOnClickListener(v->selectLens(1));
         grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);layout.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         status=new TextView(this);status.setText(R.string.camera_preview_connecting);layout.addView(status);
         buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.VERTICAL);layout.addView(buttons);
         retry=new Button(this);retry.setText(R.string.camera_preview_retry);retry.setEnabled(false);retry.setOnClickListener(v->open());
         buttons.addView(retry);
         control=new Button(this);control.setText(R.string.camera_ptz);buttons.addView(control);
-        control.setOnClickListener(v->{if(!started||!camera.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,camera);ptz.show();});
-        Button light=new Button(this);light.setText(R.string.camera_dvrip);buttons.addView(light);
-        light.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
-        Button ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
-        ai.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
-        Button recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
-        recordings.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
+        control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||!target.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target);ptz.show();});
+        light=new Button(this);light.setText(R.string.camera_dvrip);buttons.addView(light);
+        light.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
+        ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
+        ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
+        recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
+        recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
         sound.addView(audio,new LinearLayout.LayoutParams(0,-2,1));sound.addView(talkButton,new LinearLayout.LayoutParams(0,-2,1));
-        audio.setOnClickListener(v->{if(started&&player!=null&&talking==null&&!isInPictureInPictureMode())setAudio(!audioOn);});
+        audio.setOnClickListener(v->{if(resumed&&started&&activePlayer()!=null&&talking==null&&!isInPictureInPictureMode())setAudio(!audioOn);});
         talkButton.setOnClickListener(v->{if(talking!=null){stopTalk();return;}requestTalk();});
         if(Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);buttons.addView(pip);pip.setOnClickListener(v->enterPip());
@@ -132,7 +141,8 @@ public final class CameraPreviewActivity extends Activity {
         buildGrid();open();
     }
     private void buildGrid(){
-        grid.removeAllViews();secondFrame=null;secondStatus=null;
+        grid.removeAllViews();secondFrame=null;secondStatus=null;activeLens.reset();secondRendered=false;
+        refreshLensControls();
         lensToggle.setVisibility(mode==1&&camera.hasSecondLens()?View.VISIBLE:View.GONE);
         lensToggle.setText(dual?R.string.single_lens:R.string.dual_lens);
         title.setText(camera.name);
@@ -143,7 +153,7 @@ public final class CameraPreviewActivity extends Activity {
         control.setVisibility(camera.hasOnvif()?View.VISIBLE:View.GONE);
         if(pip!=null){pip.setVisibility(mode==1&&!dual?View.VISIBLE:View.GONE);pip.setEnabled(false);}
         if(dual&&mode==1){
-            TextView firstLabel=new TextView(this);firstLabel.setText(R.string.primary_lens_controls);grid.addView(firstLabel);
+            TextView firstLabel=new TextView(this);firstLabel.setText(R.string.lens_first_label);grid.addView(firstLabel);
             videoFrame=new CameraVideoFrame(this);surface=videoFrame.surface;grid.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));
             secondStatus=new TextView(this);secondStatus.setText(R.string.second_lens_optional);grid.addView(secondStatus);
             secondFrame=new CameraVideoFrame(this);grid.addView(secondFrame,new LinearLayout.LayoutParams(-1,0,1));
@@ -190,19 +200,19 @@ public final class CameraPreviewActivity extends Activity {
             ExoPlayer current=new ExoPlayer.Builder(this)
                 .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build())
                 .build();
-            player=current;current.setVideoSurfaceView(surface);
+            player=current;current.setVideoSurfaceView(surface);refreshLensControls();
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             current.addListener(new Player.Listener(){
                 @Override public void onTracksChanged(Tracks tracks){
-                    if(player==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
+                    if(activePlayer()==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
                         setAudio(false);Toast.makeText(CameraPreviewActivity.this,R.string.audio_unavailable,Toast.LENGTH_SHORT).show();
                     }
                 }
                 @Override public void onRenderedFirstFrame(){
                     if(player!=current||!started)return;
-                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.audio_preview_live);if(pip!=null)pip.setEnabled(mode==1&&!dual);
+                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.audio_preview_live);refreshLensControls();if(pip!=null)pip.setEnabled(mode==1&&!dual);
                 }
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(player==current&&videoFrame!=null)videoFrame.videoSize(size.width,size.height,size.pixelWidthHeightRatio);
@@ -242,9 +252,14 @@ public final class CameraPreviewActivity extends Activity {
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             current.addListener(new Player.Listener(){
+                @Override public void onTracksChanged(Tracks tracks){
+                    if(activePlayer()==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
+                        setAudio(false);Toast.makeText(CameraPreviewActivity.this,R.string.audio_unavailable,Toast.LENGTH_SHORT).show();
+                    }
+                }
                 @Override public void onRenderedFirstFrame(){
                     if(secondPlayer!=current)return;
-                    secondRendered=true;main.removeCallbacks(secondTimeout);secondStatus.setText(R.string.second_lens_live);
+                    secondRendered=true;main.removeCallbacks(secondTimeout);secondStatus.setText(R.string.second_lens_live);refreshLensControls();
                 }
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(secondPlayer==current&&secondFrame!=null)secondFrame.videoSize(size.width,size.height,size.pixelWidthHeightRatio);
@@ -267,28 +282,67 @@ public final class CameraPreviewActivity extends Activity {
         main.removeCallbacks(secondTimeout);ExoPlayer old=secondPlayer;secondPlayer=null;
         if(old!=null){try{if(secondFrame!=null)old.clearVideoSurfaceView(secondFrame.surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
     }
-    private void failSecond(int message){releaseSecond();if(secondStatus!=null)secondStatus.setText(getString(R.string.second_lens_failed,getString(message)));}
-    private void setAudio(boolean enabled){
-        audioOn=enabled&&player!=null;
-        if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
-        ExoPlayer current=player;if(current==null)return;
+    private void failSecond(int message){
+        if(activeLens.getIndex()==1){closeControls();setAudio(false);activeLens.reset();}
+        releaseSecond();secondRendered=false;refreshLensControls();
+        if(secondStatus!=null)secondStatus.setText(getString(R.string.second_lens_failed,getString(message)));
+    }
+    private CameraProfile activeProfile(){return activeLens.getIndex()==1?camera.secondLens():camera;}
+    private ExoPlayer activePlayer(){return activeLens.getIndex()==1?secondPlayer:player;}
+    private void refreshLensControls(){
+        if(lensControls==null||camera==null)return;
+        boolean visible=dual&&mode==1&&!isInPictureInPictureMode();
+        lensControls.setVisibility(visible?View.VISIBLE:View.GONE);
+        firstSelect.setEnabled(visible&&activeLens.getIndex()!=0);
+        secondSelect.setEnabled(visible&&secondRendered&&secondPlayer!=null&&activeLens.getIndex()!=1);
+        firstSelect.setSelected(activeLens.getIndex()==0);secondSelect.setSelected(activeLens.getIndex()==1);
+        firstSelect.setText(activeLens.getIndex()==0?R.string.lens_first_active:R.string.lens_select_first);
+        secondSelect.setText(activeLens.getIndex()==1?R.string.lens_second_active:R.string.lens_select_second);
+        boolean device=activeLens.allowsDeviceCommands(dual);
+        light.setEnabled(device);ai.setEnabled(device);recordings.setEnabled(device);talkButton.setEnabled(device);
+        light.setText(dual?R.string.lens_device_light:R.string.camera_dvrip);
+        ai.setText(dual?R.string.lens_device_ai:R.string.smart_title);
+        recordings.setText(dual?R.string.lens_device_archive:R.string.archive_title);
+        CameraProfile target=activeProfile();
+        control.setVisibility(target!=null&&target.hasOnvif()?View.VISIBLE:View.GONE);
+        audio.setEnabled(talking==null&&activePlayer()!=null);
+    }
+    private void selectLens(int next){
+        if(!started||!resumed||isInPictureInPictureMode()||!dual||mode!=1||next==activeLens.getIndex())return;
+        if(next==1&&(!secondRendered||secondPlayer==null))return;
+        closeControls();setAudio(false);
+        if(activeLens.select(next,true))refreshLensControls();
+    }
+    private void applyAudio(ExoPlayer current,boolean enabled){
+        if(current==null)return;
         current.setVolume(0f);
         current.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),audioOn);
+            .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),enabled);
         current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,!audioOn).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
-        if(audioOn)current.setVolume(1f);
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,!enabled).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
+        if(enabled)current.setVolume(1f);
+    }
+    private void setAudio(boolean enabled){
+        ExoPlayer selected=activePlayer();
+        // Mute both before enabling the chosen source. Callbacks see audio disabled during transition.
+        audioOn=false;applyAudio(player,false);applyAudio(secondPlayer,false);
+        audioOn=enabled&&selected!=null;
+        if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
+        if(audioOn)applyAudio(selected,true);
+        if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
     }
     private void requestTalk(){
-        if(!started||camera==null||isInPictureInPictureMode()||isFinishing())return;
+        if(!started||!resumed||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||isFinishing())return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_PERMISSION);return;
         }
-        new AlertDialog.Builder(this).setTitle(R.string.talk_start).setMessage(R.string.talk_consent)
-            .setPositiveButton(android.R.string.ok,(di,w)->startTalk()).setNegativeButton(android.R.string.cancel,null).show();
+        CameraProfile requested=camera;
+        talkConsent=new AlertDialog.Builder(this).setTitle(R.string.talk_start).setMessage(R.string.talk_consent)
+            .setPositiveButton(android.R.string.ok,(di,w)->{if(camera==requested&&activeLens.allowsDeviceCommands(dual))startTalk();})
+            .setNegativeButton(android.R.string.cancel,null).create();talkConsent.show();
     }
     private void startTalk(){
-        if(!started||!resumed||isInPictureInPictureMode()||isFinishing()||talking!=null||
+        if(!started||!resumed||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||isFinishing()||talking!=null||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return;
         closeControls();setAudio(false);
         CameraProfile chosen=camera;
@@ -310,9 +364,10 @@ public final class CameraPreviewActivity extends Activity {
         DvripLightingClient previous=talking;talking=null;
         if(previous!=null){previous.close();if(status!=null)status.setText(R.string.talk_stopped);}
         if(talkButton!=null)talkButton.setText(R.string.talk_start);
-        if(audio!=null)audio.setEnabled(true);
+        if(audio!=null)audio.setEnabled(activePlayer()!=null);
     }
     private void closeControls(){
+        if(talkConsent!=null){talkConsent.dismiss();talkConsent=null;}
         stopTalk();
         if(ptz!=null){ptz.close();ptz=null;}
         if(lighting!=null){lighting.close();lighting=null;}
@@ -330,6 +385,7 @@ public final class CameraPreviewActivity extends Activity {
         if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
         ExoPlayer old=player;player=null;
         if(old!=null){try{old.clearVideoSurfaceView(surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
+        secondRendered=false;activeLens.reset();refreshLensControls();
     }
     private void enterPip(){
         if(Build.VERSION.SDK_INT<26||mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
@@ -355,6 +411,7 @@ public final class CameraPreviewActivity extends Activity {
         title.setVisibility(inPip?View.GONE:View.VISIBLE);status.setVisibility(inPip?View.GONE:View.VISIBLE);
         buttons.setVisibility(inPip?View.GONE:View.VISIBLE);gridControls.setVisibility(inPip?View.GONE:View.VISIBLE);
         lensToggle.setVisibility(!inPip&&mode==1&&camera.hasSecondLens()?View.VISIBLE:View.GONE);
+        refreshLensControls();
         layout.requestApplyInsets();
         closeControls();
     }
