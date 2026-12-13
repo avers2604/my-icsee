@@ -184,4 +184,10 @@
     <string name="archive_timeline_forward">Позже</string>
     <string name="archive_timeline_overlap">Выберите запись на это время</string>
     <string name="archive_timeline_gap">В каталоге нет записи на это время</string>
+    <string name="archive_export_action">Сохранить MP4</string>
+    <string name="archive_export_title">Экспорт записи</string>
+    <string name="archive_export_note">MP4 сохраняет до 60 секунд видео без звука с исходной частотой кадров. Время приблизительное; камера может вернуть более короткий фрагмент.</string>
+    <string name="archive_export_running">Получение и проверка видео…</string>
+    <string name="archive_export_done">MP4 сохранён в Movies/My iCSee. Только видео.</string>
+    <string name="archive_export_failed">Экспорт прерван или не поддерживается. Незавершённый файл удаляется.</string>
 </resources>

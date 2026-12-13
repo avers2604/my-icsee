@@ -16,6 +16,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private volatile DvripLightingClient client;private volatile boolean closed;
     private ArchivePlaybackDialog playback;
     private ArchiveSegmentDialog segment;
+    private ArchiveExportDialog exporter;
     private AlertDialog overlap;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
@@ -133,16 +134,19 @@ final class DvripArchiveDialog implements AutoCloseable {
     }
     private void openAt(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,int second,String u,String p){
         if(closed||activity.isFinishing())return;
-        if(playback!=null)playback.close();if(segment!=null)segment.close();
+        if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
         java.time.LocalDateTime start=entry.begin.isAfter(day.atStartOfDay())?entry.begin:day.atStartOfDay();
         int initial=second<0?0:(int)Math.max(0,java.time.Duration.between(start,day.atStartOfDay().plusSeconds(second)).getSeconds());
         segment=new ArchiveSegmentDialog(activity,day,entry,initial,(offset,speed)->{
             if(closed||activity.isFinishing())return;
             playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,day,entry,offset,speed);playback.show();
+        },offset->{
+            if(closed||activity.isFinishing())return;
+            exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,offset);exporter.show();
         });segment.show();
     }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
-    @Override public void close(){closed=true;if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
+    @Override public void close(){closed=true;if(exporter!=null){exporter.close();exporter=null;}if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }

@@ -20,9 +20,11 @@ internal class ArchiveSegmentDialog(
     private val day: LocalDate,
     private val entry: DvripArchiveCatalog.Entry,
     private val initialOffset: Int,
-    private val selection: Selection
+    private val selection: Selection,
+    private val exporter: Export
 ): AutoCloseable {
     fun interface Selection { fun selected(offset: Int, speed: Int) }
+    fun interface Export { fun selected(offset:Int) }
     private var dialog: AlertDialog? = null
     private var closed = false
     fun show() {
@@ -52,8 +54,10 @@ internal class ArchiveSegmentDialog(
         }
         form.addView(group)
         form.addView(TextView(activity).apply { setText(R.string.archive_speed_note) })
+        form.addView(TextView(activity).apply { setText(R.string.archive_export_note) })
         dialog=AlertDialog.Builder(activity).setTitle(R.string.archive_choose_fragment).setView(form)
             .setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton(R.string.archive_export_action){_,_->if(!closed){val offset=seek.progress;close();exporter.selected(offset)}}
             .setPositiveButton(R.string.archive_play_title){_,_->
                 if(!closed){
                     val offset=seek.progress

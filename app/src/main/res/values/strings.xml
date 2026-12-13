@@ -184,4 +184,10 @@
     <string name="archive_timeline_forward">Later</string>
     <string name="archive_timeline_overlap">Choose overlapping recording</string>
     <string name="archive_timeline_gap">No catalog entry at that time</string>
+    <string name="archive_export_action">Save MP4</string>
+    <string name="archive_export_title">Export recording</string>
+    <string name="archive_export_note">Save MP4 exports up to 60 seconds of video without sound at original frame rate. Timing is approximate; the camera may return a shorter clip.</string>
+    <string name="archive_export_running">Receiving and checking the video…</string>
+    <string name="archive_export_done">MP4 saved in Movies/My iCSee. Video only.</string>
+    <string name="archive_export_failed">Export interrupted or unsupported. Unfinished file discarded.</string>
 </resources>
