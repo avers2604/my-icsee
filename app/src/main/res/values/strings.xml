@@ -276,4 +276,18 @@
     <string name="diag_paired_note">Combined volume is editable only when both reported channel values agree.</string>
     <string name="diag_mic_alt_note">Alternative microphone field is read-only until its compatibility is verified.</string>
     <string name="diag_write_note">The camera will be read again before writing. Required capabilities are checked; a changed or unknown setting prevents the write.</string>
+    <string name="diag_change_mode">Change recording mode</string>
+    <string name="diag_record_off_warning">Warning: turning recording off may leave gaps in the archive.</string>
+    <string name="diag_schedule_unknown">Recording schedule unavailable or unrecognized.</string>
+    <string name="diag_schedule_note">Reported schedule (device row order; event masks not interpreted):</string>
+    <string name="diag_day_slot">Day slot %1$d</string>
+    <string name="diag_no_sections">No enabled sections reported</string>
+    <string name="ptz_patrol">One-pass patrol</string>
+    <string name="ptz_patrol_select">Select 2–4 existing presets</string>
+    <string name="ptz_patrol_confirm">Visit the selected presets once in displayed order, with a 5-second delay after each acknowledged command. This does not confirm physical arrival. Stop cancels further commands and requests camera Stop. Closing the window cancels further requests, but an already sent movement may finish.</string>
+    <string name="ptz_patrol_running">Sending preset sequence…</string>
+    <string name="ptz_patrol_stop">Stop patrol</string>
+    <string name="ptz_patrol_stopping">Stopping after current request…</string>
+    <string name="ptz_patrol_stopped">Stop acknowledged by camera.</string>
+    <string name="ptz_patrol_done">Preset sequence acknowledged.</string>
 </resources>

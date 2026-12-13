@@ -8,6 +8,8 @@ import android.view.WindowManager
 import android.widget.*
 import myicsee.app.R
 import myicsee.core.ChannelPolicy
+import myicsee.core.RecordingPolicy
+import java.util.Locale
 
 /** One explicit query per group. Typed, freshly verified writes only. */
 internal class CameraDiagnosticsDialog(private val activity:Activity,private val camera:CameraProfile):AutoCloseable {
@@ -98,13 +100,12 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
                 form.addView(TextView(activity).apply{setText(R.string.diag_storage_note)})
             }
             DvripLightingClient.DiagnosticGroup.RECORD->{
-                val mode=when(channel?.opt("RecordMode")){
-                    "ConfigRecord"->R.string.diag_schedule
-                    "ManualRecord"->R.string.diag_always
-                    "ClosedRecord"->R.string.diag_off
-                    else->R.string.camera_dvrip_unknown
-                }
-                line(R.string.diag_mode,activity.getString(mode))
+                val mode=DvripSmartField.RECORD_MODE.read(root)
+                line(R.string.diag_mode,mode?.let{modeName(it)})
+                if(mode!=null)form.addView(Button(activity).apply{
+                    setAllCaps(false);setText(R.string.diag_change_mode);setOnClickListener{chooseMode(mode)}
+                })
+                form.addView(TextView(activity).apply{ text=schedule(channel) })
                 editable(DvripSmartField.PRE_RECORD,R.string.diag_prerecord)
                 editable(DvripSmartField.FILE_LENGTH,R.string.diag_filelength)
             }
@@ -134,6 +135,39 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
             .setPositiveButton(R.string.diag_back,null).setNegativeButton(android.R.string.cancel,null).create())
         dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener{show()}
     }
+    private fun modeName(mode:Int)=activity.getString(when(mode){
+        0->R.string.diag_schedule
+        1->R.string.diag_always
+        2->R.string.diag_off
+        else->R.string.camera_dvrip_unknown
+    })
+    private fun chooseMode(expected:Int){
+        val labels=Array(3){modeName(it)}
+        replace(builder().setTitle(R.string.diag_change_mode).setSingleChoiceItems(labels,expected){_,target->
+            if(!closed&&target!=expected)confirm(DvripSmartField.RECORD_MODE,R.string.diag_mode,expected,target)
+        }.setNegativeButton(android.R.string.cancel,null).create())
+    }
+    private fun schedule(channel:org.json.JSONObject?):String{
+        val rows=channel?.optJSONArray("TimeSection")?:return activity.getString(R.string.diag_schedule_unknown)
+        val masks=channel.optJSONArray("Mask")?:return activity.getString(R.string.diag_schedule_unknown)
+        if(rows.length()!=7||masks.length()!=7)return activity.getString(R.string.diag_schedule_unknown)
+        val lines=mutableListOf(activity.getString(R.string.diag_schedule_note))
+        fun time(n:Int)=String.format(Locale.ROOT,"%02d:%02d:%02d",n/3600,n/60%60,n%60)
+        for(i in 0..6){
+            val row=rows.optJSONArray(i)?:return activity.getString(R.string.diag_schedule_unknown)
+            val mask=masks.optJSONArray(i)?:return activity.getString(R.string.diag_schedule_unknown)
+            if(row.length() !in 1..6||mask.length()!=row.length())return activity.getString(R.string.diag_schedule_unknown)
+            val enabled=mutableListOf<String>()
+            for(j in 0 until row.length()){
+                val section=RecordingPolicy.section(row.opt(j))?:return activity.getString(R.string.diag_schedule_unknown)
+                val code=mask.opt(j) as? String?:return activity.getString(R.string.diag_schedule_unknown)
+                if(!code.matches(Regex("0[xX][0-9a-fA-F]{1,8}")))return activity.getString(R.string.diag_schedule_unknown)
+                if(section.enabled)enabled.add(time(section.start)+"–"+time(section.end)+" · "+code)
+            }
+            lines.add(activity.getString(R.string.diag_day_slot,i+1)+": "+enabled.ifEmpty{listOf(activity.getString(R.string.diag_no_sections))}.joinToString(", "))
+        }
+        return lines.joinToString("\n")
+    }
     private fun edit(field:DvripSmartField,label:Int,expected:Int){
         val input=EditText(activity).apply{inputType=InputType.TYPE_CLASS_NUMBER;setSingleLine(true);isSaveEnabled=false
             filters=arrayOf(InputFilter.LengthFilter(3));setText(expected.toString())}
@@ -146,7 +180,10 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
         }
     }
     private fun confirm(field:DvripSmartField,label:Int,expected:Int,target:Int){
-        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label),expected.toString(),target.toString())+"\n"+activity.getString(R.string.diag_write_note))
+        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label),
+            if(field==DvripSmartField.RECORD_MODE)modeName(expected)else expected.toString(),
+            if(field==DvripSmartField.RECORD_MODE)modeName(target)else target.toString())+"\n"+
+            activity.getString(R.string.diag_write_note)+(if(field==DvripSmartField.RECORD_MODE&&target==2)"\n"+activity.getString(R.string.diag_record_off_warning) else ""))
             .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create())
         dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener{
             if(closed)return@setOnClickListener

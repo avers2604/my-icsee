@@ -1,0 +1,22 @@
+package myicsee.core
+fun main(){
+    check(RecordingPolicy.mode("ConfigRecord")==0)
+    check(RecordingPolicy.mode("ManualRecord")==1)
+    check(RecordingPolicy.mode("ClosedRecord")==2)
+    check(RecordingPolicy.mode("other")==null)
+    check(RecordingPolicy.wireMode(2)=="ClosedRecord")
+    check(RecordingPolicy.wireMode(3)==null)
+    check(RecordingPolicy.section("1 00:00:00-24:00:00")==RecordingPolicy.Section(true,0,86400))
+    check(RecordingPolicy.section("0 00:00:00-00:00:00")==RecordingPolicy.Section(false,0,0))
+    check(RecordingPolicy.section("1 10:00:00-09:00:00")==null)
+    check(RecordingPolicy.section("1 00:00:00-00:00:00")==null)
+    check(RecordingPolicy.section("1 24:00:00-24:00:00")==null)
+    check(RecordingPolicy.section("1 08:61:00-12:00:00")==null)
+    check(RecordingPolicy.section("2 08:00:00-12:00:00")==null)
+    check(RecordingPolicy.validPatrol(intArrayOf(0,2),3))
+    check(!RecordingPolicy.validPatrol(intArrayOf(0,0),3))
+    check(!RecordingPolicy.validPatrol(intArrayOf(0,3),3))
+    check(!RecordingPolicy.validPatrol(intArrayOf(0),3))
+    check(!RecordingPolicy.validPatrol(intArrayOf(0,1,2,3,4),5))
+    println("Recording and patrol: 18 checks passed")
+}

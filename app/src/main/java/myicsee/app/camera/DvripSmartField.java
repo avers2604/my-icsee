@@ -2,6 +2,7 @@ package myicsee.app.camera;
 
 import org.json.*;
 import myicsee.core.CameraTuning;
+import myicsee.core.RecordingPolicy;
 
 /** Closed allowlist of known fields; no arbitrary config writes. */
 enum DvripSmartField {
@@ -18,6 +19,7 @@ enum DvripSmartField {
     DAY_NIGHT(DvripLightingWire.Section.EXTENDED,"SwitchMode",false,0,3,false),
     PRE_RECORD(DvripLightingWire.Section.RECORD,"PreRecord",false,0,30,false),
     FILE_LENGTH(DvripLightingWire.Section.RECORD,"PacketLength",false,1,120,false),
+    RECORD_MODE(DvripLightingWire.Section.RECORD,"RecordMode",false,0,2,false),
     BRIGHTNESS(DvripLightingWire.Section.IMAGE,"Brightness",false,0,100,false),
     CONTRAST(DvripLightingWire.Section.IMAGE,"Contrast",false,0,100,false),
     SATURATION(DvripLightingWire.Section.IMAGE,"Saturation",false,0,100,false),
@@ -69,6 +71,7 @@ enum DvripSmartField {
     Integer read(Object root){
         JSONObject obj=object(root);
         Object value=obj==null?null:obj.opt(key);
+        if(this==RECORD_MODE)return RecordingPolicy.mode(value);
         if(this==SHARPNESS)return CameraTuning.sharpness(value);
         if(pairedVolume())return obj==null?null:CameraTuning.pairedVolume(value,obj.opt("RightVolume"),min);
         if(bool)return value instanceof Boolean?((Boolean)value?1:0):null;
@@ -80,7 +83,9 @@ enum DvripSmartField {
         if(!valid(expected)||!valid(target)||expected==target||!Integer.valueOf(expected).equals(read(root)))return null;
         Object copy=root instanceof JSONArray?new JSONArray(root.toString()):new JSONObject(root.toString());
         JSONObject destination=object(copy);
-        if(this==SHARPNESS){
+        if(this==RECORD_MODE){
+            destination.put(key,RecordingPolicy.wireMode(target));
+        }else if(this==SHARPNESS){
             Integer packed=CameraTuning.patchSharpness(destination.opt(key),expected,target);
             if(packed==null)return null;
             destination.put(key,packed);

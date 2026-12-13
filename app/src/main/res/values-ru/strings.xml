@@ -276,4 +276,18 @@
     <string name="diag_paired_note">Общая громкость изменяется только при одинаковых значениях обоих каналов.</string>
     <string name="diag_mic_alt_note">Альтернативное поле микрофона пока доступно только для чтения.</string>
     <string name="diag_write_note">Перед записью камера будет опрошена повторно. Проверяются необходимые возможности; изменившийся или неизвестный параметр блокирует запись.</string>
+    <string name="diag_change_mode">Изменить режим записи</string>
+    <string name="diag_record_off_warning">Внимание: отключение записи может привести к пропускам в архиве.</string>
+    <string name="diag_schedule_unknown">Расписание записи недоступно или не распознано.</string>
+    <string name="diag_schedule_note">Расписание по данным камеры (порядок строк устройства; маски событий без расшифровки):</string>
+    <string name="diag_day_slot">Строка дня %1$d</string>
+    <string name="diag_no_sections">Нет активных интервалов по данным камеры</string>
+    <string name="ptz_patrol">Однократный обход</string>
+    <string name="ptz_patrol_select">Выберите 2–4 существующие предустановки</string>
+    <string name="ptz_patrol_confirm">Один проход по выбранным точкам в порядке списка с задержкой 5 секунд после подтверждения каждой команды. Фактическое прибытие в точку не проверяется. Остановка отменяет следующие команды и запрашивает Stop. При закрытии окна новые команды не отправляются, но уже отправленное движение может завершиться.</string>
+    <string name="ptz_patrol_running">Выполняется последовательность команд…</string>
+    <string name="ptz_patrol_stop">Остановить обход</string>
+    <string name="ptz_patrol_stopping">Остановка после текущего запроса…</string>
+    <string name="ptz_patrol_stopped">Камера подтвердила команду Stop.</string>
+    <string name="ptz_patrol_done">Последовательность команд подтверждена.</string>
 </resources>
