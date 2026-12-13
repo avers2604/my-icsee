@@ -34,3 +34,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.CardPreviewTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewRefreshTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewModeTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewNetworkGuardTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.PlaybackBufferPolicyTestKt

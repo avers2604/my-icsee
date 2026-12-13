@@ -2,6 +2,7 @@ package myicsee.app.camera;
 
 import myicsee.app.R;
 import myicsee.core.ActiveLens;
+import myicsee.core.PlaybackBufferPolicy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -250,7 +251,9 @@ public final class CameraPreviewActivity extends Activity {
         retry.setEnabled(false);rendered=false;status.setText(R.string.camera_preview_connecting);
         try{
             ExoPlayer current=new ExoPlayer.Builder(this)
-                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build())
+                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
+                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(dual?2:1,false))
+                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build())
                 .build();
             player=current;current.setVideoSurfaceView(surface);refreshLensControls();
             current.setVolume(0f);
@@ -297,7 +300,9 @@ public final class CameraPreviewActivity extends Activity {
         if(uri==null){failSecond(R.string.camera_preview_credentials);return;}
         try{
             ExoPlayer current=new ExoPlayer.Builder(this)
-                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build()).build();
+                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
+                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(dual?2:1,false))
+                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build()).build();
             secondPlayer=current;secondRendered=false;current.setVideoSurfaceView(secondFrame.surface);
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()

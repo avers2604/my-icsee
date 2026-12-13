@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import myicsee.core.CardPreviewPolicy
+import myicsee.core.PlaybackBufferPolicy
 
 /** One explicit, silent RTSP still capture. Owns the sole card decoder on the main thread. */
 @OptIn(markerClass = [UnstableApi::class])
@@ -105,7 +106,9 @@ internal class CardPreviewView(
             handler.post(networkCheck)
             if(mode==PreviewMode.JPEG){startJpeg(profile,network,guard);return}
             val current=ExoPlayer.Builder(host)
-                .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build())
+                .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
+                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(1,true))
+                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build())
                 .build()
             player=current
             current.setVideoTextureView(texture)

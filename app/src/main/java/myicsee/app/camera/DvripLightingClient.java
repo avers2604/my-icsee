@@ -1,6 +1,8 @@
 package myicsee.app.camera;
 
 import android.content.Context;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.net.Network;
 import android.os.*;
 import myicsee.core.DvripAttemptGuard;
@@ -410,6 +412,7 @@ final class DvripLightingClient implements AutoCloseable {
     interface TalkListener { void recording(); }
     int talk(String username,String password,TalkListener listener)throws Exception{
         if(compatibilityMode||closed)throw new IOException("Talk requires a dedicated classic session");
+        if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)throw new IOException("Microphone permission unavailable");
         talkMode=true;
         return session(username,password,(s,network,sid,session)->{
             check(network);sendPacket(s,DvripTalkWire.control(sid,true));
@@ -418,7 +421,7 @@ final class DvripLightingClient implements AutoCloseable {
             if(frame.session!=sid||DvripLightingWire.session(ack.optString("SessionID",""))!=sid||!"OPTalk".equals(ack.optString("Name",""))||(ret!=100&&ret!=515))
                 throw new IOException("Talk claim rejected");
             check(network);
-            DvripTalkCapture current=new DvripTalkCapture();capture=current;
+            DvripTalkCapture current=new DvripTalkCapture(context);capture=current;
             try{
                 if(closed)throw new IOException("Talk cancelled");
                 sendPacket(s,DvripTalkWire.control(sid,false));
@@ -433,12 +436,15 @@ final class DvripLightingClient implements AutoCloseable {
                 int sent=0;
                 while(!closed&&sent<DvripTalkWire.MAX_PACKETS&&SystemClock.elapsedRealtime()<end){
                     check(network);
-                    short[] pcm=current.nextBlock(end);if(pcm==null||closed)break;
-                    long delay=start+sent*40L-SystemClock.elapsedRealtime();
-                    if(delay>0)Thread.sleep(delay);
-                    check(network);if(SystemClock.elapsedRealtime()>=end)break;
-                    try{sendPacket(s,DvripTalkWire.audio(sid,sent,pcm));sent++;}
-                    finally{java.util.Arrays.fill(pcm,(short)0);}
+                    short[] pcm=current.nextBlock(end);if(pcm==null)break;
+                    try{
+                        if(closed)break;
+                        long delay=start+sent*40L-SystemClock.elapsedRealtime();
+                        if(delay>0)Thread.sleep(delay);
+                        check(network);if(SystemClock.elapsedRealtime()>=end)break;
+                        if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)break;
+                        sendPacket(s,DvripTalkWire.audio(sid,sent,pcm));sent++;
+                    }finally{java.util.Arrays.fill(pcm,(short)0);}
                 }
                 return sent;
             }finally{current.close();capture=null;}
