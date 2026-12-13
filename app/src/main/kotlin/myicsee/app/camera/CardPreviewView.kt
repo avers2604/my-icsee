@@ -5,6 +5,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import myicsee.core.PreviewMode
+import myicsee.core.PreviewNetworkGuard
 import myicsee.core.SnapshotPolicy
 import android.os.Bundle
 import android.os.Handler
@@ -44,13 +45,23 @@ internal class CardPreviewView(
     private var dimensions:Pair<Int,Int>?=null
     private var selectedProfile:CameraProfile?=null
     private var selectedNetwork:android.net.Network?=null
+    private var networkGuard:PreviewNetworkGuard?=null
+    private var jpegWorkerRunning=false
+    private val networkCheck=object:Runnable {
+        override fun run(){
+            if(finished)return
+            val profile=selectedProfile
+            if(profile==null||networkGuard?.check(CameraReachability.network(host,profile))!=true){finish(null);return}
+            handler.postDelayed(this,500L)
+        }
+    }
     private val timeout=Runnable{if(mode==PreviewMode.LIVE&&rendered)captureFrame()else finish(null)}
     private val capture=Runnable{captureFrame()}
     private fun captureFrame(){
         if(!finished){
             val profile=selectedProfile
             val size=dimensions
-            val valid=profile!=null&&selectedNetwork!=null&&selectedNetwork==CameraReachability.network(host,profile)
+            val valid=profile!=null&&networkGuard?.check(CameraReachability.network(host,profile))==true
             val bitmap=if(valid&&rendered&&texture.isAvailable&&size!=null)
                 runCatching{texture.getBitmap(size.first,size.second)}.getOrNull()
             else null
@@ -90,7 +101,9 @@ internal class CardPreviewView(
             val network=CameraReachability.network(host,profile)?:throw IllegalStateException()
             val uri=CameraStreamPolicy.playbackUri(profile)?:throw IllegalStateException()
             selectedProfile=profile;selectedNetwork=network
-            if(mode==PreviewMode.JPEG){startJpeg(profile);return}
+            val guard=PreviewNetworkGuard(network);networkGuard=guard
+            handler.post(networkCheck)
+            if(mode==PreviewMode.JPEG){startJpeg(profile,network,guard);return}
             val current=ExoPlayer.Builder(host)
                 .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build())
                 .build()
@@ -120,17 +133,19 @@ internal class CardPreviewView(
             current.prepare();current.play()
         }catch(e:Exception){finish(null)}
     }
-    private fun startJpeg(profile:CameraProfile){
+    private fun startJpeg(profile:CameraProfile,network:android.net.Network,guard:PreviewNetworkGuard){
         if(!profile.hasOnvif()){finish(null);return}
+        jpegWorkerRunning=true
         Thread({
             var bitmap:Bitmap?=null
             try{
-                if(finished)return@Thread
-                val current=OnvifMediaClient(host,OnvifDiscovery.Result(profile.host(),profile.deviceService),profile.user,profile.password)
+                if(finished||!guard.check(CameraReachability.network(host,profile)))return@Thread
+                val current=OnvifMediaClient(host,OnvifDiscovery.Result(profile.host(),profile.deviceService),profile.user,profile.password,network)
                 snapshotClient=current
                 current.use{
-                    if(finished)return@Thread
+                    if(finished||!guard.check(CameraReachability.network(host,profile)))return@Thread
                     val bytes=current.snapshotJpeg(profile.profileToken)
+                    if(finished||!guard.check(CameraReachability.network(host,profile)))return@Thread
                     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
                     BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
                     require(SnapshotPolicy.dimensions(bounds.outWidth,bounds.outHeight))
@@ -144,12 +159,23 @@ internal class CardPreviewView(
                     }
                 }
             }catch(e:Exception){bitmap?.recycle();bitmap=null}
-            finally{snapshotClient=null;val delivered=bitmap;handler.post{finish(delivered)}}
+            finally{
+                snapshotClient=null;val delivered=bitmap
+                handler.post{
+                    jpegWorkerRunning=false
+                    if(finished){delivered?.recycle();releaseLease()}
+                    else if(!guard.check(CameraReachability.network(host,profile))){
+                        delivered?.recycle();finish(null)
+                    }else finish(delivered)
+                }
+            }
         },"MyICSee-jpeg-preview").start()
     }
     private fun finish(bitmap:Bitmap?){
         if(finished){bitmap?.recycle();return}
         finished=true
+        networkGuard?.cancel();networkGuard=null
+        handler.removeCallbacks(networkCheck)
         snapshotClient?.close();snapshotClient=null
         handler.removeCallbacks(timeout);handler.removeCallbacks(capture)
         if(registered){host.unregisterActivityLifecycleCallbacks(lifecycle);registered=false}
@@ -159,9 +185,10 @@ internal class CardPreviewView(
             runCatching{old.release()}
         }
         selectedProfile=null;selectedNetwork=null
-        if(ownsLease&&owner===this){owner=null;ownsLease=false}
+        if(!jpegWorkerRunning)releaseLease()
         handler.post{result(bitmap)}
     }
+    private fun releaseLease(){if(ownsLease&&owner===this){owner=null;ownsLease=false}}
     override fun onDetachedFromWindow(){finish(null);super.onDetachedFromWindow()}
     companion object { private var owner:CardPreviewView?=null }
 }
