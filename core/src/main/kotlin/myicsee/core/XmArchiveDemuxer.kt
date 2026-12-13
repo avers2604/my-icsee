@@ -10,7 +10,10 @@ sealed interface XmArchiveUnit {
 }
 
 /** Adapted from Icsee-android XmMediaDemuxer (MIT). Network chunks need not be complete pictures. */
-class XmArchiveDemuxer(private val emit: (XmArchiveUnit) -> Unit) {
+class XmArchiveDemuxer(private val allowLeadingPartial: Boolean = false, private val emit: (XmArchiveUnit) -> Unit) {
+    private var synced = !allowLeadingPartial
+    var discardedPrefixBytes = 0L
+        private set
     private var pending = ByteArray(0)
     private var codec: String? = null
     private var fps = 0
@@ -24,6 +27,24 @@ class XmArchiveDemuxer(private val emit: (XmArchiveUnit) -> Unit) {
         if (stopped) return
         require(bytes.size <= MAX_UNIT_BYTES && pending.size.toLong() + bytes.size <= MAX_UNIT_BYTES + 65536L) { "XM buffer limit" }
         pending += bytes
+        if (!synced) {
+            var start = -1
+            for (i in 0..(pending.size-16)) {
+                fun u(n:Int)=pending[i+n].toInt() and 255
+                if(u(0)!=0||u(1)!=0||u(2)!=1||u(3)!=0xfc)continue
+                fun le(n:Int)=(0..3).fold(0L){v,k->v or (u(n+k).toLong() shl (8*k))}
+                if((u(4) and 15) !in 2..3||(u(5) and 31)==0||
+                    (u(6) or ((u(4) and 0x30) shl 4))==0||(u(7) or ((u(4) and 0xc0) shl 2))==0||
+                    le(12) !in 1..MAX_UNIT_BYTES.toLong()||unpackTime(le(8))==null)continue
+                start=i;break
+            }
+            val skip=if(start>=0)start else (pending.size-15).coerceAtLeast(0)
+            discardedPrefixBytes+=skip
+            require(discardedPrefixBytes<=4L*1024*1024){"XM startup synchronization limit"}
+            pending=pending.copyOfRange(skip,pending.size)
+            if(start<0)return
+            synced=true
+        }
         var offset = 0
         while (pending.size - offset >= 8) {
             fun u(i: Int) = pending[offset + i].toInt() and 255
@@ -46,8 +67,7 @@ class XmArchiveDemuxer(private val emit: (XmArchiveUnit) -> Unit) {
                     width = (u(6) or ((u(4) and 0x30) shl 4))*8
                     height = (u(7) or ((u(4) and 0xc0) shl 2))*8
                     require(fps in 1..31 && width in 8..8192 && height in 8..8192) { "Invalid XM video configuration" }
-                    val t = le(8)
-                    val date = LocalDateTime.of(2000+((t ushr 26) and 63).toInt(),((t ushr 22) and 15).toInt(),((t ushr 17) and 31).toInt(),((t ushr 12) and 31).toInt(),((t ushr 6) and 63).toInt(),(t and 63).toInt())
+                    val date = requireNotNull(unpackTime(le(8))){"Invalid XM timestamp"}
                     XmArchiveUnit.Video(payload,checkNotNull(codec),fps,width,height,date)
                 }
                 0xfd -> XmArchiveUnit.Video(payload,checkNotNull(codec),fps,width,height,null)
@@ -60,6 +80,11 @@ class XmArchiveDemuxer(private val emit: (XmArchiveUnit) -> Unit) {
         }
         if(offset>0) pending=pending.copyOfRange(offset,pending.size)
     }
-    fun finish() { require(pending.isEmpty()) { "Incomplete XM media unit" } }
-    companion object { const val MAX_UNIT_BYTES = 2*1024*1024 }
+    fun finish() { require(synced && pending.isEmpty()) { "Incomplete XM media unit" } }
+    companion object {
+        const val MAX_UNIT_BYTES = 2*1024*1024
+        private fun unpackTime(t:Long):LocalDateTime? = runCatching {
+            LocalDateTime.of(2000+((t ushr 26) and 63).toInt(),((t ushr 22) and 15).toInt(),((t ushr 17) and 31).toInt(),((t ushr 12) and 31).toInt(),((t ushr 6) and 63).toInt(),(t and 63).toInt())
+        }.getOrNull()
+    }
 }
