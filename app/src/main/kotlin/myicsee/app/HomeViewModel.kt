@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import myicsee.app.camera.CameraSetupRepository
+import myicsee.app.camera.CameraSetupPort
 import myicsee.app.camera.Candidate
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.StreamChoice
@@ -25,7 +26,7 @@ internal data class HomeUiState(
 
 /** All state/operation gate calls are confined to the Activity main thread. */
 internal class HomeViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = CameraSetupRepository(application)
+    private val repository: CameraSetupPort = CameraSetupRepository(application)
     private val gate = HomeOperationGate()
     private val mutableState = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()

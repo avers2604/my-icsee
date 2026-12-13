@@ -18,4 +18,18 @@ public class CameraGridPolicyTest {
         assertArrayEquals(new int[]{0,0},CameraGridPolicy.fit(0,360,1));
         assertArrayEquals(new int[]{640,360},CameraGridPolicy.fit(640,360,Double.NaN));
     }
+    @Test public void boundaryCasesPreserveJavaContract(){
+        assertFalse(CameraGridPolicy.validMode(0));
+        assertEquals(-1,CameraGridPolicy.pageStart(CameraProfile.LIMIT+1,0,1));
+        assertEquals(-1,CameraGridPolicy.pageStart(0,0,1));
+        assertEquals(-1,CameraGridPolicy.pageStart(1,-1,1));
+        assertEquals(-1,CameraGridPolicy.pageTarget(8,0,4,0));
+        assertEquals(-1,CameraGridPolicy.pageTarget(8,0,4,-1));
+        assertEquals(-1,CameraGridPolicy.cell(8,0,4,-1));
+        assertEquals(-1,CameraGridPolicy.cell(8,0,4,4));
+        assertArrayEquals(new int[]{1,360},CameraGridPolicy.fit(640,360,Double.MIN_VALUE));
+        assertArrayEquals(new int[]{640,1},CameraGridPolicy.fit(640,360,Double.MAX_VALUE));
+        assertArrayEquals(new int[]{640,360},CameraGridPolicy.fit(640,360,Double.POSITIVE_INFINITY));
+        assertArrayEquals(new int[]{0,0},CameraGridPolicy.fit(640,-1,1));
+    }
 }

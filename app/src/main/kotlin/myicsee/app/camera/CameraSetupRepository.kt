@@ -10,11 +10,7 @@ import myicsee.core.LoginResult
 import myicsee.core.selectUniqueProfile
 import myicsee.core.LensPair
 
-internal data class Candidate(val host: String, val service: String)
-internal data class StreamChoice(val token: String, val label: String, val codec: String, val width: Int, val height: Int, val source: String)
-internal data class SavedCamera(val id: String, val name: String?, val host: String?, val dualLens: Boolean)
-
-internal class CameraSetupRepository(context: Context) {
+internal class CameraSetupRepository(context: Context) : CameraSetupPort {
     private val context = context.applicationContext
     private val vault = CameraVault(this.context)
     private val lock = Any()
@@ -22,8 +18,8 @@ internal class CameraSetupRepository(context: Context) {
     private var active: AutoCloseable? = null
     private val gates = mutableMapOf<String, LoginGate>()
 
-    fun resume() = synchronized(lock) { foreground = true }
-    fun pause() {
+    override fun resume() = synchronized(lock) { foreground = true }
+    override fun pause() {
         val resource = synchronized(lock) {
             foreground = false
             active.also { active = null }
@@ -57,7 +53,7 @@ internal class CameraSetupRepository(context: Context) {
         } finally { gate.finish(result) }
     }
 
-    suspend fun discover(): List<Candidate> = withContext(Dispatchers.IO) {
+    override suspend fun discover(): List<Candidate> = withContext(Dispatchers.IO) {
         useClient(OnvifDiscovery()) { client ->
             client.search(context).map { Candidate(it.host, it.deviceService) }
         }
@@ -66,7 +62,7 @@ internal class CameraSetupRepository(context: Context) {
     private fun media(candidate: Candidate, user: String, password: String) =
         OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
 
-    suspend fun inspect(candidate: Candidate, user: String, password: String): List<StreamChoice> =
+    override suspend fun inspect(candidate: Candidate, user: String, password: String): List<StreamChoice> =
         withContext(Dispatchers.IO) {
             withAttempt(candidate.host) {
                 useClient(media(candidate, user, password)) { client ->
@@ -75,7 +71,7 @@ internal class CameraSetupRepository(context: Context) {
             }
         }
 
-    suspend fun save(candidate: Candidate, name: String, user: String, password: String, token: String, secondToken: String? = null): Boolean =
+    override suspend fun save(candidate: Candidate, name: String, user: String, password: String, token: String, secondToken: String?): Boolean =
         withContext(Dispatchers.IO) {
             withAttempt(candidate.host) {
                 useClient(media(candidate, user, password)) { client ->
@@ -102,12 +98,12 @@ internal class CameraSetupRepository(context: Context) {
             }
         }
 
-    suspend fun saved(): List<SavedCamera> = withContext(Dispatchers.IO) {
+    override suspend fun saved(): List<SavedCamera> = withContext(Dispatchers.IO) {
         vault.ids().map { id ->
             val record = vault.read(id)
             SavedCamera(id, record?.name, record?.host(), record?.hasSecondLens() == true)
         }
     }
 
-    suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) { vault.delete(id) }
+    override suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) { vault.delete(id) }
 }
