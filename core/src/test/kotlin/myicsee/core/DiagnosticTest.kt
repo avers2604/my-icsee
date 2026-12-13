@@ -1,0 +1,20 @@
+package myicsee.core
+fun main(){
+    check(CameraDiagnostics.integer(50,0,100)==50)
+    check(CameraDiagnostics.integer(100L,0,100)==100)
+    check(CameraDiagnostics.integer("50",0,100)==null)
+    check(CameraDiagnostics.integer(50.0,0,100)==null)
+    check(CameraDiagnostics.integer(-1,0,100)==null)
+    check(CameraDiagnostics.megabytes("0x00001000")==4096L)
+    check(CameraDiagnostics.megabytes("0xFFFFFFFF")==4294967295L)
+    check(CameraDiagnostics.megabytes("100")==null)
+    check(CameraDiagnostics.megabytes(100)==null)
+    check(CameraDiagnostics.megabytes("0x100000000")==null)
+    check(CameraDiagnostics.storage(listOf(4096L to 1024L,2048L to 512L))==StorageCapacity(6144,1536))
+    check(CameraDiagnostics.storage(listOf(0L to 0L))==null)
+    check(CameraDiagnostics.storage(listOf(100L to 101L))==null)
+    check(CameraDiagnostics.storage(emptyList())==null)
+    check(CameraDiagnostics.storage(List(65){1L to 0L})==null)
+    check(CameraDiagnostics.storage(listOf(-1L to 0L))==null)
+    println("Camera diagnostics: 16 checks passed")
+}

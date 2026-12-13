@@ -198,6 +198,31 @@ final class DvripLightingClient implements AutoCloseable {
         JSONObject info=reply.optJSONObject("SystemInfo");
         return info==null?null:ChannelPolicy.count(info.opt("VideoInChannel"),info.opt("DigChannel"));
     }
+    enum DiagnosticGroup { SYSTEM, STORAGE, RECORD, IMAGE, SPEAKER, MIC, MIC_ALT }
+    Object inspectDiagnostic(String username,String password,DiagnosticGroup group)throws Exception{
+        if(group==null||compatibilityMode||closed)throw new IOException("Invalid diagnostic request");
+        return session(username,password,(s,network,sid,session)->{
+            switch(group){
+                case SYSTEM:case STORAGE:{
+                    boolean storage=group==DiagnosticGroup.STORAGE;
+                    String key=storage?"StorageInfo":"SystemInfo";
+                    check(network);sendPacket(s,DvripLightingWire.encodeDiagnosticInfo(sid,storage));
+                    DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.INFO_REPLY,1);
+                    JSONObject reply=object(frame);
+                    if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!key.equals(reply.optString("Name","")))
+                        throw new IOException("Diagnostic reply mismatch");
+                    int ret=reply.optInt("Ret",-1);
+                    return ret==100||ret==515?reply.opt(key):null;
+                }
+                case RECORD:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.RECORD);
+                case IMAGE:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.IMAGE);
+                case SPEAKER:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.SPEAKER);
+                case MIC:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.MIC);
+                case MIC_ALT:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.MIC_ALT);
+                default:throw new IOException("Unsupported group");
+            }
+        });
+    }
     Integer channels(String username,String password)throws Exception{
         return session(username,password,(s,network,sid,session)->readChannelCount(s,network,sid));
     }

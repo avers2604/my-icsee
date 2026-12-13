@@ -12,7 +12,8 @@ final class DvripLightingWire {
     static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,ABILITY=1360,ABILITY_REPLY=1361,SIREN=4000,SIREN_REPLY=4001,FILE_QUERY=1440,FILE_REPLY=1441,INFO=1020,INFO_REPLY=1021,MAX=32768;
     enum Section {
         PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
-        TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect");
+        TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect"),
+        RECORD("Record"),IMAGE("AVEnc.VideoColor"),SPEAKER("fVideo.Volume"),MIC("fVideo.InVolume"),MIC_ALT("fVideo.VolumeIn");
         final String key;Section(String key){this.key=key;}
     }
     static String sofia(String password)throws Exception{
@@ -63,9 +64,10 @@ final class DvripLightingWire {
         JSONObject envelope=new JSONObject().put("Name","OPRemoteCtrl").put("SessionID",String.format(Locale.ROOT,"0x%08x",session)).put("OPRemoteCtrl",body);
         return encodeFrame(session,2,SIREN,envelope.toString());
     }
-    static byte[] encodeSystemInfo(int sid)throws Exception{
-        if(sid==0)throw new IOException("SystemInfo session");
-        JSONObject query=new JSONObject().put("Name","SystemInfo").put("SessionID",String.format(Locale.ROOT,"0x%08x",sid));
+    static byte[] encodeSystemInfo(int sid)throws Exception{return encodeDiagnosticInfo(sid,false);}
+    static byte[] encodeDiagnosticInfo(int sid,boolean storage)throws Exception{
+        if(sid==0)throw new IOException("Diagnostic session");
+        JSONObject query=new JSONObject().put("Name",storage?"StorageInfo":"SystemInfo").put("SessionID",String.format(Locale.ROOT,"0x%08x",sid));
         return encodeFrame(sid,1,INFO,query.toString());
     }
     static byte[] encodeArchive(int sid,int seq,java.time.LocalDate day,String codec)throws Exception{

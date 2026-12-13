@@ -14,7 +14,9 @@ enum DvripSmartField {
     ALARM_LIGHT(DvripLightingWire.Section.MOTION,"AlarmOutEnable",true,0,1,true),
     NIGHT_VISION(DvripLightingWire.Section.EXTENDED,"OpenDNC",true,0,1,false),
     NIGHT_ENHANCE(DvripLightingWire.Section.EXTENDED,"NightEnhance",true,0,1,false),
-    DAY_NIGHT(DvripLightingWire.Section.EXTENDED,"SwitchMode",false,0,3,false);
+    DAY_NIGHT(DvripLightingWire.Section.EXTENDED,"SwitchMode",false,0,3,false),
+    PRE_RECORD(DvripLightingWire.Section.RECORD,"PreRecord",false,0,30,false),
+    FILE_LENGTH(DvripLightingWire.Section.RECORD,"PacketLength",false,1,120,false);
 
     final DvripLightingWire.Section section;
     final String key;
