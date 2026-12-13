@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">My iCSee</string>
+    <string name="discover">Find cameras</string>
+    <string name="scanning">Searching local Wi-Fi…</string>
+    <string name="intro">Local ONVIF discovery. No cloud account required.</string>
+    <string name="empty">No cameras found. Check that the phone and cameras share Wi-Fi.</string>
+    <string name="error">Discovery failed. Check Wi-Fi and try again.</string>
+    <string name="found">Discovered endpoints (not authenticated)</string>
+    <string name="not_ready">Video and advanced controls are not yet implemented.</string>
+</resources>

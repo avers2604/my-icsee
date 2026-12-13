@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">My iCSee</string>
+    <string name="discover">Найти камеры</string>
+    <string name="scanning">Поиск в локальной сети Wi-Fi…</string>
+    <string name="intro">Локальный поиск ONVIF. Облачный аккаунт не требуется.</string>
+    <string name="empty">Камеры не найдены. Проверьте, что телефон и камеры подключены к одной сети Wi-Fi.</string>
+    <string name="error">Ошибка поиска. Проверьте Wi-Fi и повторите попытку.</string>
+    <string name="found">Найденные устройства (без авторизации)</string>
+    <string name="not_ready">Видео и расширенное управление пока не реализованы.</string>
+</resources>
