@@ -21,13 +21,13 @@ final class OnvifMediaCodec {
         WSU="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
     static final String PTZ="http://www.onvif.org/ver20/ptz/wsdl";
     static final String GENERIC="http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace";
-    enum Operation {CAPABILITIES,PROFILES,STREAM,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,STOP}
+    enum Operation {CAPABILITIES,PROFILES,STREAM,SNAPSHOT,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,STOP}
     enum Direction {LEFT,RIGHT,UP,DOWN}
     enum Step {SMALL(0.05),MEDIUM(0.10),LARGE(0.20);final double value;Step(double value){this.value=value;}}
     static String action(Operation op){
         switch(op){
             case CAPABILITIES:case PTZ_CAPABILITIES:return DEVICE+"/GetCapabilities";
-            case PROFILES:return MEDIA+"/GetProfiles";case STREAM:return MEDIA+"/GetStreamUri";
+            case PROFILES:return MEDIA+"/GetProfiles";case STREAM:return MEDIA+"/GetStreamUri";case SNAPSHOT:return MEDIA+"/GetSnapshotUri";
             case OPTIONS:return PTZ+"/GetConfigurationOptions";case PRESETS:return PTZ+"/GetPresets";
             case GOTO:return PTZ+"/GotoPreset";case RELATIVE:return PTZ+"/RelativeMove";case STOP:return PTZ+"/Stop";
             default:throw new IllegalArgumentException("Unknown operation");
@@ -68,6 +68,9 @@ final class OnvifMediaCodec {
                     double y=direction==Direction.DOWN?-step.value:direction==Direction.UP?step.value:0;
                     body="<tptz:RelativeMove>"+field+"<tptz:Translation><tt:PanTilt x=\""+x+"\" y=\""+y+"\" space=\""+GENERIC+"\"/></tptz:Translation></tptz:RelativeMove>";
                 }break;
+            case SNAPSHOT:
+                if(!token(profile))throw new IOException("Invalid profile");
+                body="<trt:GetSnapshotUri><trt:ProfileToken>"+esc(profile)+"</trt:ProfileToken></trt:GetSnapshotUri>";break;
             case STREAM:
                 if(!token(profile))throw new IOException("Invalid profile");
                 body="<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup><trt:ProfileToken>"+esc(profile)+"</trt:ProfileToken></trt:GetStreamUri>";break;
@@ -206,6 +209,12 @@ final class OnvifMediaCodec {
     static void acknowledged(byte[] bytes,Operation op)throws Exception{
         if(op!=Operation.RELATIVE&&op!=Operation.GOTO&&op!=Operation.STOP)throw new IOException("Invalid response type");
         response(bytes,PTZ,op==Operation.RELATIVE?"RelativeMoveResponse":op==Operation.GOTO?"GotoPresetResponse":"StopResponse");
+    }
+    static String snapshot(byte[] bytes,String mediaEndpoint)throws Exception{
+        Node media=required(response(bytes,MEDIA,"GetSnapshotUriResponse"),MEDIA,"MediaUri");
+        String uri=myicsee.core.SnapshotPolicy.endpoint(required(media,TT,"Uri").value(),mediaEndpoint);
+        if(uri==null)throw new IOException("Snapshot endpoint denied");
+        return uri;
     }
     static String stream(byte[] bytes,String host)throws Exception{
         Node media=required(response(bytes,MEDIA,"GetStreamUriResponse"),MEDIA,"MediaUri");

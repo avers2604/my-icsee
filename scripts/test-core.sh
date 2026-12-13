@@ -32,3 +32,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.RecordingPatrolTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HomePolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.CardPreviewTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewRefreshTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.PreviewModeTestKt

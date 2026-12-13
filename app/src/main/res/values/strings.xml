@@ -320,4 +320,9 @@
     <string name="preview_auto_note">Optional: one visible lens at a time. Stops when hidden, on error or when leaving the app. No automatic retry after a failed request.</string>
     <string name="preview_last_success">Last capture succeeded · not a current connectivity check</string>
     <string name="preview_not_checked">Not checked in this session</string>
+    <string name="preview_live">Live 30 s</string>
+    <string name="preview_jpeg">JPEG</string>
+    <string name="preview_live_limit">Live preview requested · up to 30 s, muted</string>
+    <string name="preview_loading">Receiving preview…</string>
+    <string name="preview_jpeg_note">JPEG mode requests the camera snapshot URI. Only the same media host, scheme and port are allowed. Separate HTTP authentication is not supported; use RTSP if JPEG is unavailable.</string>
 </resources>

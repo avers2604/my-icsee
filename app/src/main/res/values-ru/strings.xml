@@ -320,4 +320,9 @@
     <string name="preview_auto_note">По желанию: один видимый объектив. Остановка при скрытии карточки, ошибке или уходе из приложения. После ошибки автоматических повторов нет.</string>
     <string name="preview_last_success">Последний кадр получен · текущая доступность не проверена</string>
     <string name="preview_not_checked">В этой сессии не проверено</string>
+    <string name="preview_live">Видео 30 сек.</string>
+    <string name="preview_jpeg">JPEG</string>
+    <string name="preview_live_limit">Запрошен живой просмотр · до 30 сек., без звука</string>
+    <string name="preview_loading">Получение предпросмотра…</string>
+    <string name="preview_jpeg_note">JPEG запрашивает снимок через ONVIF. Разрешены только тот же адрес, схема и порт медиасервиса. Отдельная HTTP-авторизация пока не поддерживается; при ошибке используйте RTSP.</string>
 </resources>

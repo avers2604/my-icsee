@@ -1,0 +1,22 @@
+package myicsee.core
+fun main(){
+    check(PreviewMode.STILL.deadlineMs==15000L)
+    check(PreviewMode.LIVE.deadlineMs==30000L)
+    check(!PreviewMode.LIVE.repeatable)
+    check(PreviewMode.STILL.repeatable)
+    check(PreviewMode.JPEG.deadlineMs==18000L)
+    check(!PreviewMode.JPEG.repeatable)
+    check(SnapshotPolicy.endpoint("http://192.168.1.10:80/snapshot.jpg","http://192.168.1.10:80/onvif/media")!=null)
+    check(SnapshotPolicy.endpoint("http://192.168.1.10/snapshot.jpg?channel=0","http://192.168.1.10/onvif/media")!=null)
+    check(SnapshotPolicy.endpoint("http://192.168.1.11/snapshot.jpg","http://192.168.1.10/onvif/media")==null)
+    check(SnapshotPolicy.endpoint("http://192.168.1.10:8080/snapshot.jpg","http://192.168.1.10/onvif/media")==null)
+    check(SnapshotPolicy.endpoint("http://192.168.1.10/snapshot.jpg","https://192.168.1.10/onvif/media")==null)
+    check(SnapshotPolicy.endpoint("http://user:pass@192.168.1.10/snapshot.jpg","http://192.168.1.10/onvif/media")==null)
+    check(SnapshotPolicy.endpoint("http://192.168.1.10/snapshot.jpg#x","http://192.168.1.10/onvif/media")==null)
+    check(SnapshotPolicy.jpeg(byteArrayOf(-1,-40,1,2,-1,-39)))
+    check(!SnapshotPolicy.jpeg(byteArrayOf(-1,-40,1,2)))
+    check(!SnapshotPolicy.jpeg(ByteArray(2097153)))
+    check(SnapshotPolicy.dimensions(3840,2160))
+    check(!SnapshotPolicy.dimensions(8192,8192))
+    println("PreviewMode: 18 checks passed")
+}

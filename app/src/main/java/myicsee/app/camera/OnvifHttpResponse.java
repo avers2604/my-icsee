@@ -14,11 +14,13 @@ final class OnvifHttpResponse {
         }
         throw new IOException("HTTP bounds");
     }
-    private static void copy(InputStream in,ByteArrayOutputStream out,int n)throws IOException{
-        if(n<0||n>OnvifMediaCodec.MAX_XML-out.size())throw new IOException("HTTP body bounds");
+    private static void copy(InputStream in,ByteArrayOutputStream out,int n,int maximum)throws IOException{
+        if(n<0||n>maximum-out.size())throw new IOException("HTTP body bounds");
         byte[] buffer=new byte[4096];while(n>0){int read=in.read(buffer,0,Math.min(n,buffer.length));if(read<0)throw new EOFException();out.write(buffer,0,read);n-=read;}
     }
-    static byte[] read(InputStream raw)throws IOException{
+    static byte[] read(InputStream raw)throws IOException{return read(raw,OnvifMediaCodec.MAX_XML,false);}
+    static byte[] jpeg(InputStream raw)throws IOException{return read(raw,myicsee.core.SnapshotPolicy.MAX_BYTES,true);}
+    private static byte[] read(InputStream raw,int maximum,boolean jpeg)throws IOException{
         BufferedInputStream in=new BufferedInputStream(raw);
         if(!line(in,512).matches("HTTP/1\\.[01] 200( .*)?"))throw new IOException("SOAP HTTP status");
         Map<String,String> headers=new HashMap<>();int total=0;
@@ -31,6 +33,7 @@ final class OnvifHttpResponse {
             if(headers.put(key,line.substring(colon+1).trim())!=null)throw new IOException("Duplicate HTTP header");
         }
         if(headers.containsKey("content-encoding")&&!"identity".equalsIgnoreCase(headers.get("content-encoding")))throw new IOException("Encoding denied");
+        if(jpeg&&!"image/jpeg".equalsIgnoreCase(headers.get("content-type")))throw new IOException("JPEG content type required");
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         String transfer=headers.get("transfer-encoding"),length=headers.get("content-length");
         if(transfer!=null){
@@ -40,14 +43,14 @@ final class OnvifHttpResponse {
                 if(!n.matches("[0-9a-fA-F]{1,5}"))throw new IOException("Chunk length");
                 int size=Integer.parseInt(n,16);
                 if(size==0){if(!line(in,2048).isEmpty())throw new IOException("Trailers denied");return out.toByteArray();}
-                copy(in,out,size);if(!line(in,0).isEmpty())throw new IOException("Chunk separator");
+                copy(in,out,size,maximum);if(!line(in,0).isEmpty())throw new IOException("Chunk separator");
             }
             throw new IOException("Chunk limit");
         }else if(length!=null){
-            if(!length.matches("[0-9]{1,5}"))throw new IOException("Length");
-            copy(in,out,Integer.parseInt(length));return out.toByteArray();
+            if(!length.matches(jpeg?"[0-9]{1,7}":"[0-9]{1,5}"))throw new IOException("Length");
+            copy(in,out,Integer.parseInt(length),maximum);return out.toByteArray();
         }else{
-            byte[] buffer=new byte[4096];for(int n;(n=in.read(buffer))!=-1;){if(n>OnvifMediaCodec.MAX_XML-out.size())throw new IOException("Body limit");out.write(buffer,0,n);}
+            byte[] buffer=new byte[4096];for(int n;(n=in.read(buffer))!=-1;){if(n>maximum-out.size())throw new IOException("Body limit");out.write(buffer,0,n);}
             return out.toByteArray();
         }
     }

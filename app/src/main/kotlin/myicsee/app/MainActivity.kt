@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import myicsee.core.PreviewRefresh
+import myicsee.core.PreviewMode
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         foreground = true
     }
 
+    internal fun acceptsPreview(epoch:Int)=previewAllowed&&previewEpoch==epoch
     override fun onResume(){super.onResume();previewAllowed=true}
     override fun onPause(){previewAllowed=false;previewEpoch++;super.onPause()}
 
@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class PreviewKey(val id:String,val lens:Int)
-private data class PreviewRequest(val key:PreviewKey,val serial:Long)
+private data class PreviewRequest(val key:PreviewKey,val serial:Long,val mode:PreviewMode)
 private data class PreviewStill(val bitmap:Bitmap,val receivedAt:Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,10 +164,11 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
     LaunchedEffect(Unit) { saved = repository.saved() }
     val filtered=saved.filter{HomePolicy.matches(filter,it.name,it.host)}
     fun visible(k:PreviewKey)=listState.layoutInfo.visibleItemsInfo.any{it.key=="saved-"+k.id}
-    fun startPreview(k:PreviewKey){
+    fun startPreview(k:PreviewKey,mode:PreviewMode=PreviewMode.STILL){
         if(!PreviewRefresh.canRefresh(previewAllowed,page==0,visible(k),busy||remove!=null,activePreview!=null))return
         failedPreviews.remove(k)
-        activePreview=PreviewRequest(k,++previewSerial)
+        if(!mode.repeatable)autoTarget=null
+        activePreview=PreviewRequest(k,++previewSerial,mode)
     }
     // A single opt-in target. Wait after completion, not at a fixed overlapping cadence.
     LaunchedEffect(autoTarget,activePreview,refreshSeconds,previewAllowed,page,busy,remove){
@@ -184,6 +187,12 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                 autoTarget=null
                 if(activePreview?.key==target)activePreview=null
             }
+        }
+    }
+    LaunchedEffect(activePreview,listState){
+        val request=activePreview?:return@LaunchedEffect
+        snapshotFlow{visible(request.key)}.collect{shown->
+            if(!shown&&activePreview==request){activePreview=null;autoTarget=null}
         }
     }
     val tabs=listOf(R.string.home_tab_cameras,R.string.home_tab_add,R.string.home_tab_settings)
@@ -263,8 +272,8 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                                 if(request!=null&&previewAllowed){
                                     key(request.serial){
                                         AndroidView(factory={
-                                            CardPreviewView(host,record.id,lens){bitmap->
-                                                if(activePreview==request){
+                                            CardPreviewView(host,record.id,lens,request.mode){bitmap->
+                                                if(activePreview==request&&host.acceptsPreview(previewEpoch)){
                                                     activePreview=null
                                                     if(bitmap==null){
                                                         failedPreviews[k]=true
@@ -277,6 +286,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                                             }
                                         },modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
                                     }
+                                    Text(stringResource(if(request.mode==PreviewMode.LIVE)R.string.preview_live_limit else R.string.preview_loading),style=MaterialTheme.typography.bodySmall)
                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                     TextButton(onClick={autoTarget=null;activePreview=null}){Text(stringResource(R.string.cancel))}
                                 }else{
@@ -296,6 +306,12 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                                             if(autoTarget!=k)autoTarget=null
                                             startPreview(k)
                                         }){Text(stringResource(if(still==null)R.string.home_preview_load else R.string.home_preview_refresh))}
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        OutlinedButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,
+                                            modifier=Modifier.weight(1f),onClick={startPreview(k,PreviewMode.LIVE)}){Text(stringResource(R.string.preview_live))}
+                                        OutlinedButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,
+                                            modifier=Modifier.weight(1f),onClick={startPreview(k,PreviewMode.JPEG)}){Text(stringResource(R.string.preview_jpeg))}
+                                    }
                                     TextButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,onClick={
                                         if(autoTarget==k)autoTarget=null
                                         else if(visible(k)){autoTarget=k;startPreview(k)}
@@ -435,6 +451,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                             Text(stringResource(R.string.home_privacy),style=MaterialTheme.typography.titleMedium)
                             Text(stringResource(R.string.home_privacy_note),style=MaterialTheme.typography.bodyMedium)
                             Text(stringResource(R.string.home_preview_note),style=MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.preview_jpeg_note),style=MaterialTheme.typography.bodySmall)
                             Text(stringResource(R.string.local_warning),style=MaterialTheme.typography.bodySmall)
                         }
                     }

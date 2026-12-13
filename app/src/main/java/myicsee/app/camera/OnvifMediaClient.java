@@ -46,6 +46,33 @@ final class OnvifMediaClient implements AutoCloseable {
         if(media==null||profile==null)throw new IOException("No profile");
         return OnvifMediaCodec.stream(call(media,OnvifMediaCodec.Operation.STREAM,profile.token),host);
     }
+    byte[] snapshotJpeg(String token)throws Exception{
+        if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
+        media=OnvifMediaCodec.mediaEndpoint(call(device,OnvifMediaCodec.Operation.CAPABILITIES,null),host);
+        if("https".equals(URI.create(device).getScheme())&&!"https".equals(URI.create(media).getScheme()))throw new IOException("TLS downgrade denied");
+        String endpoint=OnvifMediaCodec.snapshot(call(media,OnvifMediaCodec.Operation.SNAPSHOT,token),media);
+        if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+        URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
+        Socket raw=network.getSocketFactory().createSocket();own(raw);
+        Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
+        try{
+            raw.connect(new InetSocketAddress(InetAddress.getByName(host),port),2500);raw.setSoTimeout(2500);
+            Socket connection=raw;
+            if(tls){
+                SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
+                SSLSocket secure=(SSLSocket)factory.createSocket(raw,host,port,true);
+                SSLParameters params=secure.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");secure.setSSLParameters(params);
+                secure.startHandshake();connection=secure;
+            }
+            if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+            String path=uri.getRawPath()+(uri.getRawQuery()==null?"":"?"+uri.getRawQuery());
+            OutputStream out=connection.getOutputStream();
+            out.write(("GET "+path+" HTTP/1.1\r\nHost: "+host+":"+port+"\r\nAccept: image/jpeg\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.flush();
+            byte[] data=OnvifHttpResponse.jpeg(connection.getInputStream());
+            if(closed||!network.equals(currentNetwork())||!myicsee.core.SnapshotPolicy.jpeg(data))throw new IOException("JPEG rejected");
+            return data;
+        }finally{main.removeCallbacks(timeout);discard(raw);}
+    }
     void preparePtz(String token)throws Exception{
         if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
         OnvifMediaCodec.Profile selected=null;
