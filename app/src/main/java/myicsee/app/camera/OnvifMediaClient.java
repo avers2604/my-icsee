@@ -21,10 +21,13 @@ final class OnvifMediaClient implements AutoCloseable {
     private byte[] options;
     private List<OnvifMediaCodec.Preset> presets=Collections.emptyList();
     OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password)throws Exception{
+        this(context,selected,user,password,null);
+    }
+    OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password,Network expectedNetwork)throws Exception{
         this.context=context.getApplicationContext();host=selected.host;device=selected.deviceService;this.user=user;this.password=password;
         if(!OnvifMediaCodec.credential(user)||!OnvifMediaCodec.credential(password)||(user.isEmpty()&&!password.isEmpty())
             ||OnvifDiscoveryCodec.endpoint(device,InetAddress.getByName(host))==null)throw new IOException("Invalid camera");
-        network=currentNetwork();if(network==null)throw new IOException("No LAN");
+        network=currentNetwork();if(network==null||(expectedNetwork!=null&&!expectedNetwork.equals(network)))throw new IOException("LAN unavailable or changed");
     }
     private Network currentNetwork(){
         CameraProfile placeholder=CameraProfile.of("00000000-0000-0000-0000-000000000000","Camera","rtsp://"+host+"/","","");
