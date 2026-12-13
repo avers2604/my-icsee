@@ -336,4 +336,5 @@
     <string name="archive_next_position">Выбран следующий фрагмент: %1$s</string>
     <string name="archive_select_next">Остановить и выбрать фрагмент</string>
     <string name="archive_switching">Остановка текущего просмотра…</string>
+    <string name="archive_work_busy">Предыдущая операция с архивом ещё освобождает ресурсы. Закройте окно и повторите запрос.</string>
 </resources>

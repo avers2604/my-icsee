@@ -12,6 +12,7 @@ import android.widget.TextView
 import myicsee.app.R
 import myicsee.core.G711ArchiveAudio
 import myicsee.core.ArchiveNavigation
+import myicsee.core.ArchiveWorkGate
 import myicsee.core.ArchiveVideoAssembler
 import myicsee.core.XmArchiveDemuxer
 import myicsee.core.XmArchiveUnit
@@ -94,7 +95,10 @@ internal class ArchivePlaybackDialog(
                 client = current
                 if (closed.get()) { current.close(); return }
                 Thread({
+                    val lease=ArchiveWorkGate.shared.tryAcquire()
                     try {
+                        if(lease==null){post(R.string.archive_work_busy);return@Thread}
+                        if(closed.get()||stopping.get())return@Thread
                         val interval = ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset) ?: throw IOException("Empty selected interval")
                         val from=interval.start;val until=interval.end
                         ArchiveSurfaceDecoder(surface,{closed.get()||stopping.get()},speed){post(R.string.archive_play_frames)}.use { decoder ->
@@ -139,10 +143,14 @@ internal class ArchivePlaybackDialog(
                         }
                         post(message)
                     } finally {
-                        audioFinished.set(true);audio.close()
-                        current.close()
-                        if(client===current) client=null
-                        activity.runOnUiThread{workerDone=true;if(stopping.get()&&!closed.get())deliverNavigation()}
+                        try{
+                            audioFinished.set(true);audio.close()
+                            current.close()
+                            if(client===current) client=null
+                        }finally{
+                            lease?.close()
+                            activity.runOnUiThread{workerDone=true;if(stopping.get()&&!closed.get())deliverNavigation()}
+                        }
                     }
                 },"MyICSee-archive-video").start()
             }

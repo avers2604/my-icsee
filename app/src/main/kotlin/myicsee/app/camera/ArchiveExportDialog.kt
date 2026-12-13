@@ -13,6 +13,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
 import myicsee.core.ArchiveBrowse
+import myicsee.core.ArchiveWorkGate
+import myicsee.core.ArchiveStaging
 import myicsee.core.ArchiveExportGate
 import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchiveVideoAssembler
@@ -65,7 +67,11 @@ internal class ArchiveExportDialog @JvmOverloads constructor(
     private fun checkActive(){if(closed.get())throw IOException("Export cancelled")}
     private fun run(current:DvripLightingClient){
         var temporary:File?=null
+        val lease=ArchiveWorkGate.shared.tryAcquire()
         try{
+            if(lease==null){activity.runOnUiThread{if(!closed.get()&&!activity.isFinishing)status?.setText(R.string.archive_work_busy)};return}
+            checkActive()
+            ArchiveStaging.prune(activity.cacheDir,System.currentTimeMillis())
             checkActive()
             val interval=ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset,if(thumbnailOnly==null)60 else ArchiveBrowse.THUMBNAIL_SECONDS)?:throw IOException("Missing interval")
             val file=File.createTempFile(if(thumbnailOnly==null)"myicsee_export_" else "myicsee_thumb_",".mp4",activity.cacheDir)
@@ -105,7 +111,9 @@ internal class ArchiveExportDialog @JvmOverloads constructor(
             if(thumbnailOnly==null)publish(file)
             val thumbnail=if(!closed.get())thumbnail(file)else null
             if(thumbnailOnly!=null&&thumbnail==null)throw IOException("No thumbnail")
-            current.close();client=null;file.delete();temporary=null
+            current.close();client=null
+            if(file.delete())temporary=null
+            if(temporary==null)lease.close()
             activity.runOnUiThread{
                 if(closed.get()||activity.isFinishing){thumbnail?.recycle();return@runOnUiThread}
                 if(thumbnailOnly!=null){
@@ -127,7 +135,7 @@ internal class ArchiveExportDialog @JvmOverloads constructor(
             }
             activity.runOnUiThread{if(!closed.get()&&!activity.isFinishing)status?.setText(message)}
         }finally{
-            current.close();client=null;temporary?.delete()
+            try{current.close();client=null;temporary?.delete()}finally{lease?.close()}
         }
     }
 

@@ -336,4 +336,5 @@
     <string name="archive_next_position">Selected next fragment: %1$s</string>
     <string name="archive_select_next">Stop and select fragment</string>
     <string name="archive_switching">Stopping current playback…</string>
+    <string name="archive_work_busy">A previous archive operation is still releasing resources. Close this dialog and try again.</string>
 </resources>
