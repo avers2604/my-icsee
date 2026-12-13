@@ -3,6 +3,7 @@ package myicsee.app.camera;
 import android.content.Context;
 import android.net.Network;
 import android.os.*;
+import myicsee.core.DvripAttemptGuard;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -10,6 +11,13 @@ import java.util.Locale;
 
 /** Explicit authenticated diagnostic and one narrow white LED change; fixed local port. */
 final class DvripLightingClient implements AutoCloseable {
+    private static final DvripAttemptGuard GUARD=new DvripAttemptGuard(SystemClock::elapsedRealtime);
+    static final class LoginDenied extends IOException {
+        final int code;
+        LoginDenied(int code){super("DVRIP login denied");this.code=code;}
+    }
+    static final class Cooldown extends IOException { Cooldown(){super("DVRIP retry cooldown");} }
+    private static final class Attempt { Integer code; }
     private final Context context;private final CameraProfile camera;
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean closed;private Socket socket;
@@ -32,6 +40,12 @@ final class DvripLightingClient implements AutoCloseable {
     }
     private interface SessionTask<T>{ T run(Socket socket,Network network,int sid,String session)throws Exception; }
     private <T> T session(String username,String password,SessionTask<T> task)throws Exception{
+        if(!GUARD.begin(camera.host()))throw new Cooldown();
+        Attempt attempt=new Attempt();
+        try{return sessionOnce(username,password,task,attempt);}
+        finally{GUARD.finish(camera.host(),attempt.code);}
+    }
+    private <T> T sessionOnce(String username,String password,SessionTask<T> task,Attempt attempt)throws Exception{
         if(!OnvifMediaCodec.credential(username)||username.isEmpty()||!OnvifMediaCodec.credential(password))
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
@@ -44,9 +58,11 @@ final class DvripLightingClient implements AutoCloseable {
                 .put("UserName",username).put("PassWord",DvripLightingWire.sofia(password));
             DvripLightingWire.Frame first=exchange(s,0,0,DvripLightingWire.LOGIN,DvripLightingWire.LOGIN_REPLY,login);
             JSONObject response=object(first);
-            if(response.optInt("Ret",-1)!=100)throw new IOException("Login denied");
+            int ret=response.optInt("Ret",-1);
+            if(ret!=100){attempt.code=ret;throw new LoginDenied(ret);}
             int sid=DvripLightingWire.session(response.optString("SessionID",""));
             if(first.session!=0&&first.session!=sid)throw new IOException("Session mismatch");
+            attempt.code=100;
             String session=String.format(Locale.ROOT,"0x%08x",sid);
             return task.run(s,network,sid,session);
         }finally{main.removeCallbacks(deadline);close();}

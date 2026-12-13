@@ -27,6 +27,7 @@ public final class CameraPreviewActivity extends Activity {
     private int selected,mode=1;
     private final Button[] modeButtons=new Button[3];
     private CameraPtzDialog ptz;
+    private DvripLightingDialog lighting;
     private TextView title;
     private LinearLayout layout,buttons;
     private int pad;
@@ -76,7 +77,9 @@ public final class CameraPreviewActivity extends Activity {
         retry=new Button(this);retry.setText(R.string.camera_preview_retry);retry.setEnabled(false);retry.setOnClickListener(v->open());
         buttons.addView(retry);
         control=new Button(this);control.setText(R.string.camera_ptz);buttons.addView(control);
-        control.setOnClickListener(v->{if(!started||!camera.hasOnvif()||isInPictureInPictureMode())return;if(ptz!=null)ptz.close();ptz=new CameraPtzDialog(this,camera);ptz.show();});
+        control.setOnClickListener(v->{if(!started||!camera.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,camera);ptz.show();});
+        Button light=new Button(this);light.setText(R.string.camera_dvrip);buttons.addView(light);
+        light.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
         if(Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);buttons.addView(pip);pip.setOnClickListener(v->enterPip());
         }
@@ -97,7 +100,7 @@ public final class CameraPreviewActivity extends Activity {
     private void select(int index,int nextMode){
         if(!started||isInPictureInPictureMode()||pipRequested||CameraGridPolicy.pageStart(cameras.size(),index,nextMode)<0||
             (index==selected&&mode==nextMode))return;
-        if(ptz!=null){ptz.close();ptz=null;}
+        closeControls();
         release(); // detach/release before creating the next surface or decoder
         selected=index;mode=nextMode;camera=cameras.get(index);
         buildGrid();open();
@@ -185,7 +188,12 @@ public final class CameraPreviewActivity extends Activity {
             current.prepare();current.play();
         }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
     }
+    private void closeControls(){
+        if(ptz!=null){ptz.close();ptz=null;}
+        if(lighting!=null){lighting.close();lighting=null;}
+    }
     private void stopWith(int message){
+        closeControls();
         release();if(status!=null)status.setText(message);if(retry!=null)retry.setEnabled(started);if(pip!=null)pip.setEnabled(false);
         if(isInPictureInPictureMode())finish();
     }
@@ -197,7 +205,7 @@ public final class CameraPreviewActivity extends Activity {
     }
     private void enterPip(){
         if(Build.VERSION.SDK_INT<26||mode!=1||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
-        if(ptz!=null){ptz.close();ptz=null;}
+        closeControls();
         try{
             androidx.media3.common.VideoSize size=player.getVideoSize();
             android.util.Rational ratio=new android.util.Rational(16,9);
@@ -219,10 +227,10 @@ public final class CameraPreviewActivity extends Activity {
         title.setVisibility(inPip?View.GONE:View.VISIBLE);status.setVisibility(inPip?View.GONE:View.VISIBLE);
         buttons.setVisibility(inPip?View.GONE:View.VISIBLE);gridControls.setVisibility(inPip?View.GONE:View.VISIBLE);
         layout.requestApplyInsets();
-        if(ptz!=null){ptz.close();ptz=null;}
+        closeControls();
     }
     @Override protected void onPause(){
-        if(ptz!=null){ptz.close();ptz=null;}
+        closeControls();
         super.onPause();
     }
     @Override protected void onStop(){started=false;release();super.onStop();if(!isFinishing())finish();}

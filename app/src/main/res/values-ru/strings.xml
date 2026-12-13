@@ -57,4 +57,25 @@
     <string name="camera_grid_inactive">%1$s\nНеактивна · нажмите для просмотра</string>
     <string name="camera_grid_empty">Пусто</string>
     <string name="camera_grid_no_profiles">Сначала добавьте профиль камеры.</string>
+    <string name="camera_user">Логин камеры</string>
+    <string name="camera_password">Пароль камеры</string>
+    <string name="camera_invalid">Укажите название и корректный локальный IPv4 RTSP-адрес без реквизитов.</string>
+    <string name="camera_dvrip">Диагностика подсветки iCSee (DVRIP)</string>
+    <string name="camera_dvrip_consent">Подтвердите, что %1$s — ваша камера iCSee/Xiongmai. Устаревший вход DVRIP-Web передаёт повторно используемое производное пароля по незашифрованному TCP 34567. Только доверенная изолированная сеть и отдельная учётная запись камеры. Настройки не изменяются. Реквизиты можно изменить только для этой проверки.</string>
+    <string name="camera_dvrip_read">Прочитать возможности подсветки</string>
+    <string name="camera_dvrip_loading">Чтение параметров подсветки…</string>
+    <string name="camera_dvrip_failed">Диагностика DVRIP недоступна: ошибка входа, сети, протокола или проверки ответа. Повторных запросов входа и записи настроек не было.</string>
+    <string name="camera_dvrip_unknown">Не сообщается</string>
+    <string name="camera_dvrip_result">Заявленные параметры (не фактическое состояние LED):\nWhiteLight.WorkMode: %1$s\nDayNightSwitch.SwitchMode: %2$s\nDayNightColor: %3$s\nНастройки не изменены.</string>
+    <string name="camera_dvrip_partial">Одна или несколько секций недоступны либо многоканальны. Это не доказывает отсутствие функции.</string>
+    <string name="camera_white_on">Включить белую подсветку</string>
+    <string name="camera_white_off">Выключить белую подсветку</string>
+    <string name="camera_white_confirm">Изменить режим белой подсветки с %1$s на %2$s? Настройка камеры записывается один раз. Результат проверяется повторным чтением, фактическое состояние LED не измеряется.</string>
+    <string name="camera_white_changing">Изменение настройки подсветки. При отмене после отправки камера всё равно может применить команду.</string>
+    <string name="camera_white_verified">Камера сообщила запрошенный режим белой подсветки. Фактическое состояние LED не измеряется.</string>
+    <string name="camera_white_not_sent">Запись не отправлена: режим изменился, конфигурация не поддерживается или нет подключения. Повторите диагностику.</string>
+    <string name="camera_white_uncertain">Команда могла быть применена. Результат не подтверждён чтением. Автоматического повтора нет; выполните диагностику.</string>
+    <string name="dvrip_cooldown">Повторный вход временно ограничен. Дождитесь окончания интервала и попробуйте вручную.</string>
+    <string name="dvrip_locked">Камера вернула Ret:205. Повторный вход DVRIP заблокирован приложением на 5 минут.</string>
+    <string name="dvrip_denied">Камера отклонила вход DVRIP. Проверьте логин и пароль. Повторный вход ограничен на 5 минут.</string>
 </resources>

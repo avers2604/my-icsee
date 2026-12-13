@@ -57,4 +57,25 @@
     <string name="camera_grid_inactive">%1$s\nInactive · select to watch</string>
     <string name="camera_grid_empty">Empty</string>
     <string name="camera_grid_no_profiles">Add a camera profile first.</string>
+    <string name="camera_user">Camera username</string>
+    <string name="camera_password">Camera password</string>
+    <string name="camera_invalid">Enter a name and a valid private IPv4 RTSP address without credentials.</string>
+    <string name="camera_dvrip">iCSee lighting diagnostics (DVRIP)</string>
+    <string name="camera_dvrip_consent">Confirm this is your iCSee/Xiongmai camera at %1$s. This legacy DVRIP-Web login sends a reusable password-derived value over unencrypted TCP 34567. Use only a trusted isolated LAN and a dedicated camera account. No settings are changed. Credentials may be edited for this check only.</string>
+    <string name="camera_dvrip_read">Read lighting capabilities</string>
+    <string name="camera_dvrip_loading">Reading lighting settings…</string>
+    <string name="camera_dvrip_failed">DVRIP diagnostic unavailable: login, network, protocol or response validation failed. No retry or configuration write was sent.</string>
+    <string name="camera_dvrip_unknown">Not reported</string>
+    <string name="camera_dvrip_result">Reported values (not measured LED state):\nWhiteLight.WorkMode: %1$s\nDayNightSwitch.SwitchMode: %2$s\nDayNightColor: %3$s\nNo settings changed.</string>
+    <string name="camera_dvrip_partial">One or more sections were unavailable or multi-channel. Unsupported does not mean absent.</string>
+    <string name="camera_white_on">Turn white light on</string>
+    <string name="camera_white_off">Turn white light off</string>
+    <string name="camera_white_confirm">Change reported white-light mode from %1$s to %2$s? This writes camera settings once. The result is checked by reading the setting again; actual LED state is not measured.</string>
+    <string name="camera_white_changing">Changing white-light setting. If cancelled after sending, the camera may still apply it.</string>
+    <string name="camera_white_verified">Camera reports the requested white-light setting. Actual LED state is not measured.</string>
+    <string name="camera_white_not_sent">No settings write was sent: mode changed, unsupported configuration, or connection failed. Run diagnostics again.</string>
+    <string name="camera_white_uncertain">The command may have been applied. Readback was not verified. No automatic retry; run diagnostics again.</string>
+    <string name="dvrip_cooldown">Retry cooldown active. Wait before trying again manually.</string>
+    <string name="dvrip_locked">Camera returned Ret:205. DVRIP retries are blocked by the app for five minutes.</string>
+    <string name="dvrip_denied">Camera denied DVRIP login. Check credentials. Retries are blocked for five minutes.</string>
 </resources>
