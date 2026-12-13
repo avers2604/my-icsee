@@ -290,4 +290,20 @@
     <string name="ptz_patrol_stopping">Stopping after current request…</string>
     <string name="ptz_patrol_stopped">Stop acknowledged by camera.</string>
     <string name="ptz_patrol_done">Preset sequence acknowledged.</string>
+    <string name="home_tab_cameras">Cameras</string>
+    <string name="home_tab_add">Add</string>
+    <string name="home_tab_settings">Settings</string>
+    <string name="home_count">Saved devices: %1$d</string>
+    <string name="home_search">Find by name or address</string>
+    <string name="home_no_matches">No matching cameras.</string>
+    <string name="home_saved_profile">Saved profile</string>
+    <string name="home_appearance">Appearance</string>
+    <string name="home_theme_system">System</string>
+    <string name="home_theme_light">Light</string>
+    <string name="home_theme_dark">Dark</string>
+    <string name="home_theme_note">Applies to the home screen. Video and legacy camera dialogs retain a dark viewing theme.</string>
+    <string name="home_privacy">Local connection</string>
+    <string name="home_privacy_note">Camera records are stored on this device. No account or cloud server is needed for local viewing. Saved devices are not automatically tested for availability.</string>
+    <string name="preview_focus">Video only</string>
+    <string name="preview_show_controls">Show controls</string>
 </resources>

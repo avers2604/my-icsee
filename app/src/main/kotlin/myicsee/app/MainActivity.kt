@@ -16,6 +16,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.activity.SystemBarStyle
+import myicsee.core.HomePolicy
+import myicsee.core.HomeTheme
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -32,15 +37,28 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: CameraSetupRepository
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
+    private var homeTheme by mutableStateOf(HomeTheme.SYSTEM)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val preferences=getSharedPreferences("appearance_v1",MODE_PRIVATE)
+        homeTheme=HomePolicy.theme(preferences.getString("home_theme",null))
         enableEdgeToEdge()
         repository = CameraSetupRepository(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                if (foreground) key(epoch) { CameraScreen(repository) }
+            val dark=homeTheme.dark(isSystemInDarkTheme())
+            SideEffect {
+                val style=if(dark)SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle=style,navigationBarStyle=style)
+            }
+            MyICSeeTheme(dark) {
+                if (foreground) key(epoch) {
+                    CameraScreen(repository,homeTheme){next->
+                        homeTheme=next;preferences.edit().putString("home_theme",next.name).apply()
+                    }
+                }
             }
         }
     }
@@ -61,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CameraScreen(repository: CameraSetupRepository) {
+private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onTheme:(HomeTheme)->Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var saved by remember { mutableStateOf(emptyList<SavedCamera>()) }
@@ -79,6 +97,8 @@ private fun CameraScreen(repository: CameraSetupRepository) {
     var approved by remember { mutableStateOf(false) }
     var message by remember { mutableIntStateOf(0) }
     var remove by remember { mutableStateOf<SavedCamera?>(null) }
+    var page by remember { mutableIntStateOf(0) }
+    var filter by remember { mutableStateOf("") }
 
     fun clearSetup() {
         candidate = null
@@ -112,31 +132,74 @@ private fun CameraScreen(repository: CameraSetupRepository) {
     }
 
     LaunchedEffect(Unit) { saved = repository.saved() }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+    val filtered=saved.filter{HomePolicy.matches(filter,it.name,it.host)}
+    val tabs=listOf(R.string.home_tab_cameras,R.string.home_tab_add,R.string.home_tab_settings)
+    Scaffold(topBar = {
+        Column {
+            TopAppBar(title = { Text(stringResource(R.string.app_name)) })
+            TabRow(selectedTabIndex=page) {
+                tabs.forEachIndexed { index,label ->
+                    Tab(selected=page==index,enabled=!busy,onClick={
+                        if(page!=index&&!busy){
+                            if(page==1){clearSetup();cameras=emptyList();searched=false}
+                            page=index;message=0
+                        }
+                    },text={Text(stringResource(label),maxLines=1,overflow=TextOverflow.Ellipsis)})
+                }
+            }
+        }
+    }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding),contentAlignment=Alignment.TopCenter) {
+        key(page) { LazyColumn(
+            modifier = Modifier.widthIn(max=760.dp).fillMaxWidth().fillMaxHeight().imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Text(stringResource(R.string.saved_cameras), style = MaterialTheme.typography.titleLarge)
-                if (saved.isEmpty()) Text(stringResource(R.string.no_saved))
-            }
-            items(saved, key = { "saved-" + it.id }) { record ->
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(record.name ?: stringResource(R.string.unreadable), style = MaterialTheme.typography.titleMedium)
-                        record.host?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (record.dualLens) Text(stringResource(R.string.dual_lens), style = MaterialTheme.typography.bodySmall)
-                        Button(enabled = !busy && candidate == null && record.name != null, onClick = {
-                            context.startActivity(Intent(context, CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID, record.id))
-                        }) { Text(stringResource(R.string.camera_preview)) }
-                        TextButton(enabled = !busy, onClick = { remove = record }) { Text(stringResource(R.string.remove)) }
+            if(page==0){
+                item {
+                    Text(stringResource(R.string.saved_cameras),style=MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.home_count,saved.size),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(message!=0)Text(stringResource(message))
+                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(saved.isEmpty()){
+                        ElevatedCard(Modifier.fillMaxWidth()){
+                            Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Text(stringResource(R.string.no_saved),style=MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.intro),style=MaterialTheme.typography.bodyMedium)
+                                Button(enabled=!busy,onClick={page=1;message=0}){Text(stringResource(R.string.home_tab_add))}
+                            }
+                        }
+                    }else{
+                        OutlinedTextField(filter,{filter=it.take(80)},label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        if(filtered.isEmpty())Text(stringResource(R.string.home_no_matches))
+                    }
+                }
+                items(filtered,key={"saved-"+it.id}) { record ->
+                    ElevatedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){
+                                    Box(Modifier.size(52.dp),contentAlignment=Alignment.Center){
+                                        Text(if(record.dualLens)"2" else "1",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
+                                }
+                                Column(Modifier.weight(1f)){
+                                    Text(record.name?:stringResource(R.string.unreadable),style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    record.host?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                                    Text(stringResource(if(record.dualLens)R.string.dual_lens else R.string.home_saved_profile),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Button(enabled=!busy&&record.name!=null,modifier=Modifier.fillMaxWidth(),onClick={
+                                context.startActivity(Intent(context,CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID,record.id))
+                            }){Text(stringResource(R.string.camera_preview))}
+                            TextButton(enabled=!busy,onClick={remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
+                        }
                     }
                 }
             }
+            if(page==1){
             item {
-                HorizontalDivider()
+                Text(stringResource(R.string.home_tab_add),style=MaterialTheme.typography.headlineSmall)
                 Text(stringResource(R.string.intro), style = MaterialTheme.typography.bodyLarge)
                 Button(enabled = !busy && candidate == null, onClick = {
                     searched = false
@@ -226,6 +289,8 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                             if (repository.save(camera, name, user, password, token, second)) {
                                 clearSetup()
                                 saved = repository.saved()
+                                filter=""
+                                page=0
                                 message = R.string.saved_ok
                             } else message = R.string.save_error
                         }
@@ -233,7 +298,35 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                     TextButton(enabled = !busy, onClick = { clearSetup(); message = 0 }) { Text(stringResource(R.string.cancel)) }
                 }
             }
-            item { Text(stringResource(R.string.not_ready), style = MaterialTheme.typography.bodySmall) }
+            }
+            if(page==2){
+                item {
+                    Text(stringResource(R.string.home_tab_settings),style=MaterialTheme.typography.headlineSmall)
+                    ElevatedCard(Modifier.fillMaxWidth()){
+                        Column(Modifier.padding(16.dp)){
+                            Text(stringResource(R.string.home_appearance),style=MaterialTheme.typography.titleMedium)
+                            val choices=listOf(HomeTheme.SYSTEM to R.string.home_theme_system,HomeTheme.LIGHT to R.string.home_theme_light,HomeTheme.DARK to R.string.home_theme_dark)
+                            choices.forEach{(value,label)->
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    RadioButton(selected=theme==value,onClick={onTheme(value)})
+                                    Text(stringResource(label))
+                                }
+                            }
+                            Text(stringResource(R.string.home_theme_note),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                item {
+                    OutlinedCard(Modifier.fillMaxWidth()){
+                        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(stringResource(R.string.home_privacy),style=MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.home_privacy_note),style=MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.local_warning),style=MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        } }
         }
     }
     remove?.let { record ->

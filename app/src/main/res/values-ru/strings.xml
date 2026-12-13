@@ -290,4 +290,20 @@
     <string name="ptz_patrol_stopping">Остановка после текущего запроса…</string>
     <string name="ptz_patrol_stopped">Камера подтвердила команду Stop.</string>
     <string name="ptz_patrol_done">Последовательность команд подтверждена.</string>
+    <string name="home_tab_cameras">Камеры</string>
+    <string name="home_tab_add">Добавить</string>
+    <string name="home_tab_settings">Настройки</string>
+    <string name="home_count">Сохранено устройств: %1$d</string>
+    <string name="home_search">Поиск по названию или адресу</string>
+    <string name="home_no_matches">Камеры не найдены.</string>
+    <string name="home_saved_profile">Сохранённый профиль</string>
+    <string name="home_appearance">Оформление</string>
+    <string name="home_theme_system">Системная</string>
+    <string name="home_theme_light">Светлая</string>
+    <string name="home_theme_dark">Тёмная</string>
+    <string name="home_theme_note">Тема применяется к главному экрану. Видео и прежние диалоги камеры сохраняют тёмное оформление.</string>
+    <string name="home_privacy">Локальное подключение</string>
+    <string name="home_privacy_note">Данные камер хранятся на устройстве. Для локального просмотра не нужны облачный сервер или учётная запись приложения. Доступность сохранённых камер автоматически не проверяется.</string>
+    <string name="preview_focus">Только видео</string>
+    <string name="preview_show_controls">Управление</string>
 </resources>
