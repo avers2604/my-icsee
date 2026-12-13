@@ -118,12 +118,15 @@ final class DvripLightingClient implements AutoCloseable {
         });
     }
     Change setTracking(String username,String password,int expected,int target)throws Exception{
-        if(expected<0||expected>1||target!=1-expected)return Change.NOT_SENT;
+        return setSmart(username,password,DvripSmartField.TRACKING,expected,target);
+    }
+    Change setSmart(String username,String password,DvripSmartField field,int expected,int target)throws Exception{
+        if(field==null||!field.valid(expected)||!field.valid(target)||expected==target)return Change.NOT_SENT;
         return session(username,password,(s,network,sid,session)->{
-            DvripLightingWire.Section section=DvripLightingWire.Section.TRACK;
+            DvripLightingWire.Section section=field.section;
             Object fresh=readConfig(s,network,sid,session,1,section);
-            if(!Integer.valueOf(expected).equals(DvripSmartStatus.tracking(fresh)))return Change.NOT_SENT;
-            byte[] request=DvripLightingWire.encodeTrackingWrite(sid,fresh,expected,target);
+            if(!Integer.valueOf(expected).equals(field.read(fresh)))return Change.NOT_SENT;
+            byte[] request=DvripLightingWire.encodeSmartWrite(sid,field,fresh,expected,target);
             check(network);
             try{
                 s.getOutputStream().write(request);s.getOutputStream().flush();
@@ -131,7 +134,7 @@ final class DvripLightingClient implements AutoCloseable {
                 if(ack.optInt("Ret",-1)!=100)return Change.UNCERTAIN;
                 Object observed=readConfig(s,network,sid,session,3,section);
                 check(network);
-                return Integer.valueOf(target).equals(DvripSmartStatus.tracking(observed))?Change.VERIFIED:Change.UNCERTAIN;
+                return Integer.valueOf(target).equals(field.read(observed))?Change.VERIFIED:Change.UNCERTAIN;
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
     }

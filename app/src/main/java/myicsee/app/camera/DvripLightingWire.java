@@ -37,10 +37,13 @@ final class DvripLightingWire {
         return encodeFrame(session,2,WRITE,envelope.toString());
     }
     static byte[] encodeTrackingWrite(int session,Object fresh,int expected,int target)throws Exception{
-        if(session==0)throw new IOException("DVRIP session");
-        Object patched=DvripSmartStatus.patchTracking(fresh,expected,target);
-        if(patched==null)throw new IOException("DVRIP tracking transition denied");
-        String key=Section.TRACK.key;
+        return encodeSmartWrite(session,DvripSmartField.TRACKING,fresh,expected,target);
+    }
+    static byte[] encodeSmartWrite(int session,DvripSmartField field,Object fresh,int expected,int target)throws Exception{
+        if(session==0||field==null)throw new IOException("DVRIP session or field");
+        Object patched=field.patch(fresh,expected,target);
+        if(patched==null)throw new IOException("DVRIP smart transition denied");
+        String key=field.section.key;
         JSONObject envelope=new JSONObject().put("Name",key).put(key,patched)
             .put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
         return encodeFrame(session,2,WRITE,envelope.toString());

@@ -25,11 +25,20 @@ final class DvripSmartStatus {
         Object value=root==null?null:root.opt(key);
         return value instanceof Boolean?(Boolean)value:null;
     }
-    static Integer tracking(Object root){return integer(DvripLightingStatus.channel(root),"Enable",0,1);}
+    Integer value(DvripSmartField field){
+        switch(field){
+            case TRACKING:return tracking;
+            case RETURN_TIME:return returnTime;
+            case HUMAN:return human==null?null:human?1:0;
+            case BOX:return box==null?null:box?1:0;
+            case MOTION:return motion==null?null:motion?1:0;
+            case SENSITIVITY:return sensitivity;
+            case BEEP:return beep==null?null:beep?1:0;
+            default:return null;
+        }
+    }
+    static Integer tracking(Object root){return DvripSmartField.TRACKING.read(root);}
     static Object patchTracking(Object fresh,int expected,int target)throws JSONException{
-        if(expected<0||expected>1||target!=1-expected||!Integer.valueOf(expected).equals(tracking(fresh)))return null;
-        Object copy=fresh instanceof JSONArray?new JSONArray(fresh.toString()):new JSONObject(fresh.toString());
-        DvripLightingStatus.channel(copy).put("Enable",target);
-        return copy;
+        return DvripSmartField.TRACKING.patch(fresh,expected,target);
     }
 }

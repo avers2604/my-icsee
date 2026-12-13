@@ -53,14 +53,48 @@ final class DvripSmartDialog implements AutoCloseable {
     private void showResult(DvripSmartStatus s,String u,String p){
         String text=activity.getString(R.string.smart_result,flag(s.tracking==null?null:s.tracking==1),number(s.returnTime),
             flag(s.human),flag(s.box),flag(s.motion),number(s.sensitivity),flag(s.beep),flag(s.alarmLight));
-        AlertDialog.Builder b=builder().setMessage(text).setNegativeButton(android.R.string.cancel,null);
-        if(s.tracking==null){replace(b.create());return;}
-        int expected=s.tracking,target=1-expected;
-        replace(b.setPositiveButton(target==1?R.string.smart_track_on:R.string.smart_track_off,null).create());
-        if(dialog!=null)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->confirm(u,p,expected,target));
+        LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
+        TextView summary=new TextView(activity);summary.setText(text);form.addView(summary);
+        for(DvripSmartField field:DvripSmartField.values()){
+            Integer value=s.value(field);if(value==null)continue;
+            Button edit=new Button(activity);edit.setAllCaps(false);
+            edit.setText(activity.getString(label(field))+" · "+(field.toggle()?flag(value==1):number(value)));
+            form.addView(edit);edit.setOnClickListener(v->editValue(u,p,field,value));
+        }
+        ScrollView scroll=new ScrollView(activity);scroll.addView(form);
+        replace(builder().setView(scroll).setNegativeButton(android.R.string.cancel,null).create());
     }
-    private void confirm(String u,String p,int expected,int target){
-        replace(builder().setMessage(R.string.smart_confirm).setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
+    private int label(DvripSmartField field){
+        switch(field){
+            case TRACKING:return R.string.smart_field_tracking;
+            case RETURN_TIME:return R.string.smart_field_return;
+            case HUMAN:return R.string.smart_field_human;
+            case BOX:return R.string.smart_field_box;
+            case MOTION:return R.string.smart_field_motion;
+            case SENSITIVITY:return R.string.smart_field_sensitivity;
+            case BEEP:return R.string.smart_field_beep;
+            default:throw new IllegalArgumentException("Unknown field");
+        }
+    }
+    private void editValue(String u,String p,DvripSmartField field,int expected){
+        if(field.toggle()){confirm(u,p,field,expected,1-expected);return;}
+        EditText value=new EditText(activity);value.setInputType(InputType.TYPE_CLASS_NUMBER);
+        value.setSingleLine(true);value.setSaveEnabled(false);
+        value.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        value.setText(Integer.toString(expected));
+        replace(builder().setMessage(activity.getString(R.string.smart_range,field.min,field.max)).setView(value)
+            .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
+        if(dialog==null)return;
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                int target=Integer.parseInt(value.getText().toString());
+                if(!field.valid(target)||target==expected)throw new NumberFormatException();
+                confirm(u,p,field,expected,target);
+            }catch(NumberFormatException e){value.setError(activity.getString(R.string.smart_invalid_value));}
+        });
+    }
+    private void confirm(String u,String p,DvripSmartField field,int expected,int target){
+        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label(field)),field.toggle()?flag(expected==1):number(expected),field.toggle()?flag(target==1):number(target))).setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;working();
@@ -68,7 +102,7 @@ final class DvripSmartDialog implements AutoCloseable {
             new Thread(()->{
                 try{
                     if(closed)return;
-                    DvripLightingClient.Change result=current.setTracking(u,p,expected,target);
+                    DvripLightingClient.Change result=current.setSmart(u,p,field,expected,target);
                     activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(result==DvripLightingClient.Change.VERIFIED?R.string.smart_verified:
                         result==DvripLightingClient.Change.NOT_SENT?R.string.smart_not_sent:R.string.smart_uncertain);});
                 }catch(Exception e){failure(e);}

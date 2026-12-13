@@ -89,4 +89,14 @@
     <string name="smart_verified">Camera reported the new tracking setting. Physical tracking is not verified.</string>
     <string name="smart_not_sent">Setting changed or is no longer supported. No write sent.</string>
     <string name="smart_uncertain">Write could not be verified. No automatic retry.</string>
+    <string name="smart_field_tracking">Automatic tracking</string>
+    <string name="smart_field_return">Return time (seconds)</string>
+    <string name="smart_field_human">Human detection</string>
+    <string name="smart_field_box">Detection box</string>
+    <string name="smart_field_motion">Motion detection</string>
+    <string name="smart_field_sensitivity">Sensitivity</string>
+    <string name="smart_field_beep">Alarm sound</string>
+    <string name="smart_range">Allowed value: %1$d–%2$d</string>
+    <string name="smart_invalid_value">Enter a different value within the allowed range.</string>
+    <string name="smart_change_confirm">%1$s: %2$s → %3$s. Apply this setting? The camera may move or change its alarm behavior. Other fields are not intentionally changed.</string>
 </resources>

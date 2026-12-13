@@ -89,4 +89,14 @@
     <string name="smart_verified">Камера сообщила новое значение настройки. Фактическое слежение не проверено.</string>
     <string name="smart_not_sent">Настройка изменилась или недоступна. Запись не отправлена.</string>
     <string name="smart_uncertain">Не удалось подтвердить запись. Автоматического повтора не будет.</string>
+    <string name="smart_field_tracking">Автослежение</string>
+    <string name="smart_field_return">Время возврата (сек.)</string>
+    <string name="smart_field_human">Обнаружение человека</string>
+    <string name="smart_field_box">Рамка обнаружения</string>
+    <string name="smart_field_motion">Обнаружение движения</string>
+    <string name="smart_field_sensitivity">Чувствительность</string>
+    <string name="smart_field_beep">Звуковая тревога</string>
+    <string name="smart_range">Допустимое значение: %1$d–%2$d</string>
+    <string name="smart_invalid_value">Введите другое значение в допустимом диапазоне.</string>
+    <string name="smart_change_confirm">%1$s: %2$s → %3$s. Применить настройку? Камера может начать движение или изменить поведение сигнализации. Остальные поля намеренно не изменяются.</string>
 </resources>
