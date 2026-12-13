@@ -32,6 +32,7 @@ internal class CardPreviewView(
     private val texture=TextureView(host)
     private var player:ExoPlayer?=null
     private var finished=false
+    private var ownsLease=false
     private var registered=false
     private var started=false
     private var rendered=false
@@ -67,6 +68,9 @@ internal class CardPreviewView(
         super.onAttachedToWindow()
         if(started||finished)return
         started=true
+        // All view lifecycle calls are on the main thread. Refuse overlap even during Compose detach/recompose.
+        if(owner!=null){finish(null);return}
+        owner=this;ownsLease=true
         host.registerActivityLifecycleCallbacks(lifecycle);registered=true
         handler.postDelayed(timeout,CardPreviewPolicy.TIMEOUT_MS)
         handler.post{if(!finished&&isAttachedToWindow)startCapture()else finish(null)}
@@ -120,7 +124,9 @@ internal class CardPreviewView(
             runCatching{old.release()}
         }
         selectedProfile=null;selectedNetwork=null
+        if(ownsLease&&owner===this){owner=null;ownsLease=false}
         handler.post{result(bitmap)}
     }
     override fun onDetachedFromWindow(){finish(null);super.onDetachedFromWindow()}
+    companion object { private var owner:CardPreviewView?=null }
 }

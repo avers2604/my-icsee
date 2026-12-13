@@ -20,6 +20,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import myicsee.core.PreviewRefresh
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -118,7 +122,10 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
     var filter by remember { mutableStateOf("") }
     val stills=remember(previewEpoch){mutableStateMapOf<PreviewKey,PreviewStill>()}
     var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
-    var failedPreview by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
+    val failedPreviews=remember(previewEpoch){mutableStateMapOf<PreviewKey,Boolean>()}
+    var autoTarget by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
+    var refreshSeconds by remember { mutableIntStateOf(60) }
+    val listState=key(page){rememberLazyListState()}
     var previewSerial by remember(previewEpoch){mutableLongStateOf(0L)}
 
     fun clearSetup() {
@@ -154,6 +161,31 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
 
     LaunchedEffect(Unit) { saved = repository.saved() }
     val filtered=saved.filter{HomePolicy.matches(filter,it.name,it.host)}
+    fun visible(k:PreviewKey)=listState.layoutInfo.visibleItemsInfo.any{it.key=="saved-"+k.id}
+    fun startPreview(k:PreviewKey){
+        if(!PreviewRefresh.canRefresh(previewAllowed,page==0,visible(k),busy||remove!=null,activePreview!=null))return
+        failedPreviews.remove(k)
+        activePreview=PreviewRequest(k,++previewSerial)
+    }
+    // A single opt-in target. Wait after completion, not at a fixed overlapping cadence.
+    LaunchedEffect(autoTarget,activePreview,refreshSeconds,previewAllowed,page,busy,remove){
+        val target=autoTarget?:return@LaunchedEffect
+        if(!previewAllowed||page!=0||busy||remove!=null){autoTarget=null;return@LaunchedEffect}
+        if(activePreview!=null)return@LaunchedEffect
+        delay(PreviewRefresh.delayMillis(refreshSeconds))
+        if(autoTarget==target){
+            if(visible(target))startPreview(target) else autoTarget=null
+        }
+    }
+    LaunchedEffect(autoTarget,listState){
+        val target=autoTarget?:return@LaunchedEffect
+        snapshotFlow{visible(target)}.collect{shown->
+            if(!shown&&autoTarget==target){
+                autoTarget=null
+                if(activePreview?.key==target)activePreview=null
+            }
+        }
+    }
     val tabs=listOf(R.string.home_tab_cameras,R.string.home_tab_add,R.string.home_tab_settings)
     Scaffold(topBar = {
         Column {
@@ -163,7 +195,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                     Tab(selected=page==index,enabled=!busy,onClick={
                         if(page!=index&&!busy){
                             if(page==1){clearSetup();cameras=emptyList();searched=false}
-                            activePreview=null;stills.clear();failedPreview=null
+                            activePreview=null;autoTarget=null;stills.clear();failedPreviews.clear()
                             page=index;message=0
                         }
                     },text={Text(stringResource(label),maxLines=1,overflow=TextOverflow.Ellipsis)})
@@ -173,6 +205,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding),contentAlignment=Alignment.TopCenter) {
         key(page) { LazyColumn(
+            state=listState,
             modifier = Modifier.widthIn(max=760.dp).fillMaxWidth().fillMaxHeight().imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -194,6 +227,17 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                     }else{
                         OutlinedTextField(filter,{filter=it.take(80)},enabled=activePreview==null,label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
                         if(filtered.isEmpty())Text(stringResource(R.string.home_no_matches))
+                        Text(stringResource(R.string.preview_auto_interval),style=MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            for(seconds in listOf(30,60,120)){
+                                FilterChip(selected=refreshSeconds==seconds,onClick={refreshSeconds=seconds},
+                                    label={Text(stringResource(R.string.preview_auto_seconds,seconds))})
+                            }
+                        }
+                        if(autoTarget!=null)TextButton(onClick={
+                            autoTarget=null;activePreview=null
+                        }){Text(stringResource(R.string.preview_auto_stop))}
+                        Text(stringResource(R.string.preview_auto_note),style=MaterialTheme.typography.bodySmall)
                     }
                 }
                 items(filtered,key={"saved-"+it.id}) { record ->
@@ -222,14 +266,19 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                                             CardPreviewView(host,record.id,lens){bitmap->
                                                 if(activePreview==request){
                                                     activePreview=null
-                                                    if(bitmap==null)failedPreview=k
-                                                    else{stills[k]=PreviewStill(bitmap,System.currentTimeMillis());failedPreview=null}
+                                                    if(bitmap==null){
+                                                        failedPreviews[k]=true
+                                                        if(autoTarget==k)autoTarget=null
+                                                    }else{
+                                                        stills[k]=PreviewStill(bitmap,System.currentTimeMillis())
+                                                        failedPreviews.remove(k)
+                                                    }
                                                 }else bitmap?.recycle()
                                             }
                                         },modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
                                     }
                                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                                    TextButton(onClick={activePreview=null}){Text(stringResource(R.string.cancel))}
+                                    TextButton(onClick={autoTarget=null;activePreview=null}){Text(stringResource(R.string.cancel))}
                                 }else{
                                     if(still!=null&&previewAllowed){
                                         Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
@@ -239,18 +288,24 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                                         Text(stringResource(R.string.home_preview_time,DateFormat.getTimeInstance().format(Date(still.receivedAt))),
                                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if(failedPreview==k)Text(stringResource(R.string.home_preview_failed),style=MaterialTheme.typography.bodySmall)
+                                    if(failedPreviews[k]==true)Text(stringResource(R.string.home_preview_failed),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                                    else if(still!=null)Text(stringResource(R.string.preview_last_success),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)
+                                    else Text(stringResource(R.string.preview_not_checked),style=MaterialTheme.typography.labelSmall)
                                     OutlinedButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,
                                         modifier=Modifier.fillMaxWidth(),onClick={
-                                            failedPreview=null
-                                            activePreview=PreviewRequest(k,++previewSerial)
+                                            if(autoTarget!=k)autoTarget=null
+                                            startPreview(k)
                                         }){Text(stringResource(if(still==null)R.string.home_preview_load else R.string.home_preview_refresh))}
+                                    TextButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,onClick={
+                                        if(autoTarget==k)autoTarget=null
+                                        else if(visible(k)){autoTarget=k;startPreview(k)}
+                                    }){Text(stringResource(if(autoTarget==k)R.string.preview_auto_stop else R.string.preview_auto_start))}
                                 }
                             }
                             Button(enabled=!busy&&activePreview==null&&record.name!=null,modifier=Modifier.fillMaxWidth(),onClick={
                                 context.startActivity(Intent(context,CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID,record.id))
                             }){Text(stringResource(R.string.camera_preview))}
-                            TextButton(enabled=!busy&&activePreview==null,onClick={remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
+                            TextButton(enabled=!busy&&activePreview==null,onClick={autoTarget=null;remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
                         }
                     }
                 }
@@ -396,7 +451,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                 TextButton(onClick = {
                     remove = null
                     operation {
-                        if (repository.delete(record.id)) {stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)};saved = repository.saved()}
+                        if (repository.delete(record.id)) {stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)};failedPreviews.keys.filter{it.id==record.id}.forEach{failedPreviews.remove(it)};saved = repository.saved()}
                         else message = R.string.save_error
                     }
                 }) { Text(stringResource(R.string.remove)) }

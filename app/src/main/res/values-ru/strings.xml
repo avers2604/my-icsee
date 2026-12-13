@@ -312,5 +312,12 @@
     <string name="home_preview_time">Кадр получен в %1$s · не прямой эфир</string>
     <string name="home_preview_failed">Предпросмотр недоступен. Проверьте локальное подключение или откройте проигрыватель.</string>
     <string name="home_preview_second">Второй объектив</string>
-    <string name="home_preview_note">Предпросмотр карточек использует один поток без звука по запросу. Кадры хранятся только в памяти и очищаются при уходе из приложения или вкладки камер.</string>
+    <string name="home_preview_note">Предпросмотр карточек использует один поток без звука по запросу или при явном включении автообновления. Кадры хранятся только в памяти и очищаются при уходе из приложения или вкладки камер.</string>
+    <string name="preview_auto_interval">Интервал автообновления</string>
+    <string name="preview_auto_seconds">%1$d сек.</string>
+    <string name="preview_auto_start">Автообновление этого объектива</string>
+    <string name="preview_auto_stop">Остановить автообновление</string>
+    <string name="preview_auto_note">По желанию: один видимый объектив. Остановка при скрытии карточки, ошибке или уходе из приложения. После ошибки автоматических повторов нет.</string>
+    <string name="preview_last_success">Последний кадр получен · текущая доступность не проверена</string>
+    <string name="preview_not_checked">В этой сессии не проверено</string>
 </resources>
