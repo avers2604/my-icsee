@@ -5,6 +5,7 @@ import android.net.Network;
 import android.os.*;
 import myicsee.core.DvripAttemptGuard;
 import myicsee.core.ChannelPolicy;
+import myicsee.core.ArchivePlaybackWire;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -24,7 +25,7 @@ final class DvripLightingClient implements AutoCloseable {
     private volatile boolean closed;private Socket socket;
     private final boolean compatibilityMode;
     private volatile DvripTalkCapture capture;
-    private boolean talkMode;
+    private boolean talkMode,playbackMode;
     private DvripCompatTransport transport;
     DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
     DvripLightingClient(Context context,CameraProfile camera,boolean compatibilityMode){this.context=context.getApplicationContext();this.camera=camera;this.compatibilityMode=compatibilityMode;}
@@ -64,7 +65,7 @@ final class DvripLightingClient implements AutoCloseable {
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
         Socket s=network.getSocketFactory().createSocket();own(s);
-        Runnable deadline=this::close;main.postDelayed(deadline,talkMode?18000:12000);
+        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:talkMode?18000:12000);
         try{
             check(network);s.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),34567),2500);
             s.setSoTimeout(2500);check(network);
@@ -228,6 +229,79 @@ final class DvripLightingClient implements AutoCloseable {
                 }
             }
             return result;
+        });
+    }
+    enum PlaybackEnd { NATURAL_END, LIMIT, CONSUMER_STOP }
+    interface ArchiveConsumer { boolean accept(byte[] payload)throws Exception; }
+    private static byte[] playbackCommand(int sid,int sequence,int id,String session,String action,
+        DvripArchiveCatalog.Entry entry,int channel,java.time.LocalDateTime from,java.time.LocalDateTime until)throws Exception{
+        if(!"Claim".equals(action)&&!"Start".equals(action)&&!"Stop".equals(action))throw new IOException("Playback action denied");
+        if(("Claim".equals(action)&&id!=ArchivePlaybackWire.CLAIM)||(!"Claim".equals(action)&&id!=ArchivePlaybackWire.CONTROL))
+            throw new IOException("Playback command mismatch");
+        JSONObject parameter=new JSONObject().put("PlayMode","ByName").put("FileName",entry.name).put("Channel",channel)
+            .put("StreamType",0).put("Value",0).put("TransMode","TCP");
+        JSONObject body=new JSONObject().put("Action",action).put("StartTime",DvripArchiveCatalog.wireTime(from))
+            .put("EndTime",DvripArchiveCatalog.wireTime(until)).put("Parameter",parameter);
+        JSONObject request=new JSONObject().put("Name","OPPlayBack").put("SessionID",session).put("OPPlayBack",body);
+        return ArchivePlaybackWire.command(sid,sequence,id,request.toString());
+    }
+    private static void playbackAck(ArchivePlaybackWire.Frame frame,int sid,int id,int sequence)throws Exception{
+        if(frame.getId()!=id||frame.getSequence()!=sequence)throw new IOException("Playback reply mismatch");
+        byte[] body=frame.getPayload();int end=body.length;
+        while(end>0&&(body[end-1]==0||body[end-1]==10||body[end-1]==13))end--;
+        String text=java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(body,0,end)).toString();
+        DvripLightingWire.validateJsonBounds(text);
+        JSONTokener tokener=new JSONTokener(text);Object value=tokener.nextValue();
+        if(!(value instanceof JSONObject)||tokener.nextClean()!=0)throw new IOException("Playback reply invalid");
+        JSONObject reply=(JSONObject)value;
+        if(reply.has("SessionID")&&DvripLightingWire.session(reply.optString("SessionID",""))!=sid)
+            throw new IOException("Playback JSON session mismatch");
+        if(reply.has("Name")&&!"OPPlayBack".equals(reply.optString("Name","")))throw new IOException("Playback reply name");
+        if(reply.optInt("Ret",-1)!=100)throw new IOException("Playback rejected");
+    }
+    /** Experimental classic-only transport for a selected catalog entry. No file writes or automatic retries. */
+    PlaybackEnd playArchive(String username,String password,DvripArchiveCatalog.Entry entry,int channel,
+        java.time.LocalDateTime from,java.time.LocalDateTime until,ArchiveConsumer consumer)throws Exception{
+        if(compatibilityMode||closed||entry==null||from==null||until==null||consumer==null||
+            !ArchivePlaybackWire.validInterval(entry.name,channel,entry.begin,entry.end,from,until))
+            throw new IOException("Invalid or unsupported playback request");
+        playbackMode=true;
+        return session(username,password,(s,network,sid,session)->{
+            int seq=1;
+            if(channel!=0){
+                if(!ChannelPolicy.permits(readChannelCount(s,network,sid),channel))throw new ChannelUnavailable();
+                seq++;
+            }
+            s.setSoTimeout(8000);check(network);
+            sendPacket(s,playbackCommand(sid,seq,ArchivePlaybackWire.CLAIM,session,"Claim",entry,channel,from,until));
+            playbackAck(ArchivePlaybackWire.read(s.getInputStream(),sid),sid,ArchivePlaybackWire.CLAIM_REPLY,seq);
+            check(network);int startSeq=seq+1;
+            sendPacket(s,playbackCommand(sid,startSeq,ArchivePlaybackWire.CONTROL,session,"Start",entry,channel,from,until));
+            playbackAck(ArchivePlaybackWire.read(s.getInputStream(),sid),sid,ArchivePlaybackWire.CONTROL_REPLY,startSeq);
+            long bytes=0,deadline=SystemClock.elapsedRealtime()+60000L;
+            PlaybackEnd completion=PlaybackEnd.LIMIT;
+            for(int frames=0;frames<131072&&SystemClock.elapsedRealtime()<deadline;frames++){
+                check(network);
+                ArchivePlaybackWire.Frame frame=ArchivePlaybackWire.read(s.getInputStream(),sid);
+                if(frame.getId()==ArchivePlaybackWire.END){
+                    if(bytes==0)throw new IOException("Empty playback");
+                    completion=PlaybackEnd.NATURAL_END;break;
+                }
+                if(frame.getId()!=ArchivePlaybackWire.MEDIA)throw new IOException("Unexpected playback frame");
+                byte[] payload=frame.getPayload();
+                if(payload.length==0)continue;
+                if(payload.length>ArchivePlaybackWire.MAX_TOTAL-bytes)break;
+                bytes+=payload.length;
+                if(!consumer.accept(payload)){completion=PlaybackEnd.CONSUMER_STOP;break;}
+            }
+            // Normal completion only. On timeout, network failure or cancellation session finally closes the socket.
+            check(network);
+            try{sendPacket(s,playbackCommand(sid,startSeq+1,ArchivePlaybackWire.CONTROL,session,"Stop",entry,channel,from,until));}
+            catch(IOException ignored){}
+            return completion;
         });
     }
     interface TalkListener { void recording(); }

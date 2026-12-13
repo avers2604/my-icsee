@@ -17,3 +17,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.QualityProfilesTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.XmArchiveTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveVideoTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.XmResyncTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ArchivePlaybackWireTestKt
