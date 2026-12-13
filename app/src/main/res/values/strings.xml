@@ -191,7 +191,7 @@
     <string name="archive_export_done">MP4 saved in Movies/My iCSee. Video only.</string>
     <string name="archive_export_failed">Export interrupted or unsupported. Unfinished file discarded.</string>
     <string name="events_title">Camera events</string>
-    <string name="events_notice">Observe for 30 seconds in the foreground using saved camera credentials. Classic DVRIP only. Local alerts are not continuous security monitoring.</string>
+    <string name="events_notice">Observe for 30, 120 or 300 seconds in the foreground using saved camera credentials. Classic DVRIP only. Local alerts are not continuous security monitoring.</string>
     <string name="events_off">Alerts off</string>
     <string name="events_human_only">Human detection only</string>
     <string name="events_all">All supported events</string>
@@ -209,4 +209,14 @@
     <string name="events_other">Other camera alarm</string>
     <string name="events_begin">Started</string>
     <string name="events_end">Ended</string>
+    <string name="events_duration">Observation: %1$d seconds</string>
+    <string name="events_system_alerts">Use system notifications while observing</string>
+    <string name="events_permission">Notification permission / settings</string>
+    <string name="events_notification_generic">New camera event. Open My iCSee to view the journal.</string>
+    <string name="events_filter_all">All event types</string>
+    <string name="events_filter_all_channels">All channels</string>
+    <string name="events_history_notice">Local encrypted history: up to 256 events, retained for 7 days on access.</string>
+    <string name="events_clear">Clear journal</string>
+    <string name="events_clear_confirm">Delete this camera's local event history?</string>
+    <string name="events_storage_failed">Persistent history unavailable. New events remain in memory only until this window closes.</string>
 </resources>

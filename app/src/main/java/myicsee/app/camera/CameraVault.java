@@ -14,7 +14,8 @@ import javax.crypto.spec.GCMParameterSpec;
 final class CameraVault {
     private static final String ALIAS="myicsee_camera_profiles_aes_v1";
     private final SharedPreferences prefs;
-    CameraVault(Context context){prefs=context.getSharedPreferences("camera_profiles_v1",Context.MODE_PRIVATE);}
+    private final Context context;
+    CameraVault(Context context){this.context=context.getApplicationContext();prefs=this.context.getSharedPreferences("camera_profiles_v1",Context.MODE_PRIVATE);}
     private static synchronized SecretKey key(boolean create)throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(!ks.containsAlias(ALIAS)){
@@ -76,5 +77,10 @@ final class CameraVault {
         Collections.sort(ids);
         return ids.subList(0,Math.min(ids.size(),CameraProfile.LIMIT));
     }
-    boolean delete(String id){return CameraProfile.idValid(id)&&prefs.edit().remove(id).commit();}
+    boolean delete(String id){if(!CameraProfile.idValid(id))return false;
+        synchronized(CameraEventStore.INSTANCE){
+            if(!CameraEventStore.delete(context,id))return false;
+            return prefs.edit().remove(id).commit();
+        }
+    }
 }

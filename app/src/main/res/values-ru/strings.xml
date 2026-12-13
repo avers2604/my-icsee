@@ -191,7 +191,7 @@
     <string name="archive_export_done">MP4 сохранён в Movies/My iCSee. Только видео.</string>
     <string name="archive_export_failed">Экспорт прерван или не поддерживается. Незавершённый файл удаляется.</string>
     <string name="events_title">События камеры</string>
-    <string name="events_notice">Наблюдение 30 секунд в открытом приложении с сохранёнными данными входа. Только классический DVRIP. Локальные оповещения не заменяют круглосуточную охрану.</string>
+    <string name="events_notice">Наблюдение 30, 120 или 300 секунд в открытом приложении с сохранёнными данными входа. Только классический DVRIP. Локальные оповещения не заменяют круглосуточную охрану.</string>
     <string name="events_off">Оповещения выключены</string>
     <string name="events_human_only">Только обнаружение человека</string>
     <string name="events_all">Все поддерживаемые события</string>
@@ -209,4 +209,14 @@
     <string name="events_other">Другое событие камеры</string>
     <string name="events_begin">Начало</string>
     <string name="events_end">Окончание</string>
+    <string name="events_duration">Наблюдение: %1$d сек.</string>
+    <string name="events_system_alerts">Системные уведомления во время наблюдения</string>
+    <string name="events_permission">Разрешение и настройки уведомлений</string>
+    <string name="events_notification_generic">Новое событие камеры. Откройте My iCSee для просмотра журнала.</string>
+    <string name="events_filter_all">Все типы событий</string>
+    <string name="events_filter_all_channels">Все каналы</string>
+    <string name="events_history_notice">Локальный шифрованный журнал: до 256 событий, срок хранения 7 дней при обращении.</string>
+    <string name="events_clear">Очистить журнал</string>
+    <string name="events_clear_confirm">Удалить локальный журнал этой камеры?</string>
+    <string name="events_storage_failed">Постоянный журнал недоступен. Новые события сохраняются в памяти до закрытия окна.</string>
 </resources>

@@ -24,3 +24,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.ArchiveNavigationTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveTimelineTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveExportTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.AlarmJournalTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.AlarmHistoryTestKt

@@ -27,6 +27,7 @@ final class DvripLightingClient implements AutoCloseable {
     private final boolean compatibilityMode;
     private volatile DvripTalkCapture capture;
     private boolean talkMode,playbackMode,alarmMode;
+    private long alarmDuration=30000L;
     private DvripCompatTransport transport;
     DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
     DvripLightingClient(Context context,CameraProfile camera,boolean compatibilityMode){this.context=context.getApplicationContext();this.camera=camera;this.compatibilityMode=compatibilityMode;}
@@ -66,7 +67,7 @@ final class DvripLightingClient implements AutoCloseable {
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
         Socket s=network.getSocketFactory().createSocket();own(s);
-        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:alarmMode?45000:talkMode?18000:12000);
+        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000);
         try{
             check(network);s.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),34567),2500);
             s.setSoTimeout(2500);check(network);
@@ -326,6 +327,11 @@ final class DvripLightingClient implements AutoCloseable {
     }
     /** Dedicated foreground-only alarm subscription. Never changes the camera alarm configuration. */
     void monitorAlarms(String username,String password,AlarmListener listener)throws Exception{
+        monitorAlarms(username,password,30,listener);
+    }
+    void monitorAlarms(String username,String password,int seconds,AlarmListener listener)throws Exception{
+        if(seconds!=30&&seconds!=120&&seconds!=300)throw new IOException("Invalid observation duration");
+        alarmDuration=seconds*1000L;
         if(closed||compatibilityMode||listener==null)throw new IOException("Alarm mode unavailable");
         alarmMode=true;
         session(username,password,(s,network,sid,session)->{
@@ -333,10 +339,10 @@ final class DvripLightingClient implements AutoCloseable {
             sendPacket(s,DvripLightingWire.encodeAlarm(sid,1,true));
             boolean subscribed=false;
             int seq=1,pending=1;
-            long deadline=SystemClock.elapsedRealtime()+30000L;
+            long deadline=SystemClock.elapsedRealtime()+alarmDuration;
             long ackDeadline=SystemClock.elapsedRealtime()+5000L;
             long heartbeat=Long.MAX_VALUE;
-            for(int frames=0;frames<2048&&SystemClock.elapsedRealtime()<deadline;frames++){
+            for(int frames=0;frames<8192&&SystemClock.elapsedRealtime()<deadline;frames++){
                 check(network);
                 long now=SystemClock.elapsedRealtime();
                 if(pending!=0&&now>=ackDeadline)throw new IOException("Alarm acknowledgement timeout");
