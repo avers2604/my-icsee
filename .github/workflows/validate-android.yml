@@ -32,6 +32,8 @@ jobs:
         run: gradle --no-daemon :app:compileDebugKotlin
       - name: Compile Android Java
         run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - name: Run all standalone Kotlin core checks
+        run: gradle --no-daemon :core:verifyCore
       - name: Run Android local unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Android static analysis
@@ -41,3 +43,9 @@ jobs:
         run: |
           report=app/build/reports/lint-results-debug.txt
           if [ -f "$report" ]; then cat "$report"; fi
+      - name: Test dependency audit parser
+        run: python3 -m unittest discover -s scripts -p 'test_audit_runtime_deps.py' -v
+      - name: Check resolved runtime dependencies against OSV
+        run: |
+          gradle --no-daemon :app:writeRuntimeInventory
+          python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/runtime-maven.txt

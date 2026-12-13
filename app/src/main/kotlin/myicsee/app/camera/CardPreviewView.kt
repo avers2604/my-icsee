@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import myicsee.core.CardPreviewPolicy
+import myicsee.core.CardPreviewLeaseGate
 import myicsee.core.PlaybackBufferPolicy
 
 /** One explicit, silent RTSP still capture. Owns the sole card decoder on the main thread. */
@@ -39,7 +40,7 @@ internal class CardPreviewView(
     private var player:ExoPlayer?=null
     @Volatile private var finished=false
     @Volatile private var snapshotClient:OnvifMediaClient?=null
-    private var ownsLease=false
+    private var lease:CardPreviewLeaseGate.Lease?=null
     private var registered=false
     private var started=false
     private var rendered=false
@@ -87,8 +88,8 @@ internal class CardPreviewView(
         if(started||finished)return
         started=true
         // All view lifecycle calls are on the main thread. Refuse overlap even during Compose detach/recompose.
-        if(owner!=null){finish(null);return}
-        owner=this;ownsLease=true
+        lease=gate.tryAcquire()
+        if(lease==null){finish(null);return}
         host.registerActivityLifecycleCallbacks(lifecycle);registered=true
         handler.postDelayed(timeout,mode.deadlineMs)
         handler.post{if(!finished&&isAttachedToWindow)startCapture()else finish(null)}
@@ -139,7 +140,7 @@ internal class CardPreviewView(
     private fun startJpeg(profile:CameraProfile,network:android.net.Network,guard:PreviewNetworkGuard){
         if(!profile.hasOnvif()){finish(null);return}
         jpegWorkerRunning=true
-        Thread({
+        val worker=Thread({
             var bitmap:Bitmap?=null
             try{
                 if(finished||!guard.check(CameraReachability.network(host,profile)))return@Thread
@@ -157,8 +158,8 @@ internal class CardPreviewView(
                     while(maxOf(bounds.outWidth,bounds.outHeight)/sample>960)sample*=2
                     val decoded=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})
                     if(decoded!=null){
-                        bitmap=Bitmap.createScaledBitmap(decoded,target.first,target.second,true)
-                        if(bitmap!==decoded)decoded.recycle()
+                        try{bitmap=Bitmap.createScaledBitmap(decoded,target.first,target.second,true)}
+                        finally{if(bitmap!==decoded)decoded.recycle()}
                     }
                 }
             }catch(e:Exception){bitmap?.recycle();bitmap=null}
@@ -172,7 +173,8 @@ internal class CardPreviewView(
                     }else finish(delivered)
                 }
             }
-        },"MyICSee-jpeg-preview").start()
+        },"MyICSee-jpeg-preview")
+        try{worker.start()}catch(e:Exception){jpegWorkerRunning=false;throw e}
     }
     private fun finish(bitmap:Bitmap?){
         if(finished){bitmap?.recycle();return}
@@ -191,7 +193,7 @@ internal class CardPreviewView(
         if(!jpegWorkerRunning)releaseLease()
         handler.post{result(bitmap)}
     }
-    private fun releaseLease(){if(ownsLease&&owner===this){owner=null;ownsLease=false}}
+    private fun releaseLease(){lease?.close();lease=null}
     override fun onDetachedFromWindow(){finish(null);super.onDetachedFromWindow()}
-    companion object { private var owner:CardPreviewView?=null }
+    companion object { private val gate=CardPreviewLeaseGate() }
 }

@@ -28,3 +28,24 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
 }
+
+// Resolved external modules, not merely the declared version catalog.
+tasks.register("writeRuntimeInventory") {
+    group = "verification"
+    val destination = layout.buildDirectory.file("reports/dependencies/runtime-maven.txt")
+    outputs.file(destination)
+    outputs.upToDateWhen { false }
+    doLast {
+        val result = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+        check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
+            "Unresolved runtime dependency"
+        }
+        val rows = result.allComponents.mapNotNull {
+            val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+            id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+        }.distinct().sorted()
+        check(rows.isNotEmpty()) { "Empty runtime inventory" }
+        destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
+        println("Resolved Maven coordinates: "+rows.size)
+    }
+}
