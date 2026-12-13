@@ -148,4 +148,11 @@
     <string name="lens_device_light">Свет устройства · канал 0</string>
     <string name="lens_device_ai">ИИ устройства · канал 0</string>
     <string name="lens_device_archive">Архив SD · канал 0</string>
+    <string name="channels_detect">Определить каналы устройства</string>
+    <string name="channels_loading">Чтение сведений об устройстве…</string>
+    <string name="channels_reported">Устройство сообщает число логических каналов: %1$d. Выберите канал; соответствие физическому объективу не подтверждено.</string>
+    <string name="channels_hint">По умолчанию канал 0. Для выбора другого канала сначала определите число каналов устройства.</string>
+    <string name="channels_unknown">Число каналов неизвестно. Доступен только канал 0 по умолчанию.</string>
+    <string name="channel_number">Канал DVRIP %1$d</string>
+    <string name="channels_changed">Выбранный канал больше не подтверждён. Определите каналы повторно.</string>
 </resources>

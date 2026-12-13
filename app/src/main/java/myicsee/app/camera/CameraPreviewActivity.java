@@ -108,7 +108,7 @@ public final class CameraPreviewActivity extends Activity {
         ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
         ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
         recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
-        recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
+        recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
@@ -299,10 +299,10 @@ public final class CameraPreviewActivity extends Activity {
         firstSelect.setText(activeLens.getIndex()==0?R.string.lens_first_active:R.string.lens_select_first);
         secondSelect.setText(activeLens.getIndex()==1?R.string.lens_second_active:R.string.lens_select_second);
         boolean device=activeLens.allowsDeviceCommands(dual);
-        light.setEnabled(device);ai.setEnabled(device);recordings.setEnabled(device);talkButton.setEnabled(device);
+        light.setEnabled(device);ai.setEnabled(device);recordings.setEnabled(true);talkButton.setEnabled(device);
         light.setText(dual?R.string.lens_device_light:R.string.camera_dvrip);
         ai.setText(dual?R.string.lens_device_ai:R.string.smart_title);
-        recordings.setText(dual?R.string.lens_device_archive:R.string.archive_title);
+        recordings.setText(R.string.archive_title);
         CameraProfile target=activeProfile();
         control.setVisibility(target!=null&&target.hasOnvif()?View.VISIBLE:View.GONE);
         audio.setEnabled(talking==null&&activePlayer()!=null);

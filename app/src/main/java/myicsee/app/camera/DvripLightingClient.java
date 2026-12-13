@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.Network;
 import android.os.*;
 import myicsee.core.DvripAttemptGuard;
+import myicsee.core.ChannelPolicy;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -183,16 +184,37 @@ final class DvripLightingClient implements AutoCloseable {
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
     }
+    static final class ChannelUnavailable extends IOException { ChannelUnavailable(){super("Unconfirmed archive channel");} }
+    private Integer readChannelCount(Socket s,Network network,int sid)throws Exception{
+        check(network);sendPacket(s,DvripLightingWire.encodeSystemInfo(sid));
+        DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.INFO_REPLY,1);
+        JSONObject reply=object(frame);
+        if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid||!"SystemInfo".equals(reply.optString("Name","")))
+            throw new IOException("SystemInfo response mismatch");
+        if(reply.optInt("Ret",-1)!=100&&reply.optInt("Ret",-1)!=515)return null;
+        JSONObject info=reply.optJSONObject("SystemInfo");
+        return info==null?null:ChannelPolicy.count(info.opt("VideoInChannel"),info.opt("DigChannel"));
+    }
+    Integer channels(String username,String password)throws Exception{
+        return session(username,password,(s,network,sid,session)->readChannelCount(s,network,sid));
+    }
     DvripArchiveCatalog archive(String username,String password,java.time.LocalDate day)throws Exception{
-        if(day==null)throw new IOException("Missing archive day");
+        return archive(username,password,day,0);
+    }
+    DvripArchiveCatalog archive(String username,String password,java.time.LocalDate day,int channel)throws Exception{
+        if(day==null||channel<0||channel>=64)throw new IOException("Invalid archive selection");
         return session(username,password,(s,network,sid,session)->{
             DvripArchiveCatalog result=new DvripArchiveCatalog(day);
             int sequence=0;
+            if(channel!=0){
+                if(!ChannelPolicy.permits(readChannelCount(s,network,sid),channel))throw new ChannelUnavailable();
+                sequence=1;
+            }
             for(java.time.LocalDate date:new java.time.LocalDate[]{day,day.minusDays(1)}){
                 for(String codec:new String[]{"h264","h265"}){
                     try{
                         check(network);int seq=++sequence;
-                        sendPacket(s,DvripLightingWire.encodeArchive(sid,seq,date,codec));
+                        sendPacket(s,DvripLightingWire.encodeArchive(sid,seq,date,codec,channel));
                         DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.FILE_REPLY,seq);
                         JSONObject reply=object(frame);
                         if(frame.session!=sid||DvripLightingWire.session(reply.optString("SessionID",""))!=sid)

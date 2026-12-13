@@ -148,4 +148,11 @@
     <string name="lens_device_light">Device light · channel 0</string>
     <string name="lens_device_ai">Device AI · channel 0</string>
     <string name="lens_device_archive">SD archive · channel 0</string>
+    <string name="channels_detect">Detect device channels</string>
+    <string name="channels_loading">Reading device information…</string>
+    <string name="channels_reported">Device reports %1$d logical channels. Select a channel; its physical lens is not verified.</string>
+    <string name="channels_hint">Default channel 0. Detect device channels before selecting another channel.</string>
+    <string name="channels_unknown">Channel count unknown. Only default channel 0 is available.</string>
+    <string name="channel_number">DVRIP channel %1$d</string>
+    <string name="channels_changed">Requested channel is no longer confirmed. Detect channels again.</string>
 </resources>

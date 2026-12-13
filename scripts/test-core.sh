@@ -12,3 +12,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.DvripCipherTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.G711AlawTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LensPairTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ActiveLensTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ChannelPolicyTestKt
