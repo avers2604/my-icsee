@@ -1,11 +1,10 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 android {
     namespace = "myicsee.app"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         applicationId = "myicsee.app"
         minSdk = 30
@@ -16,7 +15,6 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
-kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core"))
     implementation(libs.bundles.media)

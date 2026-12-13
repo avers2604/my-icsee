@@ -1,6 +1,8 @@
 name: Android validation without APK
 on:
   workflow_dispatch:
+  push:
+    branches: ['upgrade/android-stack-2026-12']
 permissions:
   contents: read
 jobs:
@@ -15,8 +17,10 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-      - name: Install Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle-version: '9.6.0'
+      - name: Install Android SDK 37
+        run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+      - name: Validate resolved Android library metadata
+        run: gradle --no-daemon :app:checkDebugAarMetadata
       - name: Compile Android sources and run local unit tests
         run: gradle --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:testDebugUnitTest :app:lintDebug
