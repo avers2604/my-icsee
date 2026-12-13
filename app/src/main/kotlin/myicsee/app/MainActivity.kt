@@ -1,6 +1,14 @@
 package myicsee.app
 
 import android.os.Bundle
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import myicsee.app.camera.CardPreviewView
+import java.text.DateFormat
+import java.util.Date
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import myicsee.app.camera.CameraPreviewActivity
@@ -38,6 +46,8 @@ class MainActivity : ComponentActivity() {
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
     private var homeTheme by mutableStateOf(HomeTheme.SYSTEM)
+    private var previewAllowed by mutableStateOf(false)
+    private var previewEpoch by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +65,7 @@ class MainActivity : ComponentActivity() {
             }
             MyICSeeTheme(dark) {
                 if (foreground) key(epoch) {
-                    CameraScreen(repository,homeTheme){next->
+                    CameraScreen(repository,homeTheme,this@MainActivity,previewAllowed,previewEpoch){next->
                         homeTheme=next;preferences.edit().putString("home_theme",next.name).apply()
                     }
                 }
@@ -70,6 +80,9 @@ class MainActivity : ComponentActivity() {
         foreground = true
     }
 
+    override fun onResume(){super.onResume();previewAllowed=true}
+    override fun onPause(){previewAllowed=false;previewEpoch++;super.onPause()}
+
     override fun onStop() {
         foreground = false
         repository.pause()
@@ -77,9 +90,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class PreviewKey(val id:String,val lens:Int)
+private data class PreviewRequest(val key:PreviewKey,val serial:Long)
+private data class PreviewStill(val bitmap:Bitmap,val receivedAt:Long)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onTheme:(HomeTheme)->Unit) {
+private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, host:MainActivity, previewAllowed:Boolean, previewEpoch:Int, onTheme:(HomeTheme)->Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var saved by remember { mutableStateOf(emptyList<SavedCamera>()) }
@@ -99,6 +116,10 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
     var remove by remember { mutableStateOf<SavedCamera?>(null) }
     var page by remember { mutableIntStateOf(0) }
     var filter by remember { mutableStateOf("") }
+    val stills=remember(previewEpoch){mutableStateMapOf<PreviewKey,PreviewStill>()}
+    var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
+    var failedPreview by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
+    var previewSerial by remember(previewEpoch){mutableLongStateOf(0L)}
 
     fun clearSetup() {
         candidate = null
@@ -120,7 +141,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
     }
 
     fun operation(error: Int = R.string.setup_error, block: suspend () -> Unit) {
-        if (busy) return
+        if (busy || activePreview!=null) return
         busy = true
         message = 0
         scope.launch {
@@ -142,6 +163,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
                     Tab(selected=page==index,enabled=!busy,onClick={
                         if(page!=index&&!busy){
                             if(page==1){clearSetup();cameras=emptyList();searched=false}
+                            activePreview=null;stills.clear();failedPreview=null
                             page=index;message=0
                         }
                     },text={Text(stringResource(label),maxLines=1,overflow=TextOverflow.Ellipsis)})
@@ -170,7 +192,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
                             }
                         }
                     }else{
-                        OutlinedTextField(filter,{filter=it.take(80)},label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(filter,{filter=it.take(80)},enabled=activePreview==null,label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
                         if(filtered.isEmpty())Text(stringResource(R.string.home_no_matches))
                     }
                 }
@@ -189,10 +211,46 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
                                     Text(stringResource(if(record.dualLens)R.string.dual_lens else R.string.home_saved_profile),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Button(enabled=!busy&&record.name!=null,modifier=Modifier.fillMaxWidth(),onClick={
+                            for(lens in 0..(if(record.dualLens)1 else 0)){
+                                val k=PreviewKey(record.id,lens)
+                                val still=stills[k]
+                                val request=activePreview?.takeIf{it.key==k}
+                                if(record.dualLens)Text(stringResource(if(lens==0)R.string.lens_first_label else R.string.home_preview_second),style=MaterialTheme.typography.labelMedium)
+                                if(request!=null&&previewAllowed){
+                                    key(request.serial){
+                                        AndroidView(factory={
+                                            CardPreviewView(host,record.id,lens){bitmap->
+                                                if(activePreview==request){
+                                                    activePreview=null
+                                                    if(bitmap==null)failedPreview=k
+                                                    else{stills[k]=PreviewStill(bitmap,System.currentTimeMillis());failedPreview=null}
+                                                }else bitmap?.recycle()
+                                            }
+                                        },modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
+                                    }
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    TextButton(onClick={activePreview=null}){Text(stringResource(R.string.cancel))}
+                                }else{
+                                    if(still!=null&&previewAllowed){
+                                        Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
+                                            Image(still.bitmap.asImageBitmap(),contentDescription=stringResource(R.string.home_preview_frame),
+                                                contentScale=ContentScale.Fit,modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
+                                        }
+                                        Text(stringResource(R.string.home_preview_time,DateFormat.getTimeInstance().format(Date(still.receivedAt))),
+                                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if(failedPreview==k)Text(stringResource(R.string.home_preview_failed),style=MaterialTheme.typography.bodySmall)
+                                    OutlinedButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,
+                                        modifier=Modifier.fillMaxWidth(),onClick={
+                                            failedPreview=null
+                                            activePreview=PreviewRequest(k,++previewSerial)
+                                        }){Text(stringResource(if(still==null)R.string.home_preview_load else R.string.home_preview_refresh))}
+                                }
+                            }
+                            Button(enabled=!busy&&activePreview==null&&record.name!=null,modifier=Modifier.fillMaxWidth(),onClick={
                                 context.startActivity(Intent(context,CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID,record.id))
                             }){Text(stringResource(R.string.camera_preview))}
-                            TextButton(enabled=!busy,onClick={remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
+                            TextButton(enabled=!busy&&activePreview==null,onClick={remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
                         }
                     }
                 }
@@ -321,6 +379,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
                         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                             Text(stringResource(R.string.home_privacy),style=MaterialTheme.typography.titleMedium)
                             Text(stringResource(R.string.home_privacy_note),style=MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.home_preview_note),style=MaterialTheme.typography.bodySmall)
                             Text(stringResource(R.string.local_warning),style=MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -337,7 +396,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, onT
                 TextButton(onClick = {
                     remove = null
                     operation {
-                        if (repository.delete(record.id)) saved = repository.saved()
+                        if (repository.delete(record.id)) {stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)};saved = repository.saved()}
                         else message = R.string.save_error
                     }
                 }) { Text(stringResource(R.string.remove)) }

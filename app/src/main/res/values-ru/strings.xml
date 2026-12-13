@@ -306,4 +306,11 @@
     <string name="home_privacy_note">Данные камер хранятся на устройстве. Для локального просмотра не нужны облачный сервер или учётная запись приложения. Доступность сохранённых камер автоматически не проверяется.</string>
     <string name="preview_focus">Только видео</string>
     <string name="preview_show_controls">Управление</string>
+    <string name="home_preview_load">Предпросмотр</string>
+    <string name="home_preview_refresh">Обновить кадр</string>
+    <string name="home_preview_frame">Кадр с камеры</string>
+    <string name="home_preview_time">Кадр получен в %1$s · не прямой эфир</string>
+    <string name="home_preview_failed">Предпросмотр недоступен. Проверьте локальное подключение или откройте проигрыватель.</string>
+    <string name="home_preview_second">Второй объектив</string>
+    <string name="home_preview_note">Предпросмотр карточек использует один поток без звука по запросу. Кадры хранятся только в памяти и очищаются при уходе из приложения или вкладки камер.</string>
 </resources>

@@ -306,4 +306,11 @@
     <string name="home_privacy_note">Camera records are stored on this device. No account or cloud server is needed for local viewing. Saved devices are not automatically tested for availability.</string>
     <string name="preview_focus">Video only</string>
     <string name="preview_show_controls">Show controls</string>
+    <string name="home_preview_load">Preview</string>
+    <string name="home_preview_refresh">Refresh preview</string>
+    <string name="home_preview_frame">Captured camera still</string>
+    <string name="home_preview_time">Frame received at %1$s · not live</string>
+    <string name="home_preview_failed">Preview unavailable. Check the local connection or open the player.</string>
+    <string name="home_preview_second">Second lens</string>
+    <string name="home_preview_note">Card previews use one muted stream at a time, on request. Frames are kept in memory only and cleared when leaving the app or camera tab.</string>
 </resources>
