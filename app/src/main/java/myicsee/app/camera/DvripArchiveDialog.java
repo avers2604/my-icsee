@@ -18,7 +18,11 @@ final class DvripArchiveDialog implements AutoCloseable {
     private ArchiveSegmentDialog segment;
     private ArchiveExportDialog exporter;
     private AlertDialog overlap;
+    private Integer eventChannel;private boolean fromEvent;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
+    DvripArchiveDialog(Activity activity,CameraProfile camera,LocalDate initialDay,Integer channel){
+        this(activity,camera);this.date=initialDay;this.eventChannel=channel;this.fromEvent=true;
+    }
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
     private void replace(AlertDialog next){
         if(closed)return;
@@ -36,6 +40,8 @@ final class DvripArchiveDialog implements AutoCloseable {
     void show(){showForm(camera.user,camera.password,false,null,false);}
     private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
+        if(fromEvent){TextView hint=new TextView(activity);hint.setText(activity.getString(R.string.events_archive_note)+
+            (eventChannel==null?"": "\n"+activity.getString(R.string.channel_number,eventChannel)));form.addView(hint);}
         user=field(form,R.string.camera_user,false,initialUser);password=field(form,R.string.camera_password,true,initialPassword);
         Button pick=new Button(activity);pick.setAllCaps(false);pick.setText(date.toString());form.addView(pick);
         pick.setOnClickListener(v->{
@@ -49,6 +55,7 @@ final class DvripArchiveDialog implements AutoCloseable {
         Spinner channels=new Spinner(activity);String[] choices=new String[count==null?1:count];
         for(int i=0;i<choices.length;i++)choices[i]=activity.getString(R.string.channel_number,i);
         ArrayAdapter<String> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,choices);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);channels.setAdapter(adapter);form.addView(channels);
+        if(eventChannel!=null&&eventChannel>=0&&eventChannel<choices.length)channels.setSelection(eventChannel);
         Button detect=new Button(activity);detect.setAllCaps(false);detect.setText(R.string.channels_detect);form.addView(detect);
         detect.setOnClickListener(v->{
             if(closed)return;
@@ -72,7 +79,9 @@ final class DvripArchiveDialog implements AutoCloseable {
             if(closed)return;
             String u=user.getText().toString(),p=password.getText().toString();
             if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
-            LocalDate chosen=date;int channel=channels.getSelectedItemPosition();boolean useCompat=compatibility.isChecked();clearFields();
+            LocalDate chosen=date;int channel=channels.getSelectedItemPosition();
+            if(fromEvent&&eventChannel!=null&&eventChannel!=0&&count==null){channelInfo.setText(R.string.events_archive_detect);return;}
+            boolean useCompat=compatibility.isChecked();clearFields();
             replace(builder().setMessage(R.string.archive_loading).setNegativeButton(android.R.string.cancel,null).create());
             DvripLightingClient current=new DvripLightingClient(activity,camera,useCompat);client=current;
             new Thread(()->{

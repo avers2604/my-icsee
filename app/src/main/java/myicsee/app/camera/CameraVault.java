@@ -80,7 +80,9 @@ final class CameraVault {
     boolean delete(String id){if(!CameraProfile.idValid(id))return false;
         synchronized(CameraEventStore.INSTANCE){
             if(!CameraEventStore.delete(context,id))return false;
-            return prefs.edit().remove(id).commit();
+            boolean removed=prefs.edit().remove(id).commit();
+            if(removed)CameraObservationService.stopIfCamera(context,id);
+            return removed;
         }
     }
 }

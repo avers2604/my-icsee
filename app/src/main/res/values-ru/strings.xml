@@ -219,4 +219,18 @@
     <string name="events_clear">Очистить журнал</string>
     <string name="events_clear_confirm">Удалить локальный журнал этой камеры?</string>
     <string name="events_storage_failed">Постоянный журнал недоступен. Новые события сохраняются в памяти до закрытия окна.</string>
+    <string name="events_bg_channel">Локальное наблюдение камеры</string>
+    <string name="events_bg_note">Фоновое наблюдение: 5 минут, одна камера, без автоперезапуска. Остановка через постоянное уведомление. Другие операции DVRIP могут быть заняты до окончания.</string>
+    <string name="events_bg_start">Начать фоновое наблюдение</string>
+    <string name="events_bg_stop">Остановить фоновое наблюдение</string>
+    <string name="events_bg_requested">Запуск фонового наблюдения запрошен. Проверьте уведомление сервиса.</string>
+    <string name="events_bg_unavailable">Запуск невозможен. Проверьте разрешение уведомлений и доступность камеры.</string>
+    <string name="events_bg_connecting">Подключение к камере · до 5 минут</string>
+    <string name="events_bg_monitoring">Наблюдение за событиями · до 5 минут</string>
+    <string name="events_bg_finished">Фоновое наблюдение завершено</string>
+    <string name="events_bg_failed">Фоновое наблюдение прервано или журнал недоступен</string>
+    <string name="events_reload">Обновить локальный журнал</string>
+    <string name="events_archive">Открыть архив по событию</string>
+    <string name="events_archive_note">Дата предложена по времени получения события телефоном, а не по часам камеры. Проверьте дату и канал камеры перед поиском.</string>
+    <string name="events_archive_detect">Сначала определите каналы устройства, чтобы выбрать канал события.</string>
 </resources>

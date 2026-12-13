@@ -219,4 +219,18 @@
     <string name="events_clear">Clear journal</string>
     <string name="events_clear_confirm">Delete this camera's local event history?</string>
     <string name="events_storage_failed">Persistent history unavailable. New events remain in memory only until this window closes.</string>
+    <string name="events_bg_channel">Local camera observation</string>
+    <string name="events_bg_note">Background observation: 5 minutes, one camera, no automatic restart. Stop from the ongoing notification. Other DVRIP operations may be busy until observation ends.</string>
+    <string name="events_bg_start">Start background observation</string>
+    <string name="events_bg_stop">Stop background observation</string>
+    <string name="events_bg_requested">Background observation requested. Check the service notification.</string>
+    <string name="events_bg_unavailable">Cannot start. Enable notifications and check camera availability.</string>
+    <string name="events_bg_connecting">Connecting to camera · 5-minute limit</string>
+    <string name="events_bg_monitoring">Listening to camera events · 5-minute limit</string>
+    <string name="events_bg_finished">Background observation ended</string>
+    <string name="events_bg_failed">Background observation interrupted or history unavailable</string>
+    <string name="events_reload">Refresh local history</string>
+    <string name="events_archive">Open archive by event</string>
+    <string name="events_archive_note">The suggested date is based on the phone's receive time, not the camera clock. Verify the camera date and channel before searching.</string>
+    <string name="events_archive_detect">Detect device channels first to choose the reported event channel.</string>
 </resources>

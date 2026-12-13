@@ -9,6 +9,9 @@ import android.view.WindowManager
 import android.widget.*
 import myicsee.app.R
 import myicsee.core.AlarmHistory
+import myicsee.core.ObservationPolicy
+import java.time.LocalDate
+import java.time.ZoneId
 import myicsee.core.AlarmEvent
 import myicsee.core.AlarmJournal
 import myicsee.core.AlarmKind
@@ -17,7 +20,11 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Explicit foreground observation; no persistent media or background security guarantee. */
-internal class CameraEventsDialog(private val activity:Activity,private val camera:CameraProfile):AutoCloseable {
+internal class CameraEventsDialog(private val activity:Activity,private val camera:CameraProfile,private val archiveSelection:ArchiveSelection):AutoCloseable {
+    fun interface ArchiveSelection { fun selected(day:LocalDate,channel:Int?) }
+    private var archiveChoice:AlertDialog?=null
+    private var backgroundButton:Button?=null
+    private var archiveButton:Button?=null
     private val journal=AlarmJournal()
     private val notifications=CameraEventNotifications(activity)
     @Volatile private var saved:List<AlarmEvent> = emptyList()
@@ -41,6 +48,7 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
     private var lastToast=-5000L
     private var refreshPending=false
     private val refresh=Runnable{refreshPending=false;render()}
+    private val backgroundRefresh=object:Runnable{override fun run(){if(!closed){refreshBackground();main.postDelayed(this,1000)}}}
     fun show(){
         if(closed||activity.isFinishing)return
         val form=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
@@ -66,7 +74,18 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
             setText(R.string.events_system_alerts)
             setOnCheckedChangeListener{_,checked->systemAlerts=checked}
         })
-        form.addView(Button(activity).apply{setAllCaps(false);setText(R.string.events_permission);setOnClickListener{notifications.request()}})
+        form.addView(Button(activity).apply{setAllCaps(false);setText(R.string.events_permission);setOnClickListener{notifications.request(activity)}})
+        form.addView(TextView(activity).apply{setText(R.string.events_bg_note)})
+        backgroundButton=Button(activity).apply{setAllCaps(false);setText(R.string.events_bg_start);form.addView(this)
+            setOnClickListener{
+                if(closed||client!=null)return@setOnClickListener
+                if(CameraObservationService.activeCameraId!=null){CameraObservationService.stop(activity);refreshBackground()}
+                else if(CameraObservationService.launch(activity,camera.id,policy)){
+                    Toast.makeText(activity,R.string.events_bg_requested,Toast.LENGTH_SHORT).show();close()
+                }else Toast.makeText(activity,R.string.events_bg_unavailable,Toast.LENGTH_LONG).show()
+            }}
+        form.addView(Button(activity).apply{setAllCaps(false);setText(R.string.events_reload)
+            setOnClickListener{if(client==null)reloadHistory()}})
         val kinds=Spinner(activity)
         kinds.adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,listOf(R.string.events_filter_all,R.string.events_human,R.string.events_motion,R.string.events_other).map{activity.getString(it)})
         kinds.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
@@ -85,23 +104,22 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
         storage=TextView(activity).apply{setText(R.string.events_history_notice);form.addView(this)}
         clearButton=Button(activity).apply{setAllCaps(false);setText(R.string.events_clear);form.addView(this)
             setOnClickListener{
-                if(client==null&&!closed){
+                if(client==null&&!closed&&CameraObservationService.activeCameraId==null){
                     clearConsent=AlertDialog.Builder(activity).setMessage(R.string.events_clear_confirm)
                         .setNegativeButton(android.R.string.cancel,null)
-                        .setPositiveButton(android.R.string.ok){_,_->if(client==null&&!closed){
+                        .setPositiveButton(android.R.string.ok){_,_->if(client==null&&!closed&&CameraObservationService.activeCameraId==null){
                             if(CameraEventStore.delete(activity,camera.id)){saved=emptyList();persist=true;storage?.setText(R.string.events_history_notice);render()}
                             else storage?.setText(R.string.events_storage_failed)
                         }}.create().also{it.show();it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)}
                 }
             }}
-        val loaded=CameraEventStore.load(activity,camera.id)
-        persist=loaded!=null;saved=loaded?:emptyList()
-        if(!persist)storage?.setText(R.string.events_storage_failed)
+        reloadHistory()
         status=TextView(activity).apply{setText(R.string.events_idle);form.addView(this)}
         button=Button(activity).apply{
             setAllCaps(false);setText(R.string.events_start);form.addView(this)
             setOnClickListener{if(client==null)start()else stop()}
         }
+        archiveButton=Button(activity).apply{setAllCaps(false);setText(R.string.events_archive);form.addView(this);setOnClickListener{chooseArchive()}}
         history=TextView(activity).apply{setText(R.string.events_empty)}
         render()
         val scroll=ScrollView(activity).apply{addView(history)}
@@ -110,14 +128,49 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
             .setNegativeButton(android.R.string.cancel,null).create().also{
                 it.setOnDismissListener{close()};it.show();it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
+        refreshBackground();main.postDelayed(backgroundRefresh,1000)
+    }
+    private fun reloadHistory(){
+        val loaded=CameraEventStore.load(activity,camera.id)
+        persist=loaded!=null;saved=loaded?:emptyList()
+        storage?.setText(if(persist)R.string.events_history_notice else R.string.events_storage_failed)
+        render()
+    }
+    private fun refreshBackground(){
+        val active=CameraObservationService.activeCameraId!=null
+        backgroundButton?.apply{isEnabled=client==null;setText(if(active)R.string.events_bg_stop else R.string.events_bg_start)}
+        if(client==null)button?.isEnabled=!active
+        clearButton?.isEnabled=!active&&client==null
+        archiveButton?.isEnabled=!active&&client==null
+    }
+    private fun chooseArchive(){
+        if(closed||client!=null||CameraObservationService.activeCameraId!=null)return
+        val entries=AlarmHistory.filter(AlarmHistory.retain(saved,System.currentTimeMillis()),filterKind,filterChannel).take(100)
+        if(entries.isEmpty()){Toast.makeText(activity,R.string.events_empty,Toast.LENGTH_SHORT).show();return}
+        val date=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.MEDIUM)
+        val labels=entries.map{date.format(Date(it.receivedAtMs))+" · "+kind(it)+" · "+(it.channel?.let{c->activity.getString(R.string.channel_number,c)}?:activity.getString(R.string.events_unknown_channel))}
+        archiveChoice?.dismiss()
+        archiveChoice=AlertDialog.Builder(activity).setTitle(R.string.events_archive)
+            .setItems(labels.toTypedArray()){_,index->
+                if(!closed&&client==null&&CameraObservationService.activeCameraId==null){
+                    val event=entries[index]
+                    val day=ObservationPolicy.archiveDay(event.receivedAtMs,ZoneId.systemDefault())
+                    if(day!=null){
+                        archiveChoice=AlertDialog.Builder(activity).setMessage(R.string.events_archive_note)
+                            .setNegativeButton(android.R.string.cancel,null)
+                            .setPositiveButton(android.R.string.ok){_,_->if(!closed&&client==null&&CameraObservationService.activeCameraId==null)archiveSelection.selected(day,event.channel)}
+                            .create().also{it.show();it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)}
+                    }
+                }
+            }.setNegativeButton(android.R.string.cancel,null).create().also{it.show();it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)}
     }
     private fun start(){
-        if(closed||client!=null||activity.isFinishing)return
+        if(closed||client!=null||activity.isFinishing||CameraObservationService.activeCameraId!=null)return
         stopping=false
         val current=DvripLightingClient(activity,camera,false)
         val selectedDuration=duration
         clearButton?.isEnabled=false
-        client=current;status?.setText(R.string.events_connecting);button?.setText(R.string.events_stop)
+        client=current;refreshBackground();status?.setText(R.string.events_connecting);button?.setText(R.string.events_stop)
         Thread({
             var message=R.string.events_finished
             try{
@@ -153,7 +206,7 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
                 main.post{
                     if(!closed&&client===current){
                         client=null;status?.setText(if(stopping)R.string.events_idle else result)
-                        stopping=false;button?.setText(R.string.events_start);button?.isEnabled=true;clearButton?.isEnabled=true;render()
+                        stopping=false;button?.setText(R.string.events_start);button?.isEnabled=true;clearButton?.isEnabled=true;refreshBackground();render()
                     }
                 }
             }
@@ -177,8 +230,8 @@ internal class CameraEventsDialog(private val activity:Activity,private val came
     }
     override fun close(){
         if(closed)return
-        closed=true;stopping=true;client?.close();client=null;main.removeCallbacks(refresh)
-        clearConsent?.dismiss();clearConsent=null
+        closed=true;stopping=true;client?.close();client=null;main.removeCallbacks(refresh);main.removeCallbacks(backgroundRefresh)
+        clearConsent?.dismiss();clearConsent=null;archiveChoice?.dismiss();archiveChoice=null;backgroundButton=null;archiveButton=null
         dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null;status=null;history=null;button=null;storage=null;clearButton=null
     }
 }

@@ -116,7 +116,7 @@ public final class CameraPreviewActivity extends Activity {
         recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
         recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);archive=new DvripArchiveDialog(this,camera);archive.show();});
         Button eventButton=new Button(this);eventButton.setText(R.string.events_title);buttons.addView(eventButton);
-        eventButton.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();setAudio(false);events=new CameraEventsDialog(this,camera);events.show();});
+        eventButton.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();setAudio(false);events=new CameraEventsDialog(this,camera,(day,channel)->openArchiveFromEvent(day,channel));events.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
@@ -408,6 +408,11 @@ public final class CameraPreviewActivity extends Activity {
         if(previous!=null){previous.close();if(status!=null)status.setText(R.string.talk_stopped);}
         if(talkButton!=null)talkButton.setText(R.string.talk_start);
         if(audio!=null)audio.setEnabled(activePlayer()!=null);
+    }
+    private void openArchiveFromEvent(java.time.LocalDate day,Integer channel){
+        if(!resumed||!started||camera==null||isInPictureInPictureMode())return;
+        closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);
+        archive=new DvripArchiveDialog(this,camera,day,channel);archive.show();
     }
     private void closeControls(){
         if(qualityDialog!=null){qualityDialog.close();qualityDialog=null;}
