@@ -1,0 +1,20 @@
+package myicsee.core
+fun main(){
+    check(CameraTuning.sharpness(0x0f08)==8)
+    check(CameraTuning.sharpness(0xab0fL)==15)
+    check(CameraTuning.sharpness(0x0f10)==null)
+    check(CameraTuning.sharpness("3848")==null)
+    check(CameraTuning.patchSharpness(0xab08,8,2)==0xab02)
+    check(CameraTuning.patchSharpness(0xab08,7,2)==null)
+    check(CameraTuning.patchSharpness(0xab08,8,16)==null)
+    check(CameraTuning.patchSharpness(0xab08,8,8)==null)
+    check(CameraTuning.pairedVolume(50,50L,1)==50)
+    check(CameraTuning.pairedVolume(50,51,1)==null)
+    check(CameraTuning.pairedVolume(0,0,1)==null)
+    check(CameraTuning.pairedVolume(0,0,0)==0)
+    check(CameraTuning.pairedVolume(100,100,1)==100)
+    check(CameraTuning.pairedVolume(101,101,0)==null)
+    check(CameraTuning.pairedVolume("50",50,0)==null)
+    check(CameraTuning.pairedVolume(50.0,50,0)==null)
+    println("CameraTuning: 16 checks passed")
+}

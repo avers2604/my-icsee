@@ -9,7 +9,7 @@ import android.widget.*
 import myicsee.app.R
 import myicsee.core.ChannelPolicy
 
-/** One explicit query per group. Only the two confirmed recording numeric fields are editable. */
+/** One explicit query per group. Typed, freshly verified writes only. */
 internal class CameraDiagnosticsDialog(private val activity:Activity,private val camera:CameraProfile):AutoCloseable {
     private var dialog:AlertDialog?=null
     @Volatile private var closed=false
@@ -29,6 +29,8 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
         DvripLightingClient.DiagnosticGroup.SPEAKER->R.string.diag_speaker
         DvripLightingClient.DiagnosticGroup.MIC->R.string.diag_mic
         DvripLightingClient.DiagnosticGroup.MIC_ALT->R.string.diag_mic_alt
+        DvripLightingClient.DiagnosticGroup.MOTION_TIMING->R.string.diag_motion_timing
+        DvripLightingClient.DiagnosticGroup.WHITE_LIGHT->R.string.diag_white_light
     }
     fun show(){
         val groups=DvripLightingClient.DiagnosticGroup.values()
@@ -72,6 +74,14 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
         fun line(label:Int,value:Any?){
             form.addView(TextView(activity).apply{text=activity.getString(label)+": "+(value?.toString()?:activity.getString(R.string.camera_dvrip_unknown))})
         }
+        fun editable(field:DvripSmartField,label:Int){
+            val value=field.read(root)
+            line(label,value)
+            if(value!=null)form.addView(Button(activity).apply{
+                setAllCaps(false);text=activity.getString(R.string.diag_edit,activity.getString(label))
+                setOnClickListener{edit(field,label,value)}
+            })
+        }
         val channel=DiagnosticValues.channel(root)
         when(group){
             DvripLightingClient.DiagnosticGroup.SYSTEM->{
@@ -95,27 +105,29 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
                     else->R.string.camera_dvrip_unknown
                 }
                 line(R.string.diag_mode,activity.getString(mode))
-                for((field,label) in listOf(DvripSmartField.PRE_RECORD to R.string.diag_prerecord,DvripSmartField.FILE_LENGTH to R.string.diag_filelength)){
-                    val value=field.read(root)
-                    line(label,value)
-                    if(value!=null)form.addView(Button(activity).apply{
-                        setAllCaps(false);text=activity.getString(R.string.diag_edit,activity.getString(label))
-                        setOnClickListener{edit(field,label,value)}
-                    })
-                }
+                editable(DvripSmartField.PRE_RECORD,R.string.diag_prerecord)
+                editable(DvripSmartField.FILE_LENGTH,R.string.diag_filelength)
             }
             DvripLightingClient.DiagnosticGroup.IMAGE->{
-                val image=DiagnosticValues.image(root)
-                for((key,label) in listOf("Brightness" to R.string.diag_brightness,"Contrast" to R.string.diag_contrast,"Saturation" to R.string.diag_saturation,"Hue" to R.string.diag_hue)){
-                    line(label,DiagnosticValues.number(image,key,0,100))
+                for((field,label) in listOf(DvripSmartField.BRIGHTNESS to R.string.diag_brightness,DvripSmartField.CONTRAST to R.string.diag_contrast,DvripSmartField.SATURATION to R.string.diag_saturation,DvripSmartField.HUE to R.string.diag_hue,DvripSmartField.SHARPNESS to R.string.diag_sharpness)){
+                    editable(field,label)
                 }
-                val packed=DiagnosticValues.number(image,"Acutance",0,65535)
-                line(R.string.diag_sharpness,packed?.let{(it and 255).takeIf{n->n in 0..15}})
                 form.addView(TextView(activity).apply{setText(R.string.diag_image_note)})
+            }
+            DvripLightingClient.DiagnosticGroup.MOTION_TIMING->{
+                editable(DvripSmartField.MOTION_RECORD_SECONDS,R.string.diag_alarm_record_seconds)
+                editable(DvripSmartField.ALARM_LIGHT_SECONDS,R.string.diag_alarm_light_seconds)
+            }
+            DvripLightingClient.DiagnosticGroup.WHITE_LIGHT->{
+                editable(DvripSmartField.WHITE_BRIGHTNESS,R.string.diag_white_brightness)
+                editable(DvripSmartField.WHITE_SECONDS,R.string.diag_white_seconds)
             }
             else->{
                 line(R.string.diag_left,DiagnosticValues.number(channel,"LeftVolume",0,100))
                 line(R.string.diag_right,DiagnosticValues.number(channel,"RightVolume",0,100))
+                if(group==DvripLightingClient.DiagnosticGroup.SPEAKER)editable(DvripSmartField.SPEAKER_VOLUME,R.string.diag_paired_volume)
+                if(group==DvripLightingClient.DiagnosticGroup.MIC)editable(DvripSmartField.MIC_VOLUME,R.string.diag_paired_volume)
+                form.addView(TextView(activity).apply{setText(if(group==DvripLightingClient.DiagnosticGroup.MIC_ALT)R.string.diag_mic_alt_note else R.string.diag_paired_note)})
             }
         }
         replace(builder().setTitle(groupLabel(group)).setView(ScrollView(activity).apply{addView(form)})
@@ -134,7 +146,7 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
         }
     }
     private fun confirm(field:DvripSmartField,label:Int,expected:Int,target:Int){
-        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label),expected.toString(),target.toString()))
+        replace(builder().setMessage(activity.getString(R.string.smart_change_confirm,activity.getString(label),expected.toString(),target.toString())+"\n"+activity.getString(R.string.diag_write_note))
             .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create())
         dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener{
             if(closed)return@setOnClickListener
@@ -152,7 +164,7 @@ internal class CameraDiagnosticsDialog(private val activity:Activity,private val
                     activity.runOnUiThread{if(!closed&&!activity.isFinishing)message(id)}
                 }catch(e:Exception){failure(e)}
                 finally{current.close();if(client===current)client=null}
-            },"MyICSee-record-settings").start()
+            },"MyICSee-device-settings").start()
         }
     }
     override fun close(){

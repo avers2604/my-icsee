@@ -262,8 +262,18 @@
     <string name="diag_saturation">Saturation</string>
     <string name="diag_hue">Hue</string>
     <string name="diag_sharpness">Sharpness (low byte)</string>
-    <string name="diag_image_note">Read-only first time section; other time sections and lens mappings are not inferred.</string>
+    <string name="diag_image_note">Edits affect only the first time section; other time sections and lens mappings are not inferred.</string>
     <string name="diag_left">Left volume (%)</string>
     <string name="diag_right">Right volume (%)</string>
     <string name="diag_back">Back to settings</string>
+    <string name="diag_motion_timing">Alarm durations</string>
+    <string name="diag_white_light">White light settings</string>
+    <string name="diag_alarm_record_seconds">Motion recording duration (seconds)</string>
+    <string name="diag_alarm_light_seconds">Alarm light duration (seconds)</string>
+    <string name="diag_white_brightness">White light brightness (%)</string>
+    <string name="diag_white_seconds">Motion-triggered white light duration (seconds)</string>
+    <string name="diag_paired_volume">Combined volume (%)</string>
+    <string name="diag_paired_note">Combined volume is editable only when both reported channel values agree.</string>
+    <string name="diag_mic_alt_note">Alternative microphone field is read-only until its compatibility is verified.</string>
+    <string name="diag_write_note">The camera will be read again before writing. Required capabilities are checked; a changed or unknown setting prevents the write.</string>
 </resources>

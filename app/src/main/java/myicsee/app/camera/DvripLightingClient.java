@@ -169,8 +169,8 @@ final class DvripLightingClient implements AutoCloseable {
         return session(username,password,(s,network,sid,session)->{
             DvripLightingWire.Section section=field.section;
             int readSeq=1;
-            if(field==DvripSmartField.ALARM_LIGHT){
-                if(!new DvripAlarmAbilities(readAbilities(s,network,sid,1)).light)return Change.NOT_SENT;
+            if(field.requiresAbility()){
+                if(!field.allowedBy(new DvripAlarmAbilities(readAbilities(s,network,sid,1))))return Change.NOT_SENT;
                 readSeq=2;
             }
             Object fresh=readConfig(s,network,sid,session,readSeq,section);
@@ -198,7 +198,7 @@ final class DvripLightingClient implements AutoCloseable {
         JSONObject info=reply.optJSONObject("SystemInfo");
         return info==null?null:ChannelPolicy.count(info.opt("VideoInChannel"),info.opt("DigChannel"));
     }
-    enum DiagnosticGroup { SYSTEM, STORAGE, RECORD, IMAGE, SPEAKER, MIC, MIC_ALT }
+    enum DiagnosticGroup { SYSTEM, STORAGE, RECORD, IMAGE, SPEAKER, MIC, MIC_ALT, MOTION_TIMING, WHITE_LIGHT }
     Object inspectDiagnostic(String username,String password,DiagnosticGroup group)throws Exception{
         if(group==null||compatibilityMode||closed)throw new IOException("Invalid diagnostic request");
         return session(username,password,(s,network,sid,session)->{
@@ -219,6 +219,8 @@ final class DvripLightingClient implements AutoCloseable {
                 case SPEAKER:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.SPEAKER);
                 case MIC:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.MIC);
                 case MIC_ALT:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.MIC_ALT);
+                case MOTION_TIMING:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.MOTION);
+                case WHITE_LIGHT:return readConfig(s,network,sid,session,1,DvripLightingWire.Section.WHITE);
                 default:throw new IOException("Unsupported group");
             }
         });

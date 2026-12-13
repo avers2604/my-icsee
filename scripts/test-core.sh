@@ -27,3 +27,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.AlarmJournalTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.AlarmHistoryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ObservationPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DiagnosticTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.TuningTestKt

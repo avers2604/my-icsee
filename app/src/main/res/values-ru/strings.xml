@@ -262,8 +262,18 @@
     <string name="diag_saturation">Насыщенность</string>
     <string name="diag_hue">Оттенок</string>
     <string name="diag_sharpness">Резкость (младший байт)</string>
-    <string name="diag_image_note">Только чтение первого временного раздела. Соответствие объективам не предполагается.</string>
+    <string name="diag_image_note">Изменяется только первый временной раздел. Соответствие объективам не предполагается.</string>
     <string name="diag_left">Левый канал (%)</string>
     <string name="diag_right">Правый канал (%)</string>
     <string name="diag_back">К настройкам</string>
+    <string name="diag_motion_timing">Длительность тревоги</string>
+    <string name="diag_white_light">Настройки белой подсветки</string>
+    <string name="diag_alarm_record_seconds">Длительность записи по движению (сек.)</string>
+    <string name="diag_alarm_light_seconds">Длительность тревожной подсветки (сек.)</string>
+    <string name="diag_white_brightness">Яркость белой подсветки (%)</string>
+    <string name="diag_white_seconds">Подсветка по движению (сек.)</string>
+    <string name="diag_paired_volume">Общая громкость (%)</string>
+    <string name="diag_paired_note">Общая громкость изменяется только при одинаковых значениях обоих каналов.</string>
+    <string name="diag_mic_alt_note">Альтернативное поле микрофона пока доступно только для чтения.</string>
+    <string name="diag_write_note">Перед записью камера будет опрошена повторно. Проверяются необходимые возможности; изменившийся или неизвестный параметр блокирует запись.</string>
 </resources>

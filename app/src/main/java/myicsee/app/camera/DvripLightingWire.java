@@ -13,7 +13,7 @@ final class DvripLightingWire {
     enum Section {
         PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
         TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect"),
-        RECORD("Record"),IMAGE("AVEnc.VideoColor"),SPEAKER("fVideo.Volume"),MIC("fVideo.InVolume"),MIC_ALT("fVideo.VolumeIn");
+        RECORD("Record"),IMAGE("AVEnc.VideoColor"),SPEAKER("fVideo.Volume"),MIC("fVideo.InVolume"),MIC_ALT("fVideo.VolumeIn"),WHITE("Camera.WhiteLight");
         final String key;Section(String key){this.key=key;}
     }
     static String sofia(String password)throws Exception{
