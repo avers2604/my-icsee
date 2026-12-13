@@ -20,6 +20,11 @@ kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core"))
     implementation(libs.bundles.media)
+    constraints {
+        implementation(libs.guava) {
+            because("CVE-2026-102554 / GHSA-xxph-c9ww-hj94: patched Android variant")
+        }
+    }
     testImplementation(libs.junit)
     testImplementation(libs.json)
     implementation(platform(libs.compose.bom))

@@ -347,4 +347,5 @@
     <string name="archive_page">Страница %1$d из %2$d</string>
     <string name="preview_fullscreen">На весь экран</string>
     <string name="preview_exit_fullscreen">Выйти из полного экрана</string>
+    <string name="archive_speed_multiplier">%1$d×</string>
 </resources>

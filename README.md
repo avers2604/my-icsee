@@ -22,4 +22,6 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-Current status: initial development, no released APK.
+Current status: pre-release development; Android compilation and 36 standalone core test programs passed in CI at 0bc39f99. The first resolved-runtime OSV audit found one Guava advisory; remediation is in progress and release remains gated on a successful new CI run and physical tests. No released APK.
+
+See [hardware acceptance plan](docs/HARDWARE-ACCEPTANCE.md) and [pre-release audit](docs/MOBILE-RELEASE-AUDIT-48.md).

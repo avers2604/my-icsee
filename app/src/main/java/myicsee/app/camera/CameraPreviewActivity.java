@@ -143,7 +143,7 @@ public final class CameraPreviewActivity extends Activity {
         sound.addView(audio,new LinearLayout.LayoutParams(0,-2,1));sound.addView(talkButton,new LinearLayout.LayoutParams(0,-2,1));
         audio.setOnClickListener(v->{if(resumed&&started&&activePlayer()!=null&&talking==null&&!isInPictureInPictureMode())setAudio(!audioOn);});
         talkButton.setOnClickListener(v->{if(talking!=null){stopTalk();return;}requestTalk();});
-        if(Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
+        if(getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);buttons.addView(pip);pip.setOnClickListener(v->enterPip());
         }
         Button close=new Button(this);close.setText(android.R.string.cancel);close.setOnClickListener(v->finish());buttons.addView(close);
@@ -518,7 +518,7 @@ public final class CameraPreviewActivity extends Activity {
         refreshLensControls();
     }
     private void enterPip(){
-        if(Build.VERSION.SDK_INT<26||mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
+        if(mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
         closeControls();
         try{
             androidx.media3.common.VideoSize size=player.getVideoSize();

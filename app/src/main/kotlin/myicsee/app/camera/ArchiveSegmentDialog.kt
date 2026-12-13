@@ -57,7 +57,7 @@ internal class ArchiveSegmentDialog(
         update()
         val group=RadioGroup(activity).apply { orientation=RadioGroup.HORIZONTAL }
         for(n in listOf(1,2,4)){
-            val button=RadioButton(activity).apply { id=android.view.View.generateViewId(); tag=n; text="${n}×" }
+            val button=RadioButton(activity).apply { id=android.view.View.generateViewId(); tag=n; text=activity.getString(R.string.archive_speed_multiplier,n) }
             group.addView(button)
             if(n==1)group.check(button.id)
         }
