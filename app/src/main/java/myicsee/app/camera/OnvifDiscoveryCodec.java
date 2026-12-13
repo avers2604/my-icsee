@@ -1,0 +1,103 @@
+package myicsee.app.camera;
+
+import java.net.*;
+import java.nio.*;
+import java.nio.charset.*;
+import java.util.*;
+import java.io.StringReader;
+import javax.xml.parsers.SAXParserFactory;
+import org.xml.sax.*;
+import org.xml.sax.helpers.DefaultHandler;
+
+/** Bounded, untrusted WS-Discovery response codec. No network or XML external resource resolution. */
+final class OnvifDiscoveryCodec {
+    static final int MAX_PACKET=16384;
+    static final String SOAP="http://www.w3.org/2003/05/soap-envelope";
+    static final String ADDR="http://schemas.xmlsoap.org/ws/2004/08/addressing";
+    static final String DISC="http://schemas.xmlsoap.org/ws/2005/04/discovery";
+    private OnvifDiscoveryCodec(){}
+    static String messageId(){return "urn:uuid:"+UUID.randomUUID();}
+    static byte[] probe(String id){
+        if(id==null||!id.matches("urn:uuid:[0-9a-f-]{36}"))throw new IllegalArgumentException("Invalid message id");
+        return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"+
+            "<s:Envelope xmlns:s=\""+SOAP+"\" xmlns:a=\""+ADDR+"\" xmlns:d=\""+DISC+
+            "\" xmlns:dn=\"http://www.onvif.org/ver10/network/wsdl\">"+
+            "<s:Header><a:MessageID>"+id+"</a:MessageID>"+
+            "<a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To>"+
+            "<a:Action>"+DISC+"/Probe</a:Action></s:Header>"+
+            "<s:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></s:Body></s:Envelope>")
+            .getBytes(StandardCharsets.UTF_8);
+    }
+    static String endpoint(String value,InetAddress sender){
+        if(value==null||value.length()>512||!ConnectLan.privateV4(sender))return null;
+        try{
+            URI uri=new URI(value);
+            String scheme=uri.getScheme(),host=uri.getHost();
+            if(!("http".equals(scheme)||"https".equals(scheme))||!sender.getHostAddress().equals(host)
+                ||uri.getRawUserInfo()!=null||uri.getRawFragment()!=null||uri.getRawQuery()!=null)return null;
+            int port=uri.getPort();
+            if(port!=-1&&(port<1||port>65535))return null;
+            if(!uri.getRawAuthority().equals(host+(port==-1?"":":"+port)))return null;
+            if(uri.getRawPath()==null||!uri.getRawPath().startsWith("/")||uri.getRawPath().length()<2)return null;
+            return uri.toASCIIString();
+        }catch(Exception invalid){return null;}
+    }
+    static List<String> parse(byte[] packet,int length,String expectedId,InetAddress sender){
+        if(packet==null||length<1||length>MAX_PACKET||length>packet.length||expectedId==null||!ConnectLan.privateV4(sender))
+            return Collections.emptyList();
+        try{
+            String xml=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(packet,0,length)).toString();
+            // Strict UTF-8 input plus no declarations/comments/CDATA other than the XML prolog:
+            // blocks DTD, external entities and entity expansion even on differing Android SAX providers.
+            if(xml.indexOf("<!")>=0||xml.indexOf('\u0000')>=0)return Collections.emptyList();
+            SAXParserFactory factory=SAXParserFactory.newInstance();factory.setNamespaceAware(true);
+            XMLReader reader=factory.newSAXParser().getXMLReader();
+            Handler handler=new Handler(expectedId,sender);
+            reader.setContentHandler(handler);reader.setErrorHandler(handler);
+            reader.setEntityResolver((publicId,systemId)->{throw new SAXException("External entity denied");});
+            reader.parse(new InputSource(new StringReader(xml)));
+            return handler.valid()?new ArrayList<>(handler.endpoints):Collections.emptyList();
+        }catch(Exception invalid){return Collections.emptyList();}
+    }
+    private static final class Handler extends DefaultHandler {
+        final String expected;final InetAddress sender;
+        final Set<String> endpoints=new LinkedHashSet<>();
+        final List<String> path=new ArrayList<>();
+        StringBuilder text;String capture;int elements,relations,actions;boolean related,action;
+        Handler(String expected,InetAddress sender){this.expected=expected;this.sender=sender;}
+        String node(String ns,String name){return ns+"#"+name;}
+        boolean is(String... nodes){return path.equals(Arrays.asList(nodes));}
+        @Override public void startElement(String ns,String name,String q,Attributes attrs)throws SAXException{
+            if(++elements>256||path.size()>=16||attrs.getLength()>32||capture!=null)throw new SAXException("XML bounds");
+            path.add(node(ns,name));
+            if(path.size()==1&&!is(node(SOAP,"Envelope")))throw new SAXException("Not SOAP");
+            if(is(node(SOAP,"Envelope"),node(SOAP,"Header"),node(ADDR,"RelatesTo")))capture="relation";
+            else if(is(node(SOAP,"Envelope"),node(SOAP,"Header"),node(ADDR,"Action")))capture="action";
+            else if(is(node(SOAP,"Envelope"),node(SOAP,"Body"),node(DISC,"ProbeMatches"),node(DISC,"ProbeMatch"),node(DISC,"XAddrs")))capture="addresses";
+            if(capture!=null)text=new StringBuilder();
+        }
+        @Override public void characters(char[] ch,int start,int length)throws SAXException{
+            if(capture==null)return;
+            if(text.length()+length>2048)throw new SAXException("Text bounds");
+            text.append(ch,start,length);
+        }
+        @Override public void endElement(String ns,String name,String q)throws SAXException{
+            if(capture!=null){
+                String value=text.toString().trim();
+                if("relation".equals(capture)){relations++;related=expected.equals(value);}
+                else if("action".equals(capture)){actions++;action=(DISC+"/ProbeMatches").equals(value);}
+                else for(String part:value.split("\\s+")){
+                    String valid=endpoint(part,sender);
+                    if(valid!=null&&endpoints.size()<8)endpoints.add(valid);
+                }
+                capture=null;text=null;
+            }
+            if(path.isEmpty())throw new SAXException("Invalid path");
+            path.remove(path.size()-1);
+        }
+        @Override public void error(SAXParseException e)throws SAXException{throw e;}
+        @Override public void fatalError(SAXParseException e)throws SAXException{throw e;}
+        boolean valid(){return relations==1&&related&&actions==1&&action&&path.isEmpty();}
+    }
+}
