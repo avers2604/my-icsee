@@ -1,6 +1,9 @@
 package myicsee.app
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import myicsee.app.camera.CameraPreviewActivity
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -59,6 +62,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraScreen(repository: CameraSetupRepository) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var saved by remember { mutableStateOf(emptyList<SavedCamera>()) }
     var cameras by remember { mutableStateOf(emptyList<Candidate>()) }
     var candidate by remember { mutableStateOf<Candidate?>(null) }
@@ -119,6 +123,9 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                     Column(Modifier.padding(16.dp)) {
                         Text(record.name ?: stringResource(R.string.unreadable), style = MaterialTheme.typography.titleMedium)
                         record.host?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        Button(enabled = !busy && candidate == null && record.name != null, onClick = {
+                            context.startActivity(Intent(context, CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID, record.id))
+                        }) { Text(stringResource(R.string.camera_preview)) }
                         TextButton(enabled = !busy, onClick = { remove = record }) { Text(stringResource(R.string.remove)) }
                     }
                 }
