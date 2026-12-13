@@ -8,6 +8,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import myicsee.app.R;
+import myicsee.core.ArchiveBrowse;
+import android.graphics.Bitmap;
 
 /** Read-only SD catalogue, one camera-local day, explicit credentials and cancel. */
 final class DvripArchiveDialog implements AutoCloseable {
@@ -18,6 +20,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private ArchiveSegmentDialog segment;
     private ArchiveExportDialog exporter;
     private AlertDialog overlap;
+    private final java.util.LinkedHashMap<ImageView,Bitmap> thumbnails=new java.util.LinkedHashMap<>();
     private Integer eventChannel;private boolean fromEvent;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     DvripArchiveDialog(Activity activity,CameraProfile camera,LocalDate initialDay,Integer channel){
@@ -104,6 +107,7 @@ final class DvripArchiveDialog implements AutoCloseable {
         TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
             activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
         form.addView(summary);
+        if(!compat){Button clear=new Button(activity);clear.setAllCaps(false);clear.setText(R.string.archive_thumbnail_clear);form.addView(clear);clear.setOnClickListener(v->clearThumbnails());}
         java.util.List<DvripArchiveCatalog.Entry> entries=result.entries();
         ArchiveDayTimeline timeline=new ArchiveDayTimeline(activity,chosen,entries);
         LinearLayout tools=new LinearLayout(activity);tools.setOrientation(LinearLayout.HORIZONTAL);
@@ -131,9 +135,13 @@ final class DvripArchiveDialog implements AutoCloseable {
         for(DvripArchiveCatalog.Entry entry:entries){
             TextView row=new TextView(activity);
             String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
-            row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size);
+            row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size+" · "+activity.getString(R.string.archive_duration,java.time.Duration.between(entry.begin,entry.end).getSeconds()));
             row.setPadding(0,12,0,12);form.addView(row);
             if(!compat){
+                ImageView thumb=new ImageView(activity);thumb.setAdjustViewBounds(true);thumb.setMaxHeight(Math.round(180*activity.getResources().getDisplayMetrics().density));thumb.setVisibility(android.view.View.GONE);
+                thumb.setContentDescription(activity.getString(R.string.archive_thumbnail_action));form.addView(thumb);
+                Button capture=new Button(activity);capture.setAllCaps(false);capture.setText(R.string.archive_thumbnail_action);form.addView(capture);
+                capture.setOnClickListener(v->requestThumbnail(chosen,channel,entry,u,p,thumb));
                 Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_choose_fragment);form.addView(play);
                 play.setOnClickListener(v->openAt(chosen,channel,entry,-1,u,p));
             }
@@ -146,16 +154,39 @@ final class DvripArchiveDialog implements AutoCloseable {
         if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
         java.time.LocalDateTime start=entry.begin.isAfter(day.atStartOfDay())?entry.begin:day.atStartOfDay();
         int initial=second<0?0:(int)Math.max(0,java.time.Duration.between(start,day.atStartOfDay().plusSeconds(second)).getSeconds());
+        openSegment(day,channel,entry,initial,u,p);
+    }
+    private void openSegment(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,int initial,String u,String p){
+        if(closed||activity.isFinishing())return;
         segment=new ArchiveSegmentDialog(activity,day,entry,initial,(offset,speed)->{
             if(closed||activity.isFinishing())return;
-            playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,day,entry,offset,speed);playback.show();
+            playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,day,entry,offset,speed,next->openSegment(day,channel,entry,next,u,p));playback.show();
         },offset->{
             if(closed||activity.isFinishing())return;
             exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,offset);exporter.show();
         });segment.show();
     }
+    private void requestThumbnail(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,String u,String p,ImageView view){
+        if(closed||activity.isFinishing())return;
+        if(!thumbnails.containsKey(view)&&thumbnails.size()>=ArchiveBrowse.THUMBNAIL_COUNT){
+            Toast.makeText(activity,R.string.archive_thumbnail_limit,Toast.LENGTH_SHORT).show();return;
+        }
+        if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
+        exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,0,bitmap->{
+            if(closed||activity.isFinishing()){bitmap.recycle();return;}
+            Bitmap old=thumbnails.put(view,bitmap);
+            view.setImageBitmap(bitmap);view.setVisibility(android.view.View.VISIBLE);
+            if(old!=null)old.recycle();
+        });exporter.show();
+    }
+    private void clearThumbnails(){
+        for(java.util.Map.Entry<ImageView,Bitmap> item:thumbnails.entrySet()){
+            item.getKey().setImageDrawable(null);item.getKey().setVisibility(android.view.View.GONE);item.getValue().recycle();
+        }
+        thumbnails.clear();
+    }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
-    @Override public void close(){closed=true;if(exporter!=null){exporter.close();exporter=null;}if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
+    @Override public void close(){closed=true;clearThumbnails();if(exporter!=null){exporter.close();exporter=null;}if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }

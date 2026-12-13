@@ -8,10 +8,10 @@ object ArchiveNavigation {
     data class Interval(val start: LocalDateTime, val end: LocalDateTime)
     data class Window(val start: LocalDateTime, val end: LocalDateTime) {
         val seconds: Int = Duration.between(start,end).seconds.toInt()
-        fun interval(offset: Int): Interval {
-            require(offset in 0 until seconds)
+        @JvmOverloads fun interval(offset: Int, maxSeconds: Int = 60): Interval {
+            require(offset in 0 until seconds && maxSeconds in 1..60)
             val from = start.plusSeconds(offset.toLong())
-            return Interval(from,minOf(end,from.plusSeconds(60)))
+            return Interval(from,minOf(end,from.plusSeconds(maxSeconds.toLong())))
         }
     }
     @JvmStatic fun window(day: LocalDate, begin: LocalDateTime, end: LocalDateTime): Window? {

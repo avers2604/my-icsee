@@ -6,6 +6,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
@@ -29,8 +30,14 @@ internal class ArchivePlaybackDialog(
     private val day: LocalDate,
     private val entry: DvripArchiveCatalog.Entry,
     private val offset: Int,
-    private val speed: Int
+    private val speed: Int,
+    private val navigation: Navigation
 ) : AutoCloseable {
+    fun interface Navigation { fun selected(offset:Int) }
+    private val stopping=AtomicBoolean(false)
+    private var workerDone=false
+    private var nextOffset:Int?=null
+    private var navigationButton:Button?=null
     private val closed = AtomicBoolean(false)
     private val launched = AtomicBoolean(false)
     @Volatile private var client: DvripLightingClient? = null
@@ -43,6 +50,7 @@ internal class ArchivePlaybackDialog(
 
     fun show() {
         if (closed.get() || activity.isFinishing) return
+        val window=ArchiveNavigation.window(day,entry.begin,entry.end)?:return
         val layout = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(activity).apply { setText(R.string.archive_play_connecting); layout.addView(this) }
         sound = Button(activity).apply {
@@ -58,12 +66,29 @@ internal class ArchivePlaybackDialog(
         }
         audioOutput=audio
         sound?.setOnClickListener { if(speed==1&&!closed.get()&&!audioFinished.get())audio.toggle() }
+        val position=SeekBar(activity).apply{max=window.seconds-1;progress=offset.coerceIn(0,max);isEnabled=max>0;layout.addView(this)}
+        val selection=TextView(activity).also{layout.addView(it)}
+        val formatter=java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss",java.util.Locale.ROOT)
+        fun updatePosition(){selection.text=activity.getString(R.string.archive_next_position,window.start.plusSeconds(position.progress.toLong()).format(formatter))}
+        position.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+            override fun onProgressChanged(view:SeekBar,progress:Int,fromUser:Boolean){updatePosition()}
+            override fun onStartTrackingTouch(view:SeekBar){}
+            override fun onStopTrackingTouch(view:SeekBar){}
+        });updatePosition()
+        navigationButton=Button(activity).apply{setAllCaps(false);setText(R.string.archive_select_next);layout.addView(this)
+            setOnClickListener{
+                if(closed.get()||!stopping.compareAndSet(false,true))return@setOnClickListener
+                nextOffset=position.progress;position.isEnabled=false;isEnabled=false
+                status?.setText(R.string.archive_switching);audioFinished.set(true);audio.close();client?.close()
+                if(workerDone||!launched.get())deliverNavigation()
+            }
+        }
         val view = SurfaceView(activity).apply { setSecure(true) }
         val height = (220 * activity.resources.displayMetrics.density).toInt()
         layout.addView(view, LinearLayout.LayoutParams(-1,height))
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                if (closed.get() || !launched.compareAndSet(false,true)) return
+                if (closed.get() || stopping.get() || !launched.compareAndSet(false,true)) return
                 val surface = holder.surface
                 val current = DvripLightingClient(activity,camera,false)
                 client = current
@@ -72,7 +97,7 @@ internal class ArchivePlaybackDialog(
                     try {
                         val interval = ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset) ?: throw IOException("Empty selected interval")
                         val from=interval.start;val until=interval.end
-                        ArchiveSurfaceDecoder(surface,{closed.get()},speed){post(R.string.archive_play_frames)}.use { decoder ->
+                        ArchiveSurfaceDecoder(surface,{closed.get()||stopping.get()},speed){post(R.string.archive_play_frames)}.use { decoder ->
                             val assembler = ArchiveVideoAssembler()
                             var limit = false
                             var audioSamples = 0L
@@ -96,9 +121,9 @@ internal class ArchivePlaybackDialog(
                                 }
                             }
                             val end = current.playArchive(username,password,entry,channel,from,until) { bytes ->
-                                if (closed.get()) false else { demux.feed(bytes); !limit && !closed.get() }
+                                if (closed.get()||stopping.get()) false else { demux.feed(bytes); !limit && !closed.get()&&!stopping.get() }
                             }
-                            if (!closed.get()) {
+                            if (!closed.get()&&!stopping.get()) {
                                 if (end == DvripLightingClient.PlaybackEnd.NATURAL_END) demux.finish()
                                 decoder.finish()
                                 if (decoder.submittedFrames == 0) throw IOException("No decoded picture")
@@ -117,6 +142,7 @@ internal class ArchivePlaybackDialog(
                         audioFinished.set(true);audio.close()
                         current.close()
                         if(client===current) client=null
+                        activity.runOnUiThread{workerDone=true;if(stopping.get()&&!closed.get())deliverNavigation()}
                     }
                 },"MyICSee-archive-video").start()
             }
@@ -131,13 +157,18 @@ internal class ArchivePlaybackDialog(
                 next.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
     }
+    private fun deliverNavigation(){
+        val target=nextOffset?:return
+        if(closed.get())return
+        nextOffset=null;close();navigation.selected(target)
+    }
     private fun post(message:Int) {
-        activity.runOnUiThread { if(!closed.get()&&!activity.isFinishing)status?.setText(message) }
+        activity.runOnUiThread { if(!closed.get()&&!stopping.get()&&!activity.isFinishing)status?.setText(message) }
     }
     override fun close() {
         if(!closed.compareAndSet(false,true))return
         audioFinished.set(true);audioOutput?.close();audioOutput=null
         client?.close(); client=null
-        dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null;status=null;sound=null
+        dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null;status=null;sound=null;navigationButton=null;nextOffset=null
     }
 }

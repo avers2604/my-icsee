@@ -325,4 +325,15 @@
     <string name="preview_live_limit">Запрошен живой просмотр · до 30 сек., без звука</string>
     <string name="preview_loading">Получение предпросмотра…</string>
     <string name="preview_jpeg_note">JPEG запрашивает снимок через ONVIF. Разрешены только тот же адрес, схема и порт медиасервиса. Отдельная HTTP-авторизация пока не поддерживается; при ошибке используйте RTSP.</string>
+    <string name="archive_thumbnail_action">Получить миниатюру записи</string>
+    <string name="archive_thumbnail_loading">Получение короткого фрагмента записи для миниатюры…</string>
+    <string name="archive_thumbnail_failed">Миниатюра недоступна. Возможно, камера не вернула подходящий ключевой кадр.</string>
+    <string name="archive_thumbnail_clear">Очистить миниатюры</string>
+    <string name="archive_thumbnail_limit">До восьми миниатюр. Очистите их перед новым запросом.</string>
+    <string name="archive_duration">%1$d сек.</string>
+    <string name="archive_back_30">−30 сек.</string>
+    <string name="archive_forward_30">+30 сек.</string>
+    <string name="archive_next_position">Выбран следующий фрагмент: %1$s</string>
+    <string name="archive_select_next">Остановить и выбрать фрагмент</string>
+    <string name="archive_switching">Остановка текущего просмотра…</string>
 </resources>

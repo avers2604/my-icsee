@@ -325,4 +325,15 @@
     <string name="preview_live_limit">Live preview requested · up to 30 s, muted</string>
     <string name="preview_loading">Receiving preview…</string>
     <string name="preview_jpeg_note">JPEG mode requests the camera snapshot URI. Only the same media host, scheme and port are allowed. Separate HTTP authentication is not supported; use RTSP if JPEG is unavailable.</string>
+    <string name="archive_thumbnail_action">Get recording thumbnail</string>
+    <string name="archive_thumbnail_loading">Receiving a short recording fragment for thumbnail…</string>
+    <string name="archive_thumbnail_failed">Thumbnail unavailable. Camera may not provide a usable keyframe.</string>
+    <string name="archive_thumbnail_clear">Clear thumbnails</string>
+    <string name="archive_thumbnail_limit">Up to eight thumbnails. Clear thumbnails before requesting another.</string>
+    <string name="archive_duration">%1$d s</string>
+    <string name="archive_back_30">−30 s</string>
+    <string name="archive_forward_30">+30 s</string>
+    <string name="archive_next_position">Selected next fragment: %1$s</string>
+    <string name="archive_select_next">Stop and select fragment</string>
+    <string name="archive_switching">Stopping current playback…</string>
 </resources>

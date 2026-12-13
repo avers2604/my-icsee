@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
+import myicsee.core.ArchiveBrowse
 import myicsee.core.ArchiveExportGate
 import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchiveVideoAssembler
@@ -24,7 +25,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Explicit foreground export; private staging file, verified MP4, pending MediaStore publication. */
-internal class ArchiveExportDialog(
+internal class ArchiveExportDialog @JvmOverloads constructor(
     private val activity:Activity,
     private val camera:CameraProfile,
     private val username:String,
@@ -32,8 +33,10 @@ internal class ArchiveExportDialog(
     private val channel:Int,
     private val day:LocalDate,
     private val entry:DvripArchiveCatalog.Entry,
-    private val offset:Int
+    private val offset:Int,
+    private val thumbnailOnly:Thumbnail?=null
 ):AutoCloseable{
+    fun interface Thumbnail { fun received(bitmap:Bitmap) }
     private val closed=AtomicBoolean(false)
     @Volatile private var client:DvripLightingClient?=null
     private var dialog:AlertDialog?=null
@@ -44,13 +47,13 @@ internal class ArchiveExportDialog(
     fun show(){
         if(closed.get()||activity.isFinishing)return
         val form=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
-        status=TextView(activity).also{it.setText(R.string.archive_export_running);form.addView(it)}
+        status=TextView(activity).also{it.setText(if(thumbnailOnly==null)R.string.archive_export_running else R.string.archive_thumbnail_loading);form.addView(it)}
         image=ImageView(activity).apply{
             adjustViewBounds=true
             maxHeight=(180*resources.displayMetrics.density).toInt()
             form.addView(this)
         }
-        dialog=AlertDialog.Builder(activity).setTitle(R.string.archive_export_title).setView(form)
+        dialog=AlertDialog.Builder(activity).setTitle(if(thumbnailOnly==null)R.string.archive_export_title else R.string.archive_thumbnail_action).setView(form)
             .setNegativeButton(android.R.string.cancel,null).create().also{
                 it.setOnDismissListener{close()};it.show();it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
@@ -64,8 +67,8 @@ internal class ArchiveExportDialog(
         var temporary:File?=null
         try{
             checkActive()
-            val interval=ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset)?:throw IOException("Missing interval")
-            val file=File.createTempFile("myicsee_export_",".mp4",activity.cacheDir)
+            val interval=ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset,if(thumbnailOnly==null)60 else ArchiveBrowse.THUMBNAIL_SECONDS)?:throw IOException("Missing interval")
+            val file=File.createTempFile(if(thumbnailOnly==null)"myicsee_export_" else "myicsee_thumb_",".mp4",activity.cacheDir)
             temporary=file
             val gate=ArchiveExportGate(interval.start,interval.end)
             val assembler=ArchiveVideoAssembler()
@@ -85,8 +88,11 @@ internal class ArchiveExportDialog(
                         }
                     }
                 }
+                var received=0L
                 val completion=current.playArchive(username,password,entry,channel,interval.start,interval.end){bytes->
-                    checkActive();demux.feed(bytes);!boundary
+                    checkActive();received+=bytes.size
+                    if(thumbnailOnly!=null&&received>ArchiveBrowse.THUMBNAIL_BYTES)throw IOException("Thumbnail transfer limit")
+                    demux.feed(bytes);!boundary
                 }
                 checkActive()
                 if(completion==DvripLightingClient.PlaybackEnd.NATURAL_END)demux.finish()
@@ -96,10 +102,18 @@ internal class ArchiveExportDialog(
             }
             ArchiveMp4Writer.validate(file,frames,::checkActive)
             checkActive()
-            publish(file)
+            if(thumbnailOnly==null)publish(file)
             val thumbnail=if(!closed.get())thumbnail(file)else null
+            if(thumbnailOnly!=null&&thumbnail==null)throw IOException("No thumbnail")
+            current.close();client=null;file.delete();temporary=null
             activity.runOnUiThread{
                 if(closed.get()||activity.isFinishing){thumbnail?.recycle();return@runOnUiThread}
+                if(thumbnailOnly!=null){
+                    checkNotNull(thumbnail)
+                    thumbnailOnly.received(thumbnail)
+                    close()
+                    return@runOnUiThread
+                }
                 status?.setText(R.string.archive_export_done)
                 bitmap=thumbnail;image?.setImageBitmap(thumbnail)
                 dialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.setText(android.R.string.ok)
@@ -109,7 +123,7 @@ internal class ArchiveExportDialog(
                 is DvripLightingClient.Cooldown->R.string.dvrip_cooldown
                 is DvripLightingClient.LoginDenied->if(e.code==205)R.string.dvrip_locked else R.string.dvrip_denied
                 is DvripLightingClient.ChannelUnavailable->R.string.channels_changed
-                else->R.string.archive_export_failed
+                else->if(thumbnailOnly==null)R.string.archive_export_failed else R.string.archive_thumbnail_failed
             }
             activity.runOnUiThread{if(!closed.get()&&!activity.isFinishing)status?.setText(message)}
         }finally{

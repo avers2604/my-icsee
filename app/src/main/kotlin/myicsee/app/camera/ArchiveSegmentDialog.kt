@@ -10,6 +10,8 @@ import android.widget.SeekBar
 import android.widget.TextView
 import myicsee.app.R
 import myicsee.core.ArchiveNavigation
+import myicsee.core.ArchiveBrowse
+import android.widget.Button
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -36,6 +38,13 @@ internal class ArchiveSegmentDialog(
         form.addView(info)
         val seek=SeekBar(activity).apply { max=window.seconds-1; progress=initialOffset.coerceIn(0,max); isEnabled=max>0 }
         form.addView(seek)
+        val moves=LinearLayout(activity).apply{orientation=LinearLayout.HORIZONTAL}
+        for(delta in listOf(-30,30)){
+            moves.addView(Button(activity).apply{setAllCaps(false);setText(if(delta<0)R.string.archive_back_30 else R.string.archive_forward_30)
+                setOnClickListener{seek.progress=ArchiveBrowse.shift(seek.progress,delta,window.seconds)}
+            },LinearLayout.LayoutParams(0,-2,1f))
+        }
+        form.addView(moves)
         fun update() {
             val part=window.interval(seek.progress)
             info.text=activity.getString(R.string.archive_interval,part.start.format(formatter),part.end.format(formatter))
