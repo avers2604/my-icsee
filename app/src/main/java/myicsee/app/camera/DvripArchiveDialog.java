@@ -14,6 +14,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
     private AlertDialog dialog;private DatePickerDialog datePicker;private EditText user,password;private LocalDate date=LocalDate.now();
     private volatile DvripLightingClient client;private volatile boolean closed;
+    private ArchivePlaybackDialog playback;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
     private void replace(AlertDialog next){
@@ -75,7 +76,7 @@ final class DvripArchiveDialog implements AutoCloseable {
                 try{
                     if(closed)return;
                     DvripArchiveCatalog result=current.archive(u,p,chosen,channel);
-                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showResults(chosen,channel,result);});
+                    activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())showResults(chosen,channel,result,u,p,useCompat);});
                 }catch(Exception e){failure(e);}
             },"MyICSee-archive").start();
         });
@@ -86,10 +87,10 @@ final class DvripArchiveDialog implements AutoCloseable {
             e instanceof DvripLightingClient.LoginDenied?(((DvripLightingClient.LoginDenied)e).code==205?R.string.dvrip_locked:R.string.dvrip_denied):R.string.archive_failed;
         activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
     }
-    private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result){
+    private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result,String u,String p,boolean compat){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
-            activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(R.string.archive_no_playback));
+            activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
         form.addView(summary);
         DateTimeFormatter format=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss",Locale.ROOT);
         for(DvripArchiveCatalog.Entry entry:result.entries()){
@@ -97,12 +98,17 @@ final class DvripArchiveDialog implements AutoCloseable {
             String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
             row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size);
             row.setPadding(0,12,0,12);form.addView(row);
+            if(!compat){
+                Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_play_title);form.addView(play);
+                play.setOnClickListener(v->{if(closed||activity.isFinishing())return;if(playback!=null)playback.close();
+                    playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,chosen,entry);playback.show();});
+            }
         }
         ScrollView scroll=new ScrollView(activity);scroll.addView(form);
         replace(builder().setView(scroll).setPositiveButton(android.R.string.ok,null).create());
     }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
-    @Override public void close(){closed=true;if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
+    @Override public void close(){closed=true;if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }

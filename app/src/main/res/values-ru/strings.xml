@@ -159,4 +159,13 @@
     <string name="quality_loading">Чтение видеопрофилей…</string>
     <string name="quality_unknown">Нет подтверждённых профилей качества для этого источника. Текущий поток не изменён.</string>
     <string name="quality_failed">Не удалось переключиться на этот профиль. Выберите другой профиль или повторите попытку.</string>
+    <string name="archive_play_title">Просмотр (до 60 сек.)</string>
+    <string name="archive_play_hint">Выберите запись для просмотра до 60 секунд. Экспериментальный режим, без звука.</string>
+    <string name="archive_play_classic_only">Воспроизведение пока требует классического DVRIP. В режиме совместимости доступен каталог.</string>
+    <string name="archive_play_connecting">Подключение к записи…</string>
+    <string name="archive_play_frames">Кадры передаются на экран декодера · без звука</string>
+    <string name="archive_play_end">Просмотр фрагмента завершён.</string>
+    <string name="archive_play_limit">Достигнуто ограничение просмотра.</string>
+    <string name="archive_play_failed">Воспроизведение прервано или не поддерживается. Проверьте совместимость камеры.</string>
+    <string name="archive_live_paused">Онлайн-потоки остановлены для архива. Нажмите повтор подключения для возврата в прямой эфир.</string>
 </resources>

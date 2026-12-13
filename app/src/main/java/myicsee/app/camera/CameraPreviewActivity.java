@@ -113,7 +113,7 @@ public final class CameraPreviewActivity extends Activity {
         ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
         ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
         recordings=new Button(this);recordings.setText(R.string.archive_title);buttons.addView(recordings);
-        recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();archive=new DvripArchiveDialog(this,camera);archive.show();});
+        recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);archive=new DvripArchiveDialog(this,camera);archive.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
         audio=new Button(this);audio.setAllCaps(false);audio.setText(R.string.audio_enable);
         talkButton=new Button(this);talkButton.setAllCaps(false);talkButton.setText(R.string.talk_start);
