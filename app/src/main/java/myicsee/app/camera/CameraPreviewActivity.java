@@ -20,7 +20,12 @@ import androidx.media3.exoplayer.rtsp.RtspMediaSource;
 public final class CameraPreviewActivity extends Activity {
     public static final String EXTRA_ID="camera_id";
     private final Handler main=new Handler(Looper.getMainLooper());
-    private ExoPlayer player;
+    private ExoPlayer player,secondPlayer;
+    private CameraVideoFrame secondFrame;
+    private TextView secondStatus;
+    private Button lensToggle;
+    private boolean dual,secondRendered;
+    private final Runnable secondTimeout=()->failSecond(R.string.camera_preview_timeout);
     private SurfaceView surface;
     private TextView status;
     private Button retry,pip,control,prev,next,audio,talkButton;
@@ -67,6 +72,7 @@ public final class CameraPreviewActivity extends Activity {
         camera=cameras.get(selected);
         int initial=getIntent().getIntExtra("camera_grid_mode",1);
         mode=CameraGridPolicy.validMode(initial)?initial:1;
+        dual=mode==1&&camera.hasSecondLens();
         layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(0xff101720);
         pad=Math.round(12*getResources().getDisplayMetrics().density);layout.setPadding(pad,pad,pad,pad);
         title=new TextView(this);title.setText(camera.name);title.setTextSize(22);layout.addView(title);
@@ -79,6 +85,8 @@ public final class CameraPreviewActivity extends Activity {
         prev=new Button(this);prev.setText(R.string.camera_grid_prev);gridControls.addView(prev,new LinearLayout.LayoutParams(0,-2,1));
         next=new Button(this);next.setText(R.string.camera_grid_next);gridControls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
         prev.setOnClickListener(v->page(-1));next.setOnClickListener(v->page(1));
+        lensToggle=new Button(this);lensToggle.setAllCaps(false);layout.addView(lensToggle);
+        lensToggle.setOnClickListener(v->{if(!started||!camera.hasSecondLens()||mode!=1||isInPictureInPictureMode())return;closeControls();release();dual=!dual;buildGrid();open();});
         grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);layout.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         status=new TextView(this);status.setText(R.string.camera_preview_connecting);layout.addView(status);
         buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.VERTICAL);layout.addView(buttons);
@@ -120,18 +128,27 @@ public final class CameraPreviewActivity extends Activity {
             (index==selected&&mode==nextMode))return;
         closeControls();
         release(); // detach/release before creating the next surface or decoder
-        selected=index;mode=nextMode;camera=cameras.get(index);
+        selected=index;mode=nextMode;camera=cameras.get(index);dual=mode==1&&camera.hasSecondLens();
         buildGrid();open();
     }
     private void buildGrid(){
-        grid.removeAllViews();
+        grid.removeAllViews();secondFrame=null;secondStatus=null;
+        lensToggle.setVisibility(mode==1&&camera.hasSecondLens()?View.VISIBLE:View.GONE);
+        lensToggle.setText(dual?R.string.single_lens:R.string.dual_lens);
         title.setText(camera.name);
         int[] modes={1,2,4};
         for(int i=0;i<modes.length;i++)modeButtons[i].setEnabled(mode!=modes[i]);
         prev.setEnabled(CameraGridPolicy.pageTarget(cameras.size(),selected,mode,-1)>=0);
         next.setEnabled(CameraGridPolicy.pageTarget(cameras.size(),selected,mode,1)>=0);
         control.setVisibility(camera.hasOnvif()?View.VISIBLE:View.GONE);
-        if(pip!=null){pip.setVisibility(mode==1?View.VISIBLE:View.GONE);pip.setEnabled(false);}
+        if(pip!=null){pip.setVisibility(mode==1&&!dual?View.VISIBLE:View.GONE);pip.setEnabled(false);}
+        if(dual&&mode==1){
+            TextView firstLabel=new TextView(this);firstLabel.setText(R.string.primary_lens_controls);grid.addView(firstLabel);
+            videoFrame=new CameraVideoFrame(this);surface=videoFrame.surface;grid.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));
+            secondStatus=new TextView(this);secondStatus.setText(R.string.second_lens_optional);grid.addView(secondStatus);
+            secondFrame=new CameraVideoFrame(this);grid.addView(secondFrame,new LinearLayout.LayoutParams(-1,0,1));
+            retry.setEnabled(false);return;
+        }
         int columns=mode==1?1:2,rows=mode==4?2:1;
         for(int r=0;r<rows;r++){
             LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
@@ -185,7 +202,7 @@ public final class CameraPreviewActivity extends Activity {
                 }
                 @Override public void onRenderedFirstFrame(){
                     if(player!=current||!started)return;
-                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.audio_preview_live);if(pip!=null)pip.setEnabled(mode==1);
+                    rendered=true;main.removeCallbacks(timeout);status.setText(R.string.audio_preview_live);if(pip!=null)pip.setEnabled(mode==1&&!dual);
                 }
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(player==current&&videoFrame!=null)videoFrame.videoSize(size.width,size.height,size.pixelWidthHeightRatio);
@@ -209,8 +226,48 @@ public final class CameraPreviewActivity extends Activity {
                 .createMediaSource(MediaItem.fromUri(uri));
             current.setMediaSource(source);main.postDelayed(timeout,15000);
             current.prepare();current.play();
+            if(dual&&secondFrame!=null)openSecond();
         }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
     }
+    private void openSecond(){
+        CameraProfile secondary=camera.secondLens();
+        if(secondary==null||secondFrame==null||network==null||!network.equals(CameraReachability.network(this,secondary))){failSecond(R.string.camera_preview_network);return;}
+        String uri=CameraStreamPolicy.playbackUri(secondary);
+        if(uri==null){failSecond(R.string.camera_preview_credentials);return;}
+        try{
+            ExoPlayer current=new ExoPlayer.Builder(this)
+                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000).build()).build();
+            secondPlayer=current;secondRendered=false;current.setVideoSurfaceView(secondFrame.surface);
+            current.setVolume(0f);
+            current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
+            current.addListener(new Player.Listener(){
+                @Override public void onRenderedFirstFrame(){
+                    if(secondPlayer!=current)return;
+                    secondRendered=true;main.removeCallbacks(secondTimeout);secondStatus.setText(R.string.second_lens_live);
+                }
+                @Override public void onVideoSizeChanged(VideoSize size){
+                    if(secondPlayer==current&&secondFrame!=null)secondFrame.videoSize(size.width,size.height,size.pixelWidthHeightRatio);
+                }
+                @Override public void onPlaybackStateChanged(int state){
+                    if(secondPlayer!=current)return;
+                    if(state==Player.STATE_ENDED){failSecond(R.string.camera_preview_failed);return;}
+                    if(state==Player.STATE_BUFFERING){main.removeCallbacks(secondTimeout);main.postDelayed(secondTimeout,15000);}
+                    else if(state==Player.STATE_READY&&secondRendered){main.removeCallbacks(secondTimeout);secondStatus.setText(R.string.second_lens_live);}
+                }
+                @Override public void onPlayerError(PlaybackException error){if(secondPlayer==current)failSecond(R.string.camera_preview_failed);}
+            });
+            current.setMediaSource(new RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
+                .setDebugLoggingEnabled(false).setSocketFactory(new CameraSocketFactory(this,network,secondary)).createMediaSource(MediaItem.fromUri(uri)));
+            secondStatus.setText(R.string.camera_preview_connecting);main.postDelayed(secondTimeout,15000);
+            current.prepare();current.play();
+        }catch(RuntimeException failure){failSecond(R.string.camera_preview_failed);}
+    }
+    private void releaseSecond(){
+        main.removeCallbacks(secondTimeout);ExoPlayer old=secondPlayer;secondPlayer=null;
+        if(old!=null){try{if(secondFrame!=null)old.clearVideoSurfaceView(secondFrame.surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
+    }
+    private void failSecond(int message){releaseSecond();if(secondStatus!=null)secondStatus.setText(getString(R.string.second_lens_failed,getString(message)));}
     private void setAudio(boolean enabled){
         audioOn=enabled&&player!=null;
         if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
@@ -268,14 +325,14 @@ public final class CameraPreviewActivity extends Activity {
         if(isInPictureInPictureMode())finish();
     }
     private void release(){
-        stopTalk();setAudio(false);
+        stopTalk();setAudio(false);releaseSecond();
         main.removeCallbacks(timeout);network=null;rendered=false;
         if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
         ExoPlayer old=player;player=null;
         if(old!=null){try{old.clearVideoSurfaceView(surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
     }
     private void enterPip(){
-        if(Build.VERSION.SDK_INT<26||mode!=1||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
+        if(Build.VERSION.SDK_INT<26||mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
         closeControls();
         try{
             androidx.media3.common.VideoSize size=player.getVideoSize();
@@ -297,6 +354,7 @@ public final class CameraPreviewActivity extends Activity {
         if(layout==null)return;
         title.setVisibility(inPip?View.GONE:View.VISIBLE);status.setVisibility(inPip?View.GONE:View.VISIBLE);
         buttons.setVisibility(inPip?View.GONE:View.VISIBLE);gridControls.setVisibility(inPip?View.GONE:View.VISIBLE);
+        lensToggle.setVisibility(!inPip&&mode==1&&camera.hasSecondLens()?View.VISIBLE:View.GONE);
         layout.requestApplyInsets();
         closeControls();
     }

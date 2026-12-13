@@ -26,6 +26,7 @@ import myicsee.app.camera.CameraSetupRepository
 import myicsee.app.camera.Candidate
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.StreamChoice
+import myicsee.core.LensPair
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: CameraSetupRepository
@@ -71,6 +72,7 @@ private fun CameraScreen(repository: CameraSetupRepository) {
     var password by remember { mutableStateOf("") }
     var choices by remember { mutableStateOf(emptyList<StreamChoice>()) }
     var selected by remember { mutableStateOf<String?>(null) }
+    var second by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
     var inspected by remember { mutableStateOf(false) }
@@ -85,6 +87,7 @@ private fun CameraScreen(repository: CameraSetupRepository) {
         password = ""
         choices = emptyList()
         selected = null
+        second = null
         inspected = false
         approved = false
     }
@@ -92,6 +95,7 @@ private fun CameraScreen(repository: CameraSetupRepository) {
     fun invalidateInspection() {
         choices = emptyList()
         selected = null
+        second = null
         inspected = false
     }
 
@@ -123,6 +127,7 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                     Column(Modifier.padding(16.dp)) {
                         Text(record.name ?: stringResource(R.string.unreadable), style = MaterialTheme.typography.titleMedium)
                         record.host?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (record.dualLens) Text(stringResource(R.string.dual_lens), style = MaterialTheme.typography.bodySmall)
                         Button(enabled = !busy && candidate == null && record.name != null, onClick = {
                             context.startActivity(Intent(context, CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID, record.id))
                         }) { Text(stringResource(R.string.camera_preview)) }
@@ -189,7 +194,7 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                 }
                 items(choices, key = { "stream-" + it.token }) { choice ->
                     Row {
-                        RadioButton(selected = selected == choice.token, onClick = { selected = choice.token }, enabled = !busy)
+                        RadioButton(selected = selected == choice.token, onClick = { selected = choice.token; second = null }, enabled = !busy)
                         Column(Modifier.padding(top = 8.dp)) {
                             Text(choice.label)
                             Text(choice.codec + if (choice.width > 0 && choice.height > 0) " · " + choice.width + " × " + choice.height else "",
@@ -197,11 +202,28 @@ private fun CameraScreen(repository: CameraSetupRepository) {
                         }
                     }
                 }
+                val first = choices.singleOrNull { it.token == selected }
+                val secondaryChoices = choices.filter { other -> first != null && LensPair.eligible(first.token, first.source, other.token, other.source) }
+                if (secondaryChoices.isNotEmpty()) {
+                    item(key = "secondary-header") {
+                        Text(stringResource(R.string.second_lens_optional), style = MaterialTheme.typography.titleMedium)
+                        Row {
+                            RadioButton(selected = second == null, onClick = { second = null }, enabled = !busy)
+                            Text(stringResource(R.string.single_lens), modifier = Modifier.padding(top = 12.dp))
+                        }
+                    }
+                    items(secondaryChoices, key = { "second-" + it.token }) { choice ->
+                        Row {
+                            RadioButton(selected = second == choice.token, onClick = { second = choice.token }, enabled = !busy)
+                            Text(choice.label + " · " + choice.codec + " · " + choice.width + " × " + choice.height, modifier = Modifier.padding(top = 12.dp))
+                        }
+                    }
+                }
                 item(key = "save") {
                     Button(enabled = !busy && approved && selected != null && name.isNotBlank(), onClick = {
                         val token = selected ?: return@Button
                         operation {
-                            if (repository.save(camera, name, user, password, token)) {
+                            if (repository.save(camera, name, user, password, token, second)) {
                                 clearSetup()
                                 saved = repository.saved()
                                 message = R.string.saved_ok

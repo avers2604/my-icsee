@@ -34,7 +34,9 @@ final class CameraVault {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             DataOutputStream out=new DataOutputStream(bytes);
             out.writeUTF(p.name);out.writeUTF(p.endpoint);out.writeUTF(p.user);out.writeUTF(p.password);out.flush();
-            out.writeUTF(p.deviceService);out.writeUTF(p.profileToken);out.flush();
+            out.writeUTF(p.deviceService);out.writeUTF(p.profileToken);
+            if(p.hasSecondLens()){out.writeUTF(p.firstSource);out.writeUTF(p.secondSource);out.writeUTF(p.secondEndpoint);out.writeUTF(p.secondToken);}
+            out.flush();
             plain=bytes.toByteArray();
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(true));cipher.updateAAD(aad(p.id));
             String record=Base64.getEncoder().encodeToString(cipher.getIV())+"."+Base64.getEncoder().encodeToString(cipher.doFinal(plain));
@@ -47,10 +49,10 @@ final class CameraVault {
         byte[] plain=null;
         try{
             String record=prefs.getString(id,null);
-            if(record==null||record.length()>8192)return null;
+            if(record==null||record.length()>16384)return null;
             String[] parts=record.split("\\.",-1);if(parts.length!=2)return null;
             byte[] iv=Base64.getDecoder().decode(parts[0]),ct=Base64.getDecoder().decode(parts[1]);
-            if(iv.length!=12||ct.length<16||ct.length>6144)return null;
+            if(iv.length!=12||ct.length<16||ct.length>12288)return null;
             SecretKey secret=key(false);if(secret==null)return null;
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,secret,new GCMParameterSpec(128,iv));cipher.updateAAD(aad(id));
             plain=cipher.doFinal(ct);
@@ -59,9 +61,12 @@ final class CameraVault {
             if(p==null)return null;
             if(in.available()==0)return p; // original four-field records
             String device=in.readUTF(),token=in.readUTF();
+            if(device.isEmpty()&&token.isEmpty())return in.available()==0?p:null;
+            CameraProfile primary=p.withOnvif(device,token);
+            if(primary==null||in.available()==0)return primary;
+            String first=in.readUTF(),second=in.readUTF(),endpoint=in.readUTF(),secondToken=in.readUTF();
             if(in.read()!=-1)return null;
-            if(device.isEmpty()&&token.isEmpty())return p;
-            return p.withOnvif(device,token);
+            return primary.withSecondLens(first,second,endpoint,secondToken);
         }catch(Exception failed){return null;}
         finally{if(plain!=null)Arrays.fill(plain,(byte)0);}
     }

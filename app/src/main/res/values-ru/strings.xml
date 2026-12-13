@@ -134,4 +134,10 @@
     <string name="archive_bounded">Ограниченный поиск завершён. Прошивка всё ещё может пропускать записи.</string>
     <string name="archive_no_playback">Воспроизведение и экспорт в этой версии пока недоступны.</string>
     <string name="archive_failed">Не удалось подключиться к каталогу записей.</string>
+    <string name="dual_lens">Два объектива</string>
+    <string name="single_lens">Один объектив</string>
+    <string name="second_lens_optional">Второй видеоисточник (необязательно)</string>
+    <string name="primary_lens_controls">Основной объектив · управление и звук</string>
+    <string name="second_lens_live">Второй объектив · прямой эфир</string>
+    <string name="second_lens_failed">Второй объектив: %1$s. Для повтора переключите режим просмотра.</string>
 </resources>

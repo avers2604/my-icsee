@@ -8,10 +8,11 @@ import kotlinx.coroutines.withContext
 import myicsee.core.LoginGate
 import myicsee.core.LoginResult
 import myicsee.core.selectUniqueProfile
+import myicsee.core.LensPair
 
 internal data class Candidate(val host: String, val service: String)
-internal data class StreamChoice(val token: String, val label: String, val codec: String, val width: Int, val height: Int)
-internal data class SavedCamera(val id: String, val name: String?, val host: String?)
+internal data class StreamChoice(val token: String, val label: String, val codec: String, val width: Int, val height: Int, val source: String)
+internal data class SavedCamera(val id: String, val name: String?, val host: String?, val dualLens: Boolean)
 
 internal class CameraSetupRepository(context: Context) {
     private val context = context.applicationContext
@@ -69,21 +70,30 @@ internal class CameraSetupRepository(context: Context) {
         withContext(Dispatchers.IO) {
             withAttempt(candidate.host) {
                 useClient(media(candidate, user, password)) { client ->
-                    client.profiles().map { StreamChoice(it.token, it.name, it.encoding, it.width, it.height) }
+                    client.profiles().map { StreamChoice(it.token, it.name, it.encoding, it.width, it.height, it.sourceToken) }
                 }
             }
         }
 
-    suspend fun save(candidate: Candidate, name: String, user: String, password: String, token: String): Boolean =
+    suspend fun save(candidate: Candidate, name: String, user: String, password: String, token: String, secondToken: String? = null): Boolean =
         withContext(Dispatchers.IO) {
             withAttempt(candidate.host) {
                 useClient(media(candidate, user, password)) { client ->
-                    val profile = selectUniqueProfile(client.profiles(), token) { it.token }
+                    val profiles = client.profiles()
+                    val profile = selectUniqueProfile(profiles, token) { it.token }
                         ?: throw IOException("Profile no longer available")
                     val uri = client.stream(profile)
-                    val record = CameraProfile.of(CameraProfile.newId(), name, uri, user, password)
+                    var record = CameraProfile.of(CameraProfile.newId(), name, uri, user, password)
                         ?.withOnvif(candidate.service, profile.token)
                         ?: throw IOException("Invalid camera profile")
+                    if (secondToken != null) {
+                        val secondary = selectUniqueProfile(profiles, secondToken) { it.token }
+                            ?: throw IOException("Second profile no longer available")
+                        if (!LensPair.eligible(profile.token, profile.sourceToken, secondary.token, secondary.sourceToken))
+                            throw IOException("Distinct sources required")
+                        record = record.withSecondLens(profile.sourceToken, secondary.sourceToken, client.stream(secondary), secondary.token)
+                            ?: throw IOException("Invalid second lens")
+                    }
                     synchronized(lock) {
                         check(foreground && active === client)
                         vault.save(record)
@@ -95,7 +105,7 @@ internal class CameraSetupRepository(context: Context) {
     suspend fun saved(): List<SavedCamera> = withContext(Dispatchers.IO) {
         vault.ids().map { id ->
             val record = vault.read(id)
-            SavedCamera(id, record?.name, record?.host())
+            SavedCamera(id, record?.name, record?.host(), record?.hasSecondLens() == true)
         }
     }
 

@@ -134,4 +134,10 @@
     <string name="archive_bounded">Bounded catalog scan finished. Firmware may still omit recordings.</string>
     <string name="archive_no_playback">Playback and export are not available in this version.</string>
     <string name="archive_failed">Could not connect to the recording catalog.</string>
+    <string name="dual_lens">Two video sources</string>
+    <string name="single_lens">One video source</string>
+    <string name="second_lens_optional">Second video source (optional)</string>
+    <string name="primary_lens_controls">Primary source · controls and audio</string>
+    <string name="second_lens_live">Second source · live</string>
+    <string name="second_lens_failed">Second source: %1$s. Toggle the two-source view to retry.</string>
 </resources>

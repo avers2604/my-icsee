@@ -142,8 +142,9 @@ final class OnvifMediaCodec {
         return endpoint;
     }
     static final class Profile {
-        final String token,name,encoding,ptzConfig;final int width,height;
-        Profile(String token,String name,String encoding,int width,int height,String ptzConfig){this.token=token;this.name=name;this.encoding=encoding;this.width=width;this.height=height;this.ptzConfig=ptzConfig;}
+        final String token,name,encoding,ptzConfig,sourceToken;final int width,height;
+        Profile(String token,String name,String encoding,int width,int height,String ptzConfig){this(token,name,encoding,width,height,ptzConfig,"");}
+        Profile(String token,String name,String encoding,int width,int height,String ptzConfig,String sourceToken){this.token=token;this.name=name;this.encoding=encoding;this.width=width;this.height=height;this.ptzConfig=ptzConfig;this.sourceToken=sourceToken;}
         long pixels(){return width>0&&height>0?(long)width*height:Long.MAX_VALUE;}
     }
     private static String value(Node node,String ns,String name)throws IOException{
@@ -159,8 +160,10 @@ final class OnvifMediaCodec {
             if(name.isEmpty()||name.length()>80||!credential(name))name="Profile "+(result.size()+1);
             if(!Arrays.asList("H264","H265","JPEG","MPEG4").contains(encoding))encoding="?";
             Node resolution=encoder.child(TT,"Resolution"),ptz=p.child(TT,"PTZConfiguration");
+            Node videoSource=p.child(TT,"VideoSourceConfiguration");
+            String source=videoSource==null?"":value(videoSource,TT,"SourceToken");
             result.add(new Profile(p.token,name,encoding,resolution==null?0:dimension(value(resolution,TT,"Width")),
-                resolution==null?0:dimension(value(resolution,TT,"Height")),ptz!=null&&token(ptz.token)?ptz.token:""));
+                resolution==null?0:dimension(value(resolution,TT,"Height")),ptz!=null&&token(ptz.token)?ptz.token:"",token(source)?source:""));
             if(result.size()>=16)break;
         }
         result.sort(Comparator.comparing((Profile p)->!"H264".equals(p.encoding)).thenComparingLong(Profile::pixels));
