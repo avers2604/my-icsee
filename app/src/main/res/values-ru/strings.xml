@@ -78,4 +78,15 @@
     <string name="dvrip_cooldown">Повторный вход временно ограничен. Дождитесь окончания интервала и попробуйте вручную.</string>
     <string name="dvrip_locked">Камера вернула Ret:205. Повторный вход DVRIP заблокирован приложением на 5 минут.</string>
     <string name="dvrip_denied">Камера отклонила вход DVRIP. Проверьте логин и пароль. Повторный вход ограничен на 5 минут.</string>
+    <string name="smart_title">ИИ камеры (экспериментально)</string>
+    <string name="smart_read">Прочитать настройки ИИ</string>
+    <string name="smart_on">Вкл.</string>
+    <string name="smart_off">Выкл.</string>
+    <string name="smart_result">Автослежение: %1$s\nВремя возврата (с): %2$s\nОбнаружение человека: %3$s\nРамка обнаружения: %4$s\nДетекция движения: %5$s\nЧувствительность: %6$s\nЗвуковая тревога: %7$s\nСветовая тревога: %8$s</string>
+    <string name="smart_track_on">Включить автослежение</string>
+    <string name="smart_track_off">Выключить автослежение</string>
+    <string name="smart_confirm">Изменить текущую настройку автослежения? При включении камера может двигаться автоматически. Остальные настройки намеренно не изменяются.</string>
+    <string name="smart_verified">Камера сообщила новое значение настройки. Фактическое слежение не проверено.</string>
+    <string name="smart_not_sent">Настройка изменилась или недоступна. Запись не отправлена.</string>
+    <string name="smart_uncertain">Не удалось подтвердить запись. Автоматического повтора не будет.</string>
 </resources>

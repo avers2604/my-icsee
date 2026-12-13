@@ -28,6 +28,7 @@ public final class CameraPreviewActivity extends Activity {
     private final Button[] modeButtons=new Button[3];
     private CameraPtzDialog ptz;
     private DvripLightingDialog lighting;
+    private DvripSmartDialog smart;
     private TextView title;
     private LinearLayout layout,buttons;
     private int pad;
@@ -80,6 +81,8 @@ public final class CameraPreviewActivity extends Activity {
         control.setOnClickListener(v->{if(!started||!camera.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,camera);ptz.show();});
         Button light=new Button(this);light.setText(R.string.camera_dvrip);buttons.addView(light);
         light.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
+        Button ai=new Button(this);ai.setText(R.string.smart_title);buttons.addView(ai);
+        ai.setOnClickListener(v->{if(!started||camera==null||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
         if(Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);buttons.addView(pip);pip.setOnClickListener(v->enterPip());
         }
@@ -191,6 +194,7 @@ public final class CameraPreviewActivity extends Activity {
     private void closeControls(){
         if(ptz!=null){ptz.close();ptz=null;}
         if(lighting!=null){lighting.close();lighting=null;}
+        if(smart!=null){smart.close();smart=null;}
     }
     private void stopWith(int message){
         closeControls();

@@ -78,4 +78,15 @@
     <string name="dvrip_cooldown">Retry cooldown active. Wait before trying again manually.</string>
     <string name="dvrip_locked">Camera returned Ret:205. DVRIP retries are blocked by the app for five minutes.</string>
     <string name="dvrip_denied">Camera denied DVRIP login. Check credentials. Retries are blocked for five minutes.</string>
+    <string name="smart_title">Camera AI (experimental)</string>
+    <string name="smart_read">Read smart settings</string>
+    <string name="smart_on">On</string>
+    <string name="smart_off">Off</string>
+    <string name="smart_result">Tracking: %1$s\nReturn time (s): %2$s\nHuman detection: %3$s\nDetection box: %4$s\nMotion detection: %5$s\nSensitivity: %6$s\nAlarm sound: %7$s\nAlarm light: %8$s</string>
+    <string name="smart_track_on">Enable tracking</string>
+    <string name="smart_track_off">Disable tracking</string>
+    <string name="smart_confirm">Change the observed tracking setting? The camera may move automatically when tracking is enabled. Other settings will not intentionally be changed.</string>
+    <string name="smart_verified">Camera reported the new tracking setting. Physical tracking is not verified.</string>
+    <string name="smart_not_sent">Setting changed or is no longer supported. No write sent.</string>
+    <string name="smart_uncertain">Write could not be verified. No automatic retry.</string>
 </resources>

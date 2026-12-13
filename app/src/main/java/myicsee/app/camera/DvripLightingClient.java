@@ -82,7 +82,7 @@ final class DvripLightingClient implements AutoCloseable {
     DvripLightingStatus inspect(String username,String password)throws Exception{
         return session(username,password,(s,network,sid,session)->{
             JSONObject[] configs=new JSONObject[2];int index=0;
-            for(DvripLightingWire.Section section:DvripLightingWire.Section.values()){
+            for(DvripLightingWire.Section section:new DvripLightingWire.Section[]{DvripLightingWire.Section.PARAMETERS,DvripLightingWire.Section.EXTENDED}){
                 configs[index]=DvripLightingStatus.channel(readConfig(s,network,sid,session,index+1,section));
                 index++;
             }
@@ -106,6 +106,32 @@ final class DvripLightingClient implements AutoCloseable {
                 Object observed=readConfig(s,network,sid,session,3,section);
                 check(network);
                 return target.equals(DvripWhiteLight.mode(observed))?Change.VERIFIED:Change.UNCERTAIN;
+            }catch(Exception uncertain){return Change.UNCERTAIN;}
+        });
+    }
+    DvripSmartStatus inspectSmart(String username,String password)throws Exception{
+        return session(username,password,(s,network,sid,session)->{
+            Object track=readConfig(s,network,sid,session,1,DvripLightingWire.Section.TRACK);
+            Object human=readConfig(s,network,sid,session,2,DvripLightingWire.Section.HUMAN);
+            Object motion=readConfig(s,network,sid,session,3,DvripLightingWire.Section.MOTION);
+            check(network);return new DvripSmartStatus(track,human,motion);
+        });
+    }
+    Change setTracking(String username,String password,int expected,int target)throws Exception{
+        if(expected<0||expected>1||target!=1-expected)return Change.NOT_SENT;
+        return session(username,password,(s,network,sid,session)->{
+            DvripLightingWire.Section section=DvripLightingWire.Section.TRACK;
+            Object fresh=readConfig(s,network,sid,session,1,section);
+            if(!Integer.valueOf(expected).equals(DvripSmartStatus.tracking(fresh)))return Change.NOT_SENT;
+            byte[] request=DvripLightingWire.encodeTrackingWrite(sid,fresh,expected,target);
+            check(network);
+            try{
+                s.getOutputStream().write(request);s.getOutputStream().flush();
+                JSONObject ack=checkedReply(DvripLightingWire.read(s.getInputStream(),DvripLightingWire.WRITE_REPLY,2),sid,section);
+                if(ack.optInt("Ret",-1)!=100)return Change.UNCERTAIN;
+                Object observed=readConfig(s,network,sid,session,3,section);
+                check(network);
+                return Integer.valueOf(target).equals(DvripSmartStatus.tracking(observed))?Change.VERIFIED:Change.UNCERTAIN;
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
     }

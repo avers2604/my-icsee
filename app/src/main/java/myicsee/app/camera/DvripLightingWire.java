@@ -11,7 +11,8 @@ import org.json.JSONObject;
 final class DvripLightingWire {
     static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,MAX=32768;
     enum Section {
-        PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx");
+        PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
+        TRACK("Detect.DetectTrack"),HUMAN("Detect.HumanDetection"),MOTION("Detect.MotionDetect");
         final String key;Section(String key){this.key=key;}
     }
     static String sofia(String password)throws Exception{
@@ -31,6 +32,15 @@ final class DvripLightingWire {
         Object patched=DvripWhiteLight.patch(freshRoot,expected,target);
         if(patched==null)throw new IOException("DVRIP white light transition denied");
         String key=Section.EXTENDED.key;
+        JSONObject envelope=new JSONObject().put("Name",key).put(key,patched)
+            .put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
+        return encodeFrame(session,2,WRITE,envelope.toString());
+    }
+    static byte[] encodeTrackingWrite(int session,Object fresh,int expected,int target)throws Exception{
+        if(session==0)throw new IOException("DVRIP session");
+        Object patched=DvripSmartStatus.patchTracking(fresh,expected,target);
+        if(patched==null)throw new IOException("DVRIP tracking transition denied");
+        String key=Section.TRACK.key;
         JSONObject envelope=new JSONObject().put("Name",key).put(key,patched)
             .put("SessionID",String.format(Locale.ROOT,"0x%08x",session));
         return encodeFrame(session,2,WRITE,envelope.toString());
