@@ -172,4 +172,10 @@
     <string name="archive_audio_off">Включить звук</string>
     <string name="archive_audio_on">Выключить звук</string>
     <string name="archive_audio_unavailable">Звук недоступен</string>
+    <string name="archive_choose_fragment">Выбрать фрагмент записи</string>
+    <string name="archive_interval">Фрагмент: %1$s – %2$s (до 60 сек.)</string>
+    <string name="archive_speed_note">Скорость выбирается перед запуском. Звук доступен только на 1×. Для перемотки остановите просмотр и выберите новый фрагмент.</string>
+    <string name="archive_audio_speed">На ускоренной скорости звук отключён</string>
+    <string name="archive_stop_return">Остановить / в архив</string>
+    <string name="archive_timeline_desc">Обзор суток с известными интервалами записей. Выберите запись из списка ниже.</string>
 </resources>

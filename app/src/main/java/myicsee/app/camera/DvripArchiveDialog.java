@@ -15,6 +15,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private AlertDialog dialog;private DatePickerDialog datePicker;private EditText user,password;private LocalDate date=LocalDate.now();
     private volatile DvripLightingClient client;private volatile boolean closed;
     private ArchivePlaybackDialog playback;
+    private ArchiveSegmentDialog segment;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
     private void replace(AlertDialog next){
@@ -92,6 +93,9 @@ final class DvripArchiveDialog implements AutoCloseable {
         TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
             activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
         form.addView(summary);
+        ArchiveDayTimeline timeline=new ArchiveDayTimeline(activity,chosen,result.entries());
+        int timelineHeight=Math.round(200*activity.getResources().getDisplayMetrics().density);
+        form.addView(timeline,new LinearLayout.LayoutParams(-1,timelineHeight));
         DateTimeFormatter format=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss",Locale.ROOT);
         for(DvripArchiveCatalog.Entry entry:result.entries()){
             TextView row=new TextView(activity);
@@ -99,9 +103,12 @@ final class DvripArchiveDialog implements AutoCloseable {
             row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size);
             row.setPadding(0,12,0,12);form.addView(row);
             if(!compat){
-                Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_play_title);form.addView(play);
-                play.setOnClickListener(v->{if(closed||activity.isFinishing())return;if(playback!=null)playback.close();
-                    playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,chosen,entry);playback.show();});
+                Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_choose_fragment);form.addView(play);
+                play.setOnClickListener(v->{if(closed||activity.isFinishing())return;if(playback!=null)playback.close();if(segment!=null)segment.close();
+                    segment=new ArchiveSegmentDialog(activity,chosen,entry,(offset,speed)->{
+                        if(closed||activity.isFinishing())return;
+                        playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,chosen,entry,offset,speed);playback.show();
+                    });segment.show();});
             }
         }
         ScrollView scroll=new ScrollView(activity);scroll.addView(form);
@@ -109,6 +116,6 @@ final class DvripArchiveDialog implements AutoCloseable {
     }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
-    @Override public void close(){closed=true;if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
+    @Override public void close(){closed=true;if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }

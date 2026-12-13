@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
 import myicsee.core.G711ArchiveAudio
+import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchiveVideoAssembler
 import myicsee.core.XmArchiveDemuxer
 import myicsee.core.XmArchiveUnit
@@ -26,7 +27,9 @@ internal class ArchivePlaybackDialog(
     private val password: String,
     private val channel: Int,
     private val day: LocalDate,
-    private val entry: DvripArchiveCatalog.Entry
+    private val entry: DvripArchiveCatalog.Entry,
+    private val offset: Int,
+    private val speed: Int
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
     private val launched = AtomicBoolean(false)
@@ -43,18 +46,18 @@ internal class ArchivePlaybackDialog(
         val layout = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(activity).apply { setText(R.string.archive_play_connecting); layout.addView(this) }
         sound = Button(activity).apply {
-            setAllCaps(false);setText(R.string.archive_audio_wait);isEnabled=false
+            setAllCaps(false);setText(if(speed==1)R.string.archive_audio_wait else R.string.archive_audio_speed);isEnabled=false
             layout.addView(this)
         }
         val audio = ArchiveAudioOutput(activity) { enabled, unavailable ->
-            if(!closed.get())sound?.apply {
+            if(!closed.get()&&speed==1)sound?.apply {
                 isEnabled=!unavailable && !audioFinished.get() && audioSeen.get()
                 setText(if(audioFinished.get()) R.string.archive_audio_off else if(unavailable) R.string.archive_audio_unavailable
                     else if(enabled) R.string.archive_audio_on else R.string.archive_audio_off)
             }
         }
         audioOutput=audio
-        sound?.setOnClickListener { if(!closed.get()&&!audioFinished.get())audio.toggle() }
+        sound?.setOnClickListener { if(speed==1&&!closed.get()&&!audioFinished.get())audio.toggle() }
         val view = SurfaceView(activity).apply { setSecure(true) }
         val height = (220 * activity.resources.displayMetrics.density).toInt()
         layout.addView(view, LinearLayout.LayoutParams(-1,height))
@@ -67,10 +70,9 @@ internal class ArchivePlaybackDialog(
                 if (closed.get()) { current.close(); return }
                 Thread({
                     try {
-                        val from = maxOf(entry.begin,day.atStartOfDay())
-                        val until = minOf(entry.end,day.plusDays(1).atStartOfDay(),from.plusSeconds(60))
-                        if (until <= from) throw IOException("Empty selected interval")
-                        ArchiveSurfaceDecoder(surface,{closed.get()}){post(R.string.archive_play_frames)}.use { decoder ->
+                        val interval = ArchiveNavigation.window(day,entry.begin,entry.end)?.interval(offset) ?: throw IOException("Empty selected interval")
+                        val from=interval.start;val until=interval.end
+                        ArchiveSurfaceDecoder(surface,{closed.get()},speed){post(R.string.archive_play_frames)}.use { decoder ->
                             val assembler = ArchiveVideoAssembler()
                             var limit = false
                             var audioSamples = 0L
@@ -79,7 +81,7 @@ internal class ArchivePlaybackDialog(
                                 if (unit is XmArchiveUnit.Video && !limit && !closed.get()) {
                                     val sample = assembler.assemble(unit)
                                     if (sample != null && !decoder.accept(sample)) { limit = true; demux.stop() }
-                                } else if(unit is XmArchiveUnit.Alaw && !limit && !closed.get()
+                                } else if(speed==1 && unit is XmArchiveUnit.Alaw && !limit && !closed.get()
                                     && unit.bytes.size in 1..G711ArchiveAudio.MAX_PACKET && decoder.submittedFrames>0) {
                                     // Cap total accepted audio samples to the preview interval, even for malformed streams.
                                     if(audioSamples+unit.bytes.size <= 60L*G711ArchiveAudio.SAMPLE_RATE) {
@@ -122,7 +124,7 @@ internal class ArchivePlaybackDialog(
             override fun surfaceDestroyed(holder: SurfaceHolder) { close() }
         })
         dialog = AlertDialog.Builder(activity).setTitle(R.string.archive_play_title).setView(layout)
-            .setNegativeButton(android.R.string.cancel,null).create().also { next ->
+            .setNegativeButton(R.string.archive_stop_return,null).create().also { next ->
                 next.setOnDismissListener { close() }
                 next.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 next.show()

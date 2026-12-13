@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.Surface
 import myicsee.core.ArchiveVideoSample
 import myicsee.core.ArchiveClock
+import myicsee.core.ArchiveNavigation
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -13,6 +14,7 @@ import java.nio.ByteBuffer
 internal class ArchiveSurfaceDecoder(
     private val surface: Surface,
     private val cancelled: () -> Boolean,
+    private val speed: Int,
     private val onFrame: () -> Unit
 ) : AutoCloseable {
     private var codec: MediaCodec? = null
@@ -90,7 +92,7 @@ internal class ArchiveSurfaceDecoder(
             val render = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
             if (render) {
                 val now = SystemClock.elapsedRealtimeNanos()
-                val ptsNs = info.presentationTimeUs.coerceIn(0L, 60_000_000L) * 1000L
+                val ptsNs = ArchiveNavigation.presentationDelayNs(info.presentationTimeUs.coerceIn(0L, 60_000_000L),speed)
                 val base = baseNs ?: (now - ptsNs).also { baseNs = it }
                 val target = base + ptsNs
                 while (target > SystemClock.elapsedRealtimeNanos()) {

@@ -172,4 +172,10 @@
     <string name="archive_audio_off">Enable sound</string>
     <string name="archive_audio_on">Mute sound</string>
     <string name="archive_audio_unavailable">Sound unavailable</string>
+    <string name="archive_choose_fragment">Choose recording fragment</string>
+    <string name="archive_interval">Fragment: %1$s – %2$s (up to 60 s)</string>
+    <string name="archive_speed_note">Speed is selected before playback. Audio is available at 1× only. To change position, stop and choose another fragment.</string>
+    <string name="archive_audio_speed">Audio unavailable at accelerated speed</string>
+    <string name="archive_stop_return">Stop / return to archive</string>
+    <string name="archive_timeline_desc">Day overview showing reported recording intervals. Choose a recording from the list below.</string>
 </resources>

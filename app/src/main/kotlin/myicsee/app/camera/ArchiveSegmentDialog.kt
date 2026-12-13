@@ -1,0 +1,68 @@
+package myicsee.app.camera
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.TextView
+import myicsee.app.R
+import myicsee.core.ArchiveNavigation
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Choose a new bounded playback request; no guessed camera seek command. */
+internal class ArchiveSegmentDialog(
+    private val activity: Activity,
+    private val day: LocalDate,
+    private val entry: DvripArchiveCatalog.Entry,
+    private val selection: Selection
+): AutoCloseable {
+    fun interface Selection { fun selected(offset: Int, speed: Int) }
+    private var dialog: AlertDialog? = null
+    private var closed = false
+    fun show() {
+        if(closed || activity.isFinishing) return
+        val window=ArchiveNavigation.window(day,entry.begin,entry.end) ?: return
+        val form=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
+        val formatter=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.ROOT)
+        val info=TextView(activity)
+        form.addView(info)
+        val seek=SeekBar(activity).apply { max=window.seconds-1; progress=0; isEnabled=max>0 }
+        form.addView(seek)
+        fun update() {
+            val part=window.interval(seek.progress)
+            info.text=activity.getString(R.string.archive_interval,part.start.format(formatter),part.end.format(formatter))
+        }
+        seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(view:SeekBar,progress:Int,fromUser:Boolean){update()}
+            override fun onStartTrackingTouch(view:SeekBar){}
+            override fun onStopTrackingTouch(view:SeekBar){}
+        })
+        update()
+        val group=RadioGroup(activity).apply { orientation=RadioGroup.HORIZONTAL }
+        for(n in listOf(1,2,4)){
+            val button=RadioButton(activity).apply { id=android.view.View.generateViewId(); tag=n; text="${n}×" }
+            group.addView(button)
+            if(n==1)group.check(button.id)
+        }
+        form.addView(group)
+        form.addView(TextView(activity).apply { setText(R.string.archive_speed_note) })
+        dialog=AlertDialog.Builder(activity).setTitle(R.string.archive_choose_fragment).setView(form)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.archive_play_title){_,_->
+                if(!closed){
+                    val offset=seek.progress
+                    val speed=(group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Int) ?: 1
+                    close();selection.selected(offset,speed)
+                }
+            }.create().also { d ->
+                d.setOnDismissListener { close() }
+                d.show();d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+    }
+    override fun close(){if(closed)return;closed=true;dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null}
+}
