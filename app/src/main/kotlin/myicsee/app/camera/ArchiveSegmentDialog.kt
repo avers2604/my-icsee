@@ -19,6 +19,7 @@ internal class ArchiveSegmentDialog(
     private val activity: Activity,
     private val day: LocalDate,
     private val entry: DvripArchiveCatalog.Entry,
+    private val initialOffset: Int,
     private val selection: Selection
 ): AutoCloseable {
     fun interface Selection { fun selected(offset: Int, speed: Int) }
@@ -31,7 +32,7 @@ internal class ArchiveSegmentDialog(
         val formatter=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.ROOT)
         val info=TextView(activity)
         form.addView(info)
-        val seek=SeekBar(activity).apply { max=window.seconds-1; progress=0; isEnabled=max>0 }
+        val seek=SeekBar(activity).apply { max=window.seconds-1; progress=initialOffset.coerceIn(0,max); isEnabled=max>0 }
         form.addView(seek)
         fun update() {
             val part=window.interval(seek.progress)

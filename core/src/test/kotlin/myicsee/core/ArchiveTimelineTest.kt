@@ -1,0 +1,22 @@
+package myicsee.core
+fun main() {
+    val day = TimelineViewport()
+    check(day.start == 0 && day.span == 86400)
+    check(day.secondAt(0.0) == 0)
+    check(day.secondAt(1.0) == 86399)
+    check(day.secondAt(0.5) == 43200)
+    val zoom = day.zoom(1)
+    check(zoom.span == 21600 && zoom.start == 32400)
+    check(zoom.zoom(1).span == 3600)
+    check(day.zoom(-1) == day)
+    check(day.page(1) == day)
+    check(TimelineViewport(82800,3600).page(1).start == 82800)
+    check(TimelineViewport(0,3600).page(-1).start == 0)
+    check(zoom.page(-1).start == 10800)
+    check(zoom.page(1).start == 54000)
+    check(day.hits(100,listOf(0 to 100,100 to 200,50 to 150)) == listOf(1,2))
+    check(day.hits(300,listOf(0 to 100)).isEmpty())
+    check(runCatching { day.secondAt(Double.NaN) }.isFailure)
+    check(runCatching { TimelineViewport(0,0) }.isFailure)
+    println("TimelineViewport: 16 checks passed")
+}

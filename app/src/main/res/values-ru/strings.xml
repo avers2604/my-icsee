@@ -178,4 +178,10 @@
     <string name="archive_audio_speed">На ускоренной скорости звук отключён</string>
     <string name="archive_stop_return">Остановить / в архив</string>
     <string name="archive_timeline_desc">Обзор суток с известными интервалами записей. Выберите запись из списка ниже.</string>
+    <string name="archive_timeline_back">Раньше</string>
+    <string name="archive_timeline_zoom_out">−</string>
+    <string name="archive_timeline_zoom_in">+</string>
+    <string name="archive_timeline_forward">Позже</string>
+    <string name="archive_timeline_overlap">Выберите запись на это время</string>
+    <string name="archive_timeline_gap">В каталоге нет записи на это время</string>
 </resources>

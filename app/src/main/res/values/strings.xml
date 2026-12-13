@@ -178,4 +178,10 @@
     <string name="archive_audio_speed">Audio unavailable at accelerated speed</string>
     <string name="archive_stop_return">Stop / return to archive</string>
     <string name="archive_timeline_desc">Day overview showing reported recording intervals. Choose a recording from the list below.</string>
+    <string name="archive_timeline_back">Earlier</string>
+    <string name="archive_timeline_zoom_out">−</string>
+    <string name="archive_timeline_zoom_in">+</string>
+    <string name="archive_timeline_forward">Later</string>
+    <string name="archive_timeline_overlap">Choose overlapping recording</string>
+    <string name="archive_timeline_gap">No catalog entry at that time</string>
 </resources>

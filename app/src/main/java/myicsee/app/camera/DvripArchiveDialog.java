@@ -16,6 +16,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private volatile DvripLightingClient client;private volatile boolean closed;
     private ArchivePlaybackDialog playback;
     private ArchiveSegmentDialog segment;
+    private AlertDialog overlap;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.archive_title);}
     private void replace(AlertDialog next){
@@ -93,29 +94,55 @@ final class DvripArchiveDialog implements AutoCloseable {
         TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
             activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
         form.addView(summary);
-        ArchiveDayTimeline timeline=new ArchiveDayTimeline(activity,chosen,result.entries());
+        java.util.List<DvripArchiveCatalog.Entry> entries=result.entries();
+        ArchiveDayTimeline timeline=new ArchiveDayTimeline(activity,chosen,entries);
+        LinearLayout tools=new LinearLayout(activity);tools.setOrientation(LinearLayout.HORIZONTAL);
+        int[] labels={R.string.archive_timeline_back,R.string.archive_timeline_zoom_out,R.string.archive_timeline_zoom_in,R.string.archive_timeline_forward};
+        for(int i=0;i<labels.length;i++){
+            final int action=i;Button tool=new Button(activity);tool.setAllCaps(false);tool.setText(labels[i]);
+            tools.addView(tool,new LinearLayout.LayoutParams(0,-2,1));
+            tool.setOnClickListener(v->{if(action==0)timeline.page(-1);else if(action==1)timeline.zoom(-1);else if(action==2)timeline.zoom(1);else timeline.page(1);});
+        }
+        form.addView(tools);
+        if(!compat)timeline.setSelection((indices,second)->{
+            if(closed||activity.isFinishing()||indices.length==0)return;
+            if(indices.length==1){openAt(chosen,channel,entries.get(indices[0]),second,u,p);return;}
+            if(overlap!=null)overlap.dismiss();
+            String[] options=new String[indices.length];DateTimeFormatter fmt=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.ROOT);
+            for(int i=0;i<indices.length;i++){
+                DvripArchiveCatalog.Entry e=entries.get(indices[i]);options[i]=e.begin.format(fmt)+" – "+e.end.format(fmt)+" · "+e.codec;
+            }
+            overlap=builder().setTitle(R.string.archive_timeline_overlap).setItems(options,(d,i)->openAt(chosen,channel,entries.get(indices[i]),second,u,p)).setNegativeButton(android.R.string.cancel,null).create();
+            overlap.show();if(overlap.getWindow()!=null)overlap.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        });
         int timelineHeight=Math.round(200*activity.getResources().getDisplayMetrics().density);
         form.addView(timeline,new LinearLayout.LayoutParams(-1,timelineHeight));
         DateTimeFormatter format=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss",Locale.ROOT);
-        for(DvripArchiveCatalog.Entry entry:result.entries()){
+        for(DvripArchiveCatalog.Entry entry:entries){
             TextView row=new TextView(activity);
             String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
             row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size);
             row.setPadding(0,12,0,12);form.addView(row);
             if(!compat){
                 Button play=new Button(activity);play.setAllCaps(false);play.setText(R.string.archive_choose_fragment);form.addView(play);
-                play.setOnClickListener(v->{if(closed||activity.isFinishing())return;if(playback!=null)playback.close();if(segment!=null)segment.close();
-                    segment=new ArchiveSegmentDialog(activity,chosen,entry,(offset,speed)->{
-                        if(closed||activity.isFinishing())return;
-                        playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,chosen,entry,offset,speed);playback.show();
-                    });segment.show();});
+                play.setOnClickListener(v->openAt(chosen,channel,entry,-1,u,p));
             }
         }
         ScrollView scroll=new ScrollView(activity);scroll.addView(form);
         replace(builder().setView(scroll).setPositiveButton(android.R.string.ok,null).create());
     }
+    private void openAt(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,int second,String u,String p){
+        if(closed||activity.isFinishing())return;
+        if(playback!=null)playback.close();if(segment!=null)segment.close();
+        java.time.LocalDateTime start=entry.begin.isAfter(day.atStartOfDay())?entry.begin:day.atStartOfDay();
+        int initial=second<0?0:(int)Math.max(0,java.time.Duration.between(start,day.atStartOfDay().plusSeconds(second)).getSeconds());
+        segment=new ArchiveSegmentDialog(activity,day,entry,initial,(offset,speed)->{
+            if(closed||activity.isFinishing())return;
+            playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,day,entry,offset,speed);playback.show();
+        });segment.show();
+    }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
-    @Override public void close(){closed=true;if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
+    @Override public void close(){closed=true;if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }

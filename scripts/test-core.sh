@@ -21,3 +21,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.ArchivePlaybackWireTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveClockTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveAudioTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveNavigationTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ArchiveTimelineTestKt
