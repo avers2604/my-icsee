@@ -40,3 +40,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.ArchiveWorkTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ArchiveUiPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewLayoutPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.CardPreviewLeaseTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.HomeOperationGateTestKt

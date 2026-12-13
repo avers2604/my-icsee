@@ -40,14 +40,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import myicsee.app.camera.CameraSetupRepository
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import myicsee.core.HomeOperationGate
 import myicsee.app.camera.Candidate
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.StreamChoice
 import myicsee.core.LensPair
 
 class MainActivity : ComponentActivity() {
-    private lateinit var repository: CameraSetupRepository
+    private lateinit var model: HomeViewModel
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
     private var homeTheme by mutableStateOf(HomeTheme.SYSTEM)
@@ -60,7 +62,7 @@ class MainActivity : ComponentActivity() {
         val preferences=getSharedPreferences("appearance_v1",MODE_PRIVATE)
         homeTheme=HomePolicy.theme(preferences.getString("home_theme",null))
         enableEdgeToEdge()
-        repository = CameraSetupRepository(applicationContext)
+        model = ViewModelProvider(this)[HomeViewModel::class.java]
         setContent {
             val dark=homeTheme.dark(isSystemInDarkTheme())
             SideEffect {
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
             }
             MyICSeeTheme(dark) {
                 if (foreground) key(epoch) {
-                    CameraScreen(repository,homeTheme,this@MainActivity,previewAllowed,previewEpoch){next->
+                    CameraScreen(model,homeTheme,this@MainActivity,previewAllowed,previewEpoch){next->
                         homeTheme=next;preferences.edit().putString("home_theme",next.name).apply()
                     }
                 }
@@ -80,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        repository.resume()
+        model.startSession()
         epoch++
         foreground = true
     }
@@ -91,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         foreground = false
-        repository.pause()
+        model.stopSession()
         super.onStop()
     }
 }
@@ -102,10 +104,15 @@ private data class PreviewStill(val bitmap:Bitmap,val receivedAt:Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, host:MainActivity, previewAllowed:Boolean, previewEpoch:Int, onTheme:(HomeTheme)->Unit) {
+private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivity, previewAllowed:Boolean, previewEpoch:Int, onTheme:(HomeTheme)->Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var saved by remember { mutableStateOf(emptyList<SavedCamera>()) }
+    val home by model.state.collectAsStateWithLifecycle()
+    val saved=home.saved
+    val busy=home.busy
+    val message=home.message
+    val page=home.page
+    val filter=home.filter
     var cameras by remember { mutableStateOf(emptyList<Candidate>()) }
     var candidate by remember { mutableStateOf<Candidate?>(null) }
     var name by remember { mutableStateOf("") }
@@ -114,14 +121,10 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
     var choices by remember { mutableStateOf(emptyList<StreamChoice>()) }
     var selected by remember { mutableStateOf<String?>(null) }
     var second by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
     var inspected by remember { mutableStateOf(false) }
     var approved by remember { mutableStateOf(false) }
-    var message by remember { mutableIntStateOf(0) }
     var remove by remember { mutableStateOf<SavedCamera?>(null) }
-    var page by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableStateOf("") }
     val stills=remember(previewEpoch){mutableStateMapOf<PreviewKey,PreviewStill>()}
     var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
     val failedPreviews=remember(previewEpoch){mutableStateMapOf<PreviewKey,Boolean>()}
@@ -149,19 +152,19 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
         inspected = false
     }
 
-    fun operation(error: Int = R.string.setup_error, block: suspend () -> Unit) {
-        if (busy || activePreview!=null) return
-        busy = true
-        message = 0
-        scope.launch {
-            try { block() }
+    fun operation(error: Int = R.string.setup_error, block: suspend (HomeOperationGate.Ticket) -> Unit) {
+        if (activePreview!=null) return
+        val ticket=model.beginOperation()?:return
+        // UNDISPATCHED enters try/finally even if this composition is canceled immediately.
+        scope.launch(start=kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try { block(ticket) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { message = error }
-            finally { busy = false }
+            catch (_: Exception) { model.report(ticket,error) }
+            finally { model.finishOperation(ticket) }
         }
     }
 
-    LaunchedEffect(Unit) { saved = repository.saved() }
+    LaunchedEffect(Unit) { operation { ticket -> model.refreshSaved(ticket) } }
     val filtered=saved.filter{HomePolicy.matches(filter,it.name,it.host)}
     fun visible(k:PreviewKey)=listState.layoutInfo.visibleItemsInfo.any{it.key=="saved-"+k.id}
     fun startPreview(k:PreviewKey,mode:PreviewMode=PreviewMode.STILL){
@@ -205,7 +208,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                         if(page!=index&&!busy){
                             if(page==1){clearSetup();cameras=emptyList();searched=false}
                             activePreview=null;autoTarget=null;stills.clear();failedPreviews.clear()
-                            page=index;message=0
+                            model.navigate(index)
                         }
                     },text={Text(stringResource(label),maxLines=1,overflow=TextOverflow.Ellipsis)})
                 }
@@ -230,11 +233,11 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                             Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text(stringResource(R.string.no_saved),style=MaterialTheme.typography.titleMedium)
                                 Text(stringResource(R.string.intro),style=MaterialTheme.typography.bodyMedium)
-                                Button(enabled=!busy,onClick={page=1;message=0}){Text(stringResource(R.string.home_tab_add))}
+                                Button(enabled=!busy,onClick={model.navigate(1)}){Text(stringResource(R.string.home_tab_add))}
                             }
                         }
                     }else{
-                        OutlinedTextField(filter,{filter=it.take(80)},enabled=activePreview==null,label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(filter,{model.search(it)},enabled=activePreview==null,label={Text(stringResource(R.string.home_search))},singleLine=true,modifier=Modifier.fillMaxWidth())
                         if(filtered.isEmpty())Text(stringResource(R.string.home_no_matches))
                         Text(stringResource(R.string.preview_auto_interval),style=MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -333,8 +336,8 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                 Button(enabled = !busy && candidate == null, onClick = {
                     searched = false
                     cameras = emptyList()
-                    operation(R.string.error) {
-                        cameras = repository.discover()
+                    operation(R.string.error) { ticket ->
+                        cameras = model.discover(ticket)
                         searched = true
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.discover)) }
@@ -352,7 +355,7 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                             clearSetup()
                             candidate = camera
                             name = camera.host
-                            message = 0
+                            model.clearMessage()
                         }) { Text(stringResource(R.string.configure)) }
                     }
                 }
@@ -376,8 +379,8 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                     }
                     Button(enabled = !busy && approved && user.isNotBlank(), onClick = {
                         invalidateInspection()
-                        operation {
-                            choices = repository.inspect(camera, user, password)
+                        operation { ticket ->
+                            choices = model.inspect(ticket,camera,user,password)
                             inspected = true
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.read_profiles)) }
@@ -414,17 +417,15 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
                 item(key = "save") {
                     Button(enabled = !busy && approved && selected != null && name.isNotBlank(), onClick = {
                         val token = selected ?: return@Button
-                        operation {
-                            if (repository.save(camera, name, user, password, token, second)) {
+                        operation { ticket ->
+                            if (model.save(ticket,camera,name,user,password,token,second)) {
                                 clearSetup()
-                                saved = repository.saved()
-                                filter=""
-                                page=0
-                                message = R.string.saved_ok
-                            } else message = R.string.save_error
+                                model.refreshSaved(ticket)
+                                model.savedSuccessfully(ticket)
+                            } else model.report(ticket,R.string.save_error)
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save_camera)) }
-                    TextButton(enabled = !busy, onClick = { clearSetup(); message = 0 }) { Text(stringResource(R.string.cancel)) }
+                    TextButton(enabled = !busy, onClick = { clearSetup(); model.clearMessage() }) { Text(stringResource(R.string.cancel)) }
                 }
             }
             }
@@ -467,9 +468,12 @@ private fun CameraScreen(repository: CameraSetupRepository, theme:HomeTheme, hos
             confirmButton = {
                 TextButton(onClick = {
                     remove = null
-                    operation {
-                        if (repository.delete(record.id)) {stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)};failedPreviews.keys.filter{it.id==record.id}.forEach{failedPreviews.remove(it)};saved = repository.saved()}
-                        else message = R.string.save_error
+                    operation { ticket ->
+                        if (model.delete(ticket,record.id)) {
+                            stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)}
+                            failedPreviews.keys.filter{it.id==record.id}.forEach{failedPreviews.remove(it)}
+                            model.refreshSaved(ticket)
+                        } else model.report(ticket,R.string.save_error)
                     }
                 }) { Text(stringResource(R.string.remove)) }
             },

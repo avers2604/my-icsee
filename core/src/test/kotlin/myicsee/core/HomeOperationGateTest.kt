@@ -1,0 +1,25 @@
+package myicsee.core
+
+fun main() {
+    val gate = HomeOperationGate()
+    check(gate.begin() == null)
+    gate.start()
+    val first = checkNotNull(gate.begin())
+    check(gate.accepts(first))
+    check(gate.begin() == null)
+    gate.stop()
+    check(!gate.accepts(first))
+    check(gate.begin() == null)
+    gate.start()
+    val second = checkNotNull(gate.begin())
+    check(!gate.accepts(first))
+    check(!gate.finish(first))
+    check(gate.accepts(second))
+    check(gate.finish(second))
+    check(!gate.finish(second))
+    val third = checkNotNull(gate.begin())
+    gate.start()
+    check(!gate.accepts(third))
+    checkNotNull(gate.begin())
+    println("HomeOperationGate: 12 checks passed")
+}
