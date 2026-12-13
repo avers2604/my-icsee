@@ -160,12 +160,16 @@
     <string name="quality_unknown">No verified quality profiles for this source. The existing stream is unchanged.</string>
     <string name="quality_failed">Cannot switch to this profile. Choose another profile or retry.</string>
     <string name="archive_play_title">Play preview (up to 60 s)</string>
-    <string name="archive_play_hint">Select a recording to preview up to 60 seconds. Experimental, no audio.</string>
+    <string name="archive_play_hint">Select a recording to preview up to 60 seconds. Experimental; G.711 A-law sound is optional.</string>
     <string name="archive_play_classic_only">Playback currently requires classic DVRIP. Catalog only in compatibility mode.</string>
     <string name="archive_play_connecting">Connecting to recording…</string>
-    <string name="archive_play_frames">Video frames submitted to decoder surface · sound off</string>
+    <string name="archive_play_frames">Video frames submitted to decoder surface</string>
     <string name="archive_play_end">Recording preview ended.</string>
     <string name="archive_play_limit">Preview limit reached.</string>
     <string name="archive_play_failed">Playback interrupted or unsupported. Check camera compatibility and try again.</string>
     <string name="archive_live_paused">Live streams paused for archive. Tap retry to return to live.</string>
+    <string name="archive_audio_wait">Waiting for supported sound</string>
+    <string name="archive_audio_off">Enable sound</string>
+    <string name="archive_audio_on">Mute sound</string>
+    <string name="archive_audio_unavailable">Sound unavailable</string>
 </resources>

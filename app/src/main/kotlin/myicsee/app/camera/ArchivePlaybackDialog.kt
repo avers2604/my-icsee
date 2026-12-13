@@ -5,9 +5,11 @@ import android.app.AlertDialog
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
+import myicsee.core.G711ArchiveAudio
 import myicsee.core.ArchiveVideoAssembler
 import myicsee.core.XmArchiveDemuxer
 import myicsee.core.XmArchiveUnit
@@ -31,11 +33,28 @@ internal class ArchivePlaybackDialog(
     @Volatile private var client: DvripLightingClient? = null
     private var dialog: AlertDialog? = null
     private var status: TextView? = null
+    private var sound: Button? = null
+    @Volatile private var audioOutput: ArchiveAudioOutput? = null
+    private val audioSeen = AtomicBoolean(false)
+    private val audioFinished = AtomicBoolean(false)
 
     fun show() {
         if (closed.get() || activity.isFinishing) return
         val layout = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(activity).apply { setText(R.string.archive_play_connecting); layout.addView(this) }
+        sound = Button(activity).apply {
+            setAllCaps(false);setText(R.string.archive_audio_wait);isEnabled=false
+            layout.addView(this)
+        }
+        val audio = ArchiveAudioOutput(activity) { enabled, unavailable ->
+            if(!closed.get())sound?.apply {
+                isEnabled=!unavailable && !audioFinished.get() && audioSeen.get()
+                setText(if(audioFinished.get()) R.string.archive_audio_off else if(unavailable) R.string.archive_audio_unavailable
+                    else if(enabled) R.string.archive_audio_on else R.string.archive_audio_off)
+            }
+        }
+        audioOutput=audio
+        sound?.setOnClickListener { if(!closed.get()&&!audioFinished.get())audio.toggle() }
         val view = SurfaceView(activity).apply { setSecure(true) }
         val height = (220 * activity.resources.displayMetrics.density).toInt()
         layout.addView(view, LinearLayout.LayoutParams(-1,height))
@@ -54,11 +73,24 @@ internal class ArchivePlaybackDialog(
                         ArchiveSurfaceDecoder(surface,{closed.get()}){post(R.string.archive_play_frames)}.use { decoder ->
                             val assembler = ArchiveVideoAssembler()
                             var limit = false
+                            var audioSamples = 0L
                             lateinit var demux: XmArchiveDemuxer
                             demux = XmArchiveDemuxer(true) { unit ->
                                 if (unit is XmArchiveUnit.Video && !limit && !closed.get()) {
                                     val sample = assembler.assemble(unit)
                                     if (sample != null && !decoder.accept(sample)) { limit = true; demux.stop() }
+                                } else if(unit is XmArchiveUnit.Alaw && !limit && !closed.get()
+                                    && unit.bytes.size in 1..G711ArchiveAudio.MAX_PACKET && decoder.submittedFrames>0) {
+                                    // Cap total accepted audio samples to the preview interval, even for malformed streams.
+                                    if(audioSamples+unit.bytes.size <= 60L*G711ArchiveAudio.SAMPLE_RATE) {
+                                        audioSamples+=unit.bytes.size
+                                        if(audioSeen.compareAndSet(false,true)) activity.runOnUiThread {
+                                            if(!closed.get()&&!audioFinished.get())sound?.apply {
+                                                isEnabled=true;setText(R.string.archive_audio_off)
+                                            }
+                                        }
+                                        audio.write(unit.bytes)
+                                    }
                                 }
                             }
                             val end = current.playArchive(username,password,entry,channel,from,until) { bytes ->
@@ -80,6 +112,7 @@ internal class ArchivePlaybackDialog(
                         }
                         post(message)
                     } finally {
+                        audioFinished.set(true);audio.close()
                         current.close()
                         if(client===current) client=null
                     }
@@ -101,7 +134,8 @@ internal class ArchivePlaybackDialog(
     }
     override fun close() {
         if(!closed.compareAndSet(false,true))return
+        audioFinished.set(true);audioOutput?.close();audioOutput=null
         client?.close(); client=null
-        dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null;status=null
+        dialog?.setOnDismissListener(null);dialog?.dismiss();dialog=null;status=null;sound=null
     }
 }
