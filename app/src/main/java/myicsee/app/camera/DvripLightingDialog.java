@@ -62,7 +62,7 @@ final class DvripLightingDialog implements AutoCloseable {
                         replace(new AlertDialog.Builder(activity).setTitle(R.string.camera_dvrip).setMessage(text)
                             .setPositiveButton("Open".equals(target)?R.string.camera_white_on:R.string.camera_white_off,
                                 (d,w)->{}).setNegativeButton(android.R.string.cancel,null).create());
-                        if(dialog!=null)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->
+                        if(dialog!=null)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(confirmView->
                             confirmWhite(u,p,found.white,target));
                     }
                 });

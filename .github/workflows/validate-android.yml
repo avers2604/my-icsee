@@ -26,5 +26,11 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Validate resolved Android library metadata
         run: gradle --no-daemon :app:checkDebugAarMetadata
-      - name: Compile Android sources and run local unit tests
-        run: gradle --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:testDebugUnitTest :app:lintDebug
+      - name: Compile Android resources and Kotlin
+        run: gradle --no-daemon :app:compileDebugKotlin
+      - name: Compile Android Java
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - name: Run Android local unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Android static analysis
+        run: gradle --no-daemon :app:lintDebug
