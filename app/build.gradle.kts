@@ -59,19 +59,23 @@ dependencies {
 tasks.register("writeRuntimeInventory") {
     group = "verification"
     val destination = layout.buildDirectory.file("reports/dependencies/runtime-maven.txt")
+    val variants = listOf("release", "debug") + if (enableBenchmarks) listOf("benchmark") else emptyList()
     outputs.file(destination)
+    variants.forEach { variant -> outputs.file(layout.buildDirectory.file("reports/dependencies/$variant-maven.txt")) }
     outputs.upToDateWhen { false }
     doLast {
-        val rows = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath").flatMap { variant ->
-            val result = configurations.getByName(variant).incoming.resolutionResult
+        val byVariant = variants.associateWith { variant ->
+            val result = configurations.getByName(variant + "RuntimeClasspath").incoming.resolutionResult
             check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
                 "Unresolved runtime dependency in "+variant
             }
             result.allComponents.mapNotNull {
                 val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
                 id?.let { module -> "${module.group}:${module.module}:${module.version}" }
-            }
-        }.distinct().sorted()
+            }.distinct().sorted()
+        }
+        check(byVariant.values.all { it.isNotEmpty() }) { "Empty variant inventory" }
+        val rows = byVariant.values.flatten().distinct().sorted()
         check(rows.none {
             it.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-test:") ||
             it.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:") ||
@@ -80,6 +84,12 @@ tasks.register("writeRuntimeInventory") {
             it.startsWith("junit:junit:")
         }) { "Test-only dependency in app runtime graph" }
         check(rows.isNotEmpty()) { "Empty runtime inventory" }
+        byVariant.forEach { (variant, coordinates) ->
+            layout.buildDirectory.file("reports/dependencies/$variant-maven.txt").get().asFile.apply {
+                parentFile.mkdirs()
+                writeText(coordinates.joinToString("\n", postfix="\n"))
+            }
+        }
         destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
         println("Resolved Maven coordinates: "+rows.size)
     }

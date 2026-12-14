@@ -13,6 +13,8 @@ on:
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'scripts/*benchmark_manifest.py'
+      - 'scripts/*sbom.py'
+      - 'scripts/audit_runtime_deps.py'
 permissions:
   contents: read
 jobs:
@@ -43,6 +45,28 @@ jobs:
           mapfile -t manifests < <(find app/build/intermediates/merged_manifests/benchmark -name AndroidManifest.xml -type f)
           test "${#manifests[@]}" -eq 1
           python3 scripts/check_benchmark_manifest.py "${manifests[0]}"
+      - name: Test SBOM generator
+        run: python3 -m unittest discover -s scripts -p 'test_sbom.py' -v
+      - name: Resolve benchmark target and instrumentation inventories
+        run: |
+          gradle --no-daemon -PenableBenchmarks=true :app:writeRuntimeInventory :macrobenchmark:writeBenchmarkInventory
+          python3 scripts/generate_sbom.py app/build/reports/dependencies/benchmark-maven.txt benchmark "$GITHUB_SHA" app/build/reports/dependencies/benchmark.cdx.json
+          python3 scripts/generate_sbom.py macrobenchmark/build/reports/dependencies/benchmark-test-maven.txt benchmark-test "$GITHUB_SHA" macrobenchmark/build/reports/dependencies/benchmark-test.cdx.json
+      - name: Publish benchmark inventories and SBOMs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-runtime-inventory
+          path: |
+            app/build/reports/dependencies/benchmark-maven.txt
+            app/build/reports/dependencies/benchmark.cdx.json
+            macrobenchmark/build/reports/dependencies/benchmark-test-maven.txt
+            macrobenchmark/build/reports/dependencies/benchmark-test.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Audit benchmark dependencies
+        run: |
+          python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/benchmark-maven.txt
+          python3 scripts/audit_runtime_deps.py macrobenchmark/build/reports/dependencies/benchmark-test-maven.txt
       - name: Check compilation plan without final APK tasks
         shell: bash
         run: |

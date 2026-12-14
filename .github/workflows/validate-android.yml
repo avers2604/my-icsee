@@ -51,7 +51,22 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_audit_runtime_deps.py' -v
       - name: Test local performance probe
         run: python3 -m unittest discover -s scripts -p 'test_perf_probe.py' -v
-      - name: Check resolved runtime dependencies against OSV
+      - name: Test SBOM generator
+        run: python3 -m unittest discover -s scripts -p 'test_sbom.py' -v
+      - name: Resolve runtime inventories and generate variant SBOMs
         run: |
           gradle --no-daemon :app:writeRuntimeInventory
-          python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/runtime-maven.txt
+          for variant in debug release; do
+            python3 scripts/generate_sbom.py "app/build/reports/dependencies/$variant-maven.txt" "$variant" "$GITHUB_SHA" "app/build/reports/dependencies/$variant.cdx.json"
+          done
+      - name: Publish runtime inventories and SBOMs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-runtime-inventory
+          path: |
+            app/build/reports/dependencies/*-maven.txt
+            app/build/reports/dependencies/*.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check resolved runtime dependencies against OSV
+        run: python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/runtime-maven.txt

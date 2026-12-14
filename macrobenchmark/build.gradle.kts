@@ -35,3 +35,23 @@ dependencies {
     implementation(libs.androidx.test.junit)
     implementation(libs.junit)
 }
+
+// The instrumentation package is inventoried separately, never merged into app SBOMs.
+tasks.register("writeBenchmarkInventory") {
+    group = "verification"
+    val destination = layout.buildDirectory.file("reports/dependencies/benchmark-test-maven.txt")
+    outputs.file(destination)
+    outputs.upToDateWhen { false }
+    doLast {
+        val result = configurations.getByName("benchmarkRuntimeClasspath").incoming.resolutionResult
+        check(result.allDependencies.none { it is org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
+            "Unresolved instrumentation dependency"
+        }
+        val rows = result.allComponents.mapNotNull {
+            val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+            id?.let { module -> "${module.group}:${module.module}:${module.version}" }
+        }.distinct().sorted()
+        check(rows.isNotEmpty()) { "Empty instrumentation inventory" }
+        destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
+    }
+}
