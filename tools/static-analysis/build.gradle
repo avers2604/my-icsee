@@ -19,6 +19,10 @@ def scannerClasspath = configurations.create('scannerClasspath') {
     resolutionStrategy.failOnChangingVersions()
     attributes {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+        attribute(org.gradle.api.attributes.java.TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 17)
     }
 }
 dependencies.add(scannerClasspath.name, spec.coordinate)
@@ -27,8 +31,12 @@ tasks.register('writeToolInventory') {
     group = 'verification'
     doLast {
         def graph = scannerClasspath.incoming.resolutionResult
-        if (graph.allDependencies.any { it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
-            throw new GradleException('Unresolved scanner dependencies')
+        def unresolved = graph.allDependencies.findAll { it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult }
+        if (!unresolved.isEmpty()) {
+            def details = unresolved.collect {
+                it.attempted.displayName + ': ' + (it.failure.message ?: it.failure.class.simpleName).take(1000)
+            }.unique().sort()
+            throw new GradleException('Unresolved scanner dependencies:\n' + details.join('\n'))
         }
         def rows = graph.allComponents.collect { it.id }
             .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }

@@ -38,7 +38,10 @@ final class OnvifDiscoveryCodec {
             int port=uri.getPort();
             if(port!=-1&&(port<1||port>65535))return null;
             if(!uri.getRawAuthority().equals(host+(port==-1?"":":"+port)))return null;
-            if(uri.getRawPath()==null||!uri.getRawPath().startsWith("/")||uri.getRawPath().length()<2)return null;
+            String path=uri.getRawPath();
+            if(path==null||path.length()<2||!path.startsWith("/")||path.contains("//")||path.indexOf('%')>=0||
+                !uri.normalize().getRawPath().equals(path)||path.chars().anyMatch(c->c<33||c>126)||
+                Arrays.stream(path.split("/",-1)).anyMatch(p->p.equals(".")||p.equals("..")))return null;
             return uri.toASCIIString();
         }catch(Exception invalid){return null;}
     }

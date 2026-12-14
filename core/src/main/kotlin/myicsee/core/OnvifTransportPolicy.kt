@@ -28,7 +28,8 @@ class OnvifTransportPolicy private constructor(private val origin: URI, private 
             if (uri.port != -1 && uri.port !in 1..65535) return null
             if (uri.rawAuthority != sender + if (uri.port == -1) "" else ":" + uri.port) return null
             val path = uri.rawPath ?: return null
-            if (path.length < 2 || !path.startsWith('/') || path.startsWith("//") || '%' in path || uri.normalize().rawPath != path) return null
+            if (path.length < 2 || !path.startsWith('/') || "//" in path || '%' in path || uri.normalize().rawPath != path ||
+                path.any { it.code !in 33..126 } || path.split('/').any { it == "." || it == ".." }) return null
             return uri
         }
     }

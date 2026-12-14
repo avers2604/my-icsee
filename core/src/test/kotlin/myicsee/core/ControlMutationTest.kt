@@ -40,5 +40,9 @@ fun main(){
     check(!DvripJsonGuard.valid("{\"x\":"+"[".repeat(21)+"0"+"]".repeat(21)+"}"))
     check(!DvripJsonGuard.valid("{\"x\":["+List(512){"{}"}.joinToString(",")+"]}"))
     for(other in listOf("http://192.168.1.21/onvif","http://192.168.1.20:81/onvif","https://192.168.1.20/onvif","http://192.168.1.20/onvif?x=1","http://192.168.1.20/a/../onvif"))check(!policy.allows(other,7L))
+    for(path in listOf("/a/../onvif","/./onvif","//onvif","/a//onvif","/%2e%2e/onvif","/%2Fonvif","/../onvif","/камерa")){
+        check(!policy.allows("http://$sender$path",7L))
+        check(OnvifTransportPolicy.approve(sender,"http://$sender$path",7L)==null)
+    }
     println("DVRIP JSON and ONVIF policy: 6000 deterministic mutations passed (seed 1207)")
 }
