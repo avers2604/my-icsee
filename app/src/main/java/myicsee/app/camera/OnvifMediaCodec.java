@@ -140,7 +140,7 @@ final class OnvifMediaCodec {
     static String mediaEndpoint(byte[] bytes,String host)throws Exception{
         Node caps=required(response(bytes,DEVICE,"GetCapabilitiesResponse"),DEVICE,"Capabilities");
         Node media=required(caps,TT,"Media");
-        String endpoint=OnvifDiscoveryCodec.endpoint(required(media,TT,"XAddr").value(),InetAddress.getByName(host));
+        String endpoint=OnvifDiscoveryCodec.endpoint(required(media,TT,"XAddr").value(),ConnectLan.parsePrivateV4(host));
         if(endpoint==null)throw new IOException("Media endpoint denied");
         return endpoint;
     }
@@ -175,7 +175,7 @@ final class OnvifMediaCodec {
     static String ptzEndpoint(byte[] bytes,String host)throws Exception{
         Node caps=required(response(bytes,DEVICE,"GetCapabilitiesResponse"),DEVICE,"Capabilities");
         Node ptz=required(caps,TT,"PTZ");
-        String endpoint=OnvifDiscoveryCodec.endpoint(required(ptz,TT,"XAddr").value(),InetAddress.getByName(host));
+        String endpoint=OnvifDiscoveryCodec.endpoint(required(ptz,TT,"XAddr").value(),ConnectLan.parsePrivateV4(host));
         if(endpoint==null)throw new IOException("PTZ endpoint denied");return endpoint;
     }
     private static boolean range(Node node,double value)throws IOException{

@@ -13,6 +13,7 @@ import javax.net.ssl.*;
 final class OnvifMediaClient implements AutoCloseable {
     private final Context context;private final String host,device,user,password;
     private final Network network;
+    private final InetAddress peer;
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean closed;
     private Socket socket;
@@ -25,8 +26,9 @@ final class OnvifMediaClient implements AutoCloseable {
     }
     OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password,Network expectedNetwork)throws Exception{
         this.context=context.getApplicationContext();host=selected.host;device=selected.deviceService;this.user=user;this.password=password;
+        peer=ConnectLan.parsePrivateV4(host);
         if(!OnvifMediaCodec.credential(user)||!OnvifMediaCodec.credential(password)||(user.isEmpty()&&!password.isEmpty())
-            ||OnvifDiscoveryCodec.endpoint(device,InetAddress.getByName(host))==null)throw new IOException("Invalid camera");
+            ||OnvifDiscoveryCodec.endpoint(device,peer)==null)throw new IOException("Invalid camera");
         network=currentNetwork();if(network==null||(expectedNetwork!=null&&!expectedNetwork.equals(network)))throw new IOException("LAN unavailable or changed");
     }
     private Network currentNetwork(){
@@ -59,7 +61,7 @@ final class OnvifMediaClient implements AutoCloseable {
         Socket raw=network.getSocketFactory().createSocket();own(raw);
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
-            raw.connect(new InetSocketAddress(InetAddress.getByName(host),port),2500);raw.setSoTimeout(2500);
+            raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);
             Socket connection=raw;
             if(tls){
                 SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
@@ -109,14 +111,14 @@ final class OnvifMediaClient implements AutoCloseable {
         return call(endpoint,op,token,null,null,null);
     }
     private byte[] call(String endpoint,OnvifMediaCodec.Operation op,String token,String preset,OnvifMediaCodec.Direction direction,OnvifMediaCodec.Step step)throws Exception{
-        if(closed||!network.equals(currentNetwork())||OnvifDiscoveryCodec.endpoint(endpoint,InetAddress.getByName(host))==null)
+        if(closed||!network.equals(currentNetwork())||OnvifDiscoveryCodec.endpoint(endpoint,peer)==null)
             throw new IOException("Network or endpoint denied");
         URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
         byte[] body=OnvifMediaCodec.request(op,token,user,password,preset,direction,step);
         Socket raw=network.getSocketFactory().createSocket();own(raw);
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
-            raw.connect(new InetSocketAddress(InetAddress.getByName(host),port),2500);raw.setSoTimeout(2500);
+            raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);
             Socket connection=raw;
             if(tls){
                 SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();

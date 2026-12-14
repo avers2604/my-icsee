@@ -1,8 +1,21 @@
 package myicsee.app.camera;
 import java.net.InetAddress;
+import java.net.UnknownHostException;
 
 final class ConnectLan {
     private ConnectLan(){}
+    /** Parses a canonical private IPv4 address without invoking a DNS resolver. */
+    static InetAddress parsePrivateV4(String value) {
+        if(value==null||!value.matches("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}"))return null;
+        String[] parts=value.split("\\.");byte[] bytes=new byte[4];
+        for(int i=0;i<4;i++){
+            int octet=Integer.parseInt(parts[i]);if(octet>255)return null;bytes[i]=(byte)octet;
+        }
+        try{
+            InetAddress address=InetAddress.getByAddress(bytes);
+            return privateV4(address)?address:null;
+        }catch(UnknownHostException invalid){return null;}
+    }
     static boolean privateV4(InetAddress address) {
         if(address==null)return false;
         byte[] b=address.getAddress();
