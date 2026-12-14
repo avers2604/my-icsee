@@ -49,3 +49,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.HevcRtpTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HevcRecoveryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtspTransportTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtspSessionTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.HevcRtspPumpTestKt
