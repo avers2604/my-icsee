@@ -67,3 +67,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.HevcExtendedProbeTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.AppearanceSettingsTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.FrameRetentionTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HomeFilterTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ObservationAdmissionTestKt

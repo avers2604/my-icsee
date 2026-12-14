@@ -16,17 +16,18 @@ import myicsee.app.R
 import myicsee.core.AlarmJournal
 import myicsee.core.AlarmPolicy
 import myicsee.core.ObservationPolicy
+import myicsee.core.ObservationAdmission
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Explicit foreground-service session for one saved LAN camera. Never restarts automatically. */
 internal class CameraObservationService : Service() {
-    private class Session(val id:String,val policy:AlarmPolicy){
+    private class Session(val id:String,val policy:AlarmPolicy,val lease:ObservationAdmission.Lease){
         val token=UUID.randomUUID().toString()
         val cancelled=AtomicBoolean(false)
         @Volatile var client:DvripLightingClient?=null
-        fun cancel(){cancelled.set(true);client?.close()}
+        fun cancel(){cancelled.set(true);runCatching{client?.close()}}
     }
     private val main=Handler(Looper.getMainLooper())
     private var current:Session?=null
@@ -46,14 +47,18 @@ internal class CameraObservationService : Service() {
         if(intent?.action!=START||!ObservationPolicy.validCamera(id)||!ObservationPolicy.validProfile(profile)){
             stopSelf();return START_NOT_STICKY
         }
-        val run=Session(checkNotNull(id),AlarmPolicy.valueOf(checkNotNull(profile)))
-        current=run;activeCameraId=run.id
+        val cameraId=checkNotNull(id)
+        val lease=ObservationAdmission.shared.tryObserve(cameraId)
+        if(lease==null){stopSelf();return START_NOT_STICKY}
+        val run=Session(cameraId,AlarmPolicy.valueOf(checkNotNull(profile)),lease)
+        current=run
         try{
             if(!canStart(this))throw IOException("Notification permission required")
             startForeground(STATUS_ID,notification(run,R.string.events_bg_connecting),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             foreground=true
-        }catch(e:Exception){stopRun();return START_NOT_STICKY}
-        Thread({observe(run)},"MyICSee-background-events").start()
+        }catch(e:Exception){lease.close();stopRun();return START_NOT_STICKY}
+        try{Thread({observe(run)},"MyICSee-background-events").start()}
+        catch(_:RuntimeException){lease.close();stopRun();return START_NOT_STICKY}
         return START_NOT_STICKY
     }
 
@@ -104,9 +109,11 @@ internal class CameraObservationService : Service() {
                 else->R.string.events_bg_failed
             }
         }finally{
-            run.client?.close()
+            runCatching{run.client?.close()}
+            run.client=null
             val message=result
             main.post{
+                try{
                 if(current===run&&!run.cancelled.get()){
                     val nm=getSystemService(NotificationManager::class.java)
                     if(CameraEventNotifications(this).allowed())runCatching{
@@ -117,18 +124,19 @@ internal class CameraObservationService : Service() {
                     }
                     stopRun()
                 }
+                }finally{run.lease.close()}
             }
         }
     }
 
     private fun stopRun(){
-        current?.cancel();current=null;activeCameraId=null
+        current?.cancel();current=null
         if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false}
         stopSelf()
     }
     override fun onTaskRemoved(rootIntent:Intent?){stopRun();super.onTaskRemoved(rootIntent)}
     override fun onDestroy(){
-        current?.cancel();current=null;activeCameraId=null
+        current?.cancel();current=null
         if(foreground)stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -141,8 +149,7 @@ internal class CameraObservationService : Service() {
         private const val CHANNEL="camera_observation_v1"
         private const val STATUS_ID=8200
         private const val RESULT_ID=8202
-        @Volatile var activeCameraId:String?=null
-            private set
+        val activeCameraId:String? get()=ObservationAdmission.shared.activeCameraId()
         fun canStart(context:Context):Boolean{
             if(!CameraEventNotifications(context).allowed())return false
             val nm=context.getSystemService(NotificationManager::class.java)?:return false
@@ -152,7 +159,7 @@ internal class CameraObservationService : Service() {
             }.getOrDefault(false)
         }
         fun launch(context:Context,id:String,profile:AlarmPolicy):Boolean{
-            if(activeCameraId!=null||!ObservationPolicy.validCamera(id)||!canStart(context))return false
+            if(ObservationAdmission.shared.isBusy()||!ObservationPolicy.validCamera(id)||!canStart(context))return false
             return runCatching{
                 context.startForegroundService(Intent(context,CameraObservationService::class.java)
                     .setAction(START).putExtra(ID,id).putExtra(PROFILE,profile.name))!=null

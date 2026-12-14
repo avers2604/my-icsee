@@ -16,6 +16,7 @@ import myicsee.app.MyICSeeTheme
 import myicsee.core.LoginGate
 import myicsee.core.PlaybackAdmission
 import myicsee.core.PlaybackKind
+import myicsee.core.ObservationAdmission
 
 /** Explicit debug-only, primary-lens diagnostic. Intent contains only a saved record ID. */
 internal class HevcDiagnosticActivity : ComponentActivity() {
@@ -32,11 +33,16 @@ internal class HevcDiagnosticActivity : ComponentActivity() {
             val theme=(read as? AppearanceRead.Ready)?.settings?.theme ?: HomeTheme.SYSTEM
             MyICSeeTheme(theme.dark(isSystemInDarkTheme())){
                 HevcDiagnosticScreen(this,{surface,extended,released->
-                    if(isFinishing||isDestroyed||!surface.isValid||CameraObservationService.activeCameraId!=null)null
+                    if(isFinishing||isDestroyed||!surface.isValid)null
                     else{
                         val lease=PlaybackAdmission.shared.tryAcquire(PlaybackKind.HEVC_DIAGNOSTIC)
                         if(lease==null)null
                         else{
+                            val observationLease=ObservationAdmission.shared.tryDiagnostic()
+                            if(observationLease==null){
+                                lease.close()
+                                null
+                            }else{
                             var handedOff=false
                             try{
                                 // Re-read the approved vault record on each explicit start.
@@ -46,9 +52,10 @@ internal class HevcDiagnosticActivity : ComponentActivity() {
                                 if(profile==null||network==null||login==null)null
                                 else HevcDiagnosticCameraPlayer(
                                     HevcLanProbe(applicationContext,network,profile,login),surface,extended=extended,
-                                    onReleased={lease.close();released()}
+                                    onReleased={observationLease.close();lease.close();released()}
                                 ).also{handedOff=true}
-                            }finally{if(!handedOff)lease.close()}
+                            }finally{if(!handedOff){observationLease.close();lease.close()}}
+                            }
                         }
                     }
                 },onBack={finish()})
