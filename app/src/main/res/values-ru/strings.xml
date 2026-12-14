@@ -363,4 +363,6 @@
     <string name="hevc_diag_start">Запустить проверку</string>
     <string name="hevc_diag_stop">Остановить</string>
     <string name="hevc_diag_back">Назад</string>
+    <string name="playback_resources_busy">Другой проигрыватель или архив ещё освобождает ресурсы. Повторите вручную.</string>
+    <string name="hevc_diag_open">Диагностика H.265 (основной объектив)</string>
 </resources>

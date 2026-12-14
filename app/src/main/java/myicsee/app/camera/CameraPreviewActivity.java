@@ -4,6 +4,8 @@ import myicsee.app.R;
 import myicsee.core.ActiveLens;
 import myicsee.core.PlaybackBufferPolicy;
 import myicsee.core.PreviewLayoutPolicy;
+import myicsee.core.PlaybackAdmission;
+import myicsee.core.PlaybackKind;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -24,6 +26,7 @@ public final class CameraPreviewActivity extends Activity {
     public static final String EXTRA_ID="camera_id";
     private final Handler main=new Handler(Looper.getMainLooper());
     private ExoPlayer player,secondPlayer;
+    private PlaybackAdmission.Lease playbackLease;
     private CameraVideoFrame secondFrame;
     private TextView secondStatus;
     private Button lensToggle,firstSelect,secondSelect,light,ai,recordings;
@@ -261,6 +264,13 @@ public final class CameraPreviewActivity extends Activity {
     }
     private void open(){
         if(!started||camera==null)return;
+        if(playbackLease==null){
+            playbackLease=PlaybackAdmission.shared.tryAcquire(PlaybackKind.FULLSCREEN);
+            if(playbackLease==null){
+                status.setText(R.string.playback_resources_busy);retry.setEnabled(true);
+                return;
+            }
+        }
         Network currentNetwork=CameraReachability.network(this,camera);
         if(currentNetwork==null||(network!=null&&!network.equals(currentNetwork))){stopWith(R.string.camera_preview_network);return;}
         network=currentNetwork;
@@ -274,6 +284,7 @@ public final class CameraPreviewActivity extends Activity {
         return lens==1?(secondaryQuality==null?camera.secondLens():secondaryQuality):(primaryQuality==null?camera:primaryQuality);
     }
     private void openPrimary(){
+        if(!started||playbackLease==null)return;
         CameraProfile playback=playbackProfile(0);
         String uri=CameraStreamPolicy.playbackUri(playback);
         if(uri==null||network==null||!network.equals(CameraReachability.network(this,playback))){failPrimary(uri==null?R.string.camera_preview_credentials:R.string.camera_preview_network);return;}
@@ -316,6 +327,7 @@ public final class CameraPreviewActivity extends Activity {
         }catch(RuntimeException failure){failPrimary(R.string.camera_preview_failed);}
     }
     private void openSecond(){
+        if(!started||playbackLease==null)return;
         CameraProfile secondary=playbackProfile(1);
         if(secondary==null||secondFrame==null||network==null||!network.equals(CameraReachability.network(this,secondary))){failSecond(R.string.camera_preview_network);return;}
         String uri=CameraStreamPolicy.playbackUri(secondary);
@@ -490,6 +502,7 @@ public final class CameraPreviewActivity extends Activity {
         stopTalk();setAudio(false);releaseSecond();
         releasePrimary();network=null;
         if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
+        if(playbackLease!=null){playbackLease.close();playbackLease=null;}
         secondRendered=false;activeLens.reset();refreshLensControls();
     }
     private void releasePrimary(){

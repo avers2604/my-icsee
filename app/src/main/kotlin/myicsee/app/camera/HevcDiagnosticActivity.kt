@@ -1,0 +1,58 @@
+package myicsee.app.camera
+
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import myicsee.app.MyICSeeTheme
+import myicsee.core.LoginGate
+import myicsee.core.PlaybackAdmission
+import myicsee.core.PlaybackKind
+
+/** Explicit debug-only, primary-lens diagnostic. Intent contains only a saved record ID. */
+internal class HevcDiagnosticActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0){finish();return}
+        val id=intent.getStringExtra(CameraPreviewActivity.EXTRA_ID)
+        if(!CameraProfile.idValid(id)){finish();return}
+        val cameraId=checkNotNull(id)
+        setContent{
+            MyICSeeTheme(isSystemInDarkTheme()){
+                HevcDiagnosticScreen(this,{surface,released->
+                    if(isFinishing||isDestroyed||!surface.isValid||CameraObservationService.activeCameraId!=null)null
+                    else{
+                        val lease=PlaybackAdmission.shared.tryAcquire(PlaybackKind.HEVC_DIAGNOSTIC)
+                        if(lease==null)null
+                        else{
+                            var handedOff=false
+                            try{
+                                // Re-read the approved vault record on each explicit start.
+                                val profile=CameraVault(this).read(cameraId)
+                                val network=profile?.let{CameraReachability.network(this,it)}
+                                val login=profile?.let{loginForHost(it.host())}
+                                if(profile==null||network==null||login==null)null
+                                else HevcDiagnosticCameraPlayer(
+                                    HevcLanProbe(applicationContext,network,profile,login),surface,
+                                    onReleased={lease.close();released()}
+                                ).also{handedOff=true}
+                            }finally{if(!handedOff)lease.close()}
+                        }
+                    }
+                },onBack={finish()})
+            }
+        }
+    }
+
+    companion object {
+        // Process-scoped diagnostic gate; never retain passwords, profiles or Activities.
+        // Fail closed rather than evict a rejected host; a fresh process resets this map.
+        private val logins=mutableMapOf<String,LoginGate>()
+        @Synchronized private fun loginForHost(host:String):LoginGate? =
+            logins[host] ?: if(logins.size>=32)null else LoginGate(SystemClock::elapsedRealtime).also{logins[host]=it}
+    }
+}

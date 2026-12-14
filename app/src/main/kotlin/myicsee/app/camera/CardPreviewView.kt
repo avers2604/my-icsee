@@ -13,7 +13,8 @@ import android.os.Looper
 import android.view.TextureView
 import android.widget.FrameLayout
 import myicsee.core.CardPreviewPolicy
-import myicsee.core.CardPreviewLeaseGate
+import myicsee.core.PlaybackAdmission
+import myicsee.core.PlaybackKind
 
 /** One explicit, silent RTSP still capture. Owns the sole card decoder on the main thread. */
 internal class CardPreviewView(
@@ -28,7 +29,7 @@ internal class CardPreviewView(
     private var player:CameraPlayer?=null
     @Volatile private var finished=false
     @Volatile private var snapshotClient:OnvifMediaClient?=null
-    private var lease:CardPreviewLeaseGate.Lease?=null
+    private var lease:PlaybackAdmission.Lease?=null
     private var registered=false
     private var started=false
     private var rendered=false
@@ -76,7 +77,7 @@ internal class CardPreviewView(
         if(started||finished)return
         started=true
         // All view lifecycle calls are on the main thread. Refuse overlap even during Compose detach/recompose.
-        lease=gate.tryAcquire()
+        lease=PlaybackAdmission.shared.tryAcquire(PlaybackKind.CARD)
         if(lease==null){finish(null);return}
         host.registerActivityLifecycleCallbacks(lifecycle);registered=true
         handler.postDelayed(timeout,mode.deadlineMs)
@@ -166,5 +167,4 @@ internal class CardPreviewView(
     }
     private fun releaseLease(){lease?.close();lease=null}
     override fun onDetachedFromWindow(){finish(null);super.onDetachedFromWindow()}
-    companion object { private val gate=CardPreviewLeaseGate() }
 }

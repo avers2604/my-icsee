@@ -51,7 +51,7 @@ internal class DiagnosticScreenController(private val createPlayer:DiagnosticPla
         if(disposed)return
         if(surface!=null && surface!==value)surfaceLost()
         surface=value
-        if(value.isValid)gate.surfaceReady() else gate.surfaceLost()
+        if(value.isValid)gate.surfaceReady() else {surfaceLost();return}
         refresh()
     }
     fun surfaceLost(){
@@ -105,7 +105,7 @@ internal class DiagnosticScreenController(private val createPlayer:DiagnosticPla
 }
 
 /** Diagnostic screen component; host must already protect its whole window with FLAG_SECURE.
- * Deliberately not added to navigation until external playback admission is implemented.
+ * Used only from the explicit debug diagnostic Activity; no automatic engine selection.
  */
 @Composable
 internal fun HevcDiagnosticScreen(host:ComponentActivity,createPlayer:DiagnosticPlayerFactory,onBack:()->Unit){

@@ -363,4 +363,6 @@
     <string name="hevc_diag_start">Start test</string>
     <string name="hevc_diag_stop">Stop</string>
     <string name="hevc_diag_back">Back</string>
+    <string name="playback_resources_busy">Another player or archive worker still owns playback resources. Retry manually.</string>
+    <string name="hevc_diag_open">H.265 diagnostic (primary lens)</string>
 </resources>

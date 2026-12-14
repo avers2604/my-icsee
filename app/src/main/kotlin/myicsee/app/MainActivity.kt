@@ -12,6 +12,8 @@ import java.util.Date
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import myicsee.app.camera.CameraPreviewActivity
+import myicsee.app.camera.HevcDiagnosticActivity
+import android.content.pm.ApplicationInfo
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -324,6 +326,13 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                             Button(enabled=!busy&&activePreview==null&&record.name!=null,modifier=Modifier.fillMaxWidth(),onClick={
                                 context.startActivity(Intent(context,CameraPreviewActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID,record.id))
                             }){Text(stringResource(R.string.camera_preview))}
+                            if(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0){
+                                OutlinedButton(enabled=previewAllowed&&!busy&&activePreview==null&&record.name!=null,
+                                    modifier=Modifier.fillMaxWidth(),onClick={
+                                        autoTarget=null
+                                        context.startActivity(Intent(context,HevcDiagnosticActivity::class.java).putExtra(CameraPreviewActivity.EXTRA_ID,record.id))
+                                    }){Text(stringResource(R.string.hevc_diag_open))}
+                            }
                             TextButton(enabled=!busy&&activePreview==null,onClick={autoTarget=null;remove=record},modifier=Modifier.align(Alignment.End)){Text(stringResource(R.string.remove))}
                         }
                     }

@@ -3,19 +3,14 @@ package myicsee.core
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.util.concurrent.atomic.AtomicReference
 
 /** An archive worker owns its lease until its socket, codec and staging work finish. */
-class ArchiveWorkGate {
-    private val active=AtomicReference<Lease?>(null)
-    class Lease internal constructor(private val gate:ArchiveWorkGate):AutoCloseable {
-        override fun close(){gate.active.compareAndSet(this,null)}
+class ArchiveWorkGate(private val admission:PlaybackAdmission=PlaybackAdmission()) {
+    class Lease internal constructor(private val lease:PlaybackAdmission.Lease):AutoCloseable {
+        override fun close(){lease.close()}
     }
-    fun tryAcquire():Lease? {
-        val next=Lease(this)
-        return if(active.compareAndSet(null,next))next else null
-    }
-    companion object { val shared=ArchiveWorkGate() }
+    fun tryAcquire():Lease? = admission.tryAcquire(PlaybackKind.ARCHIVE)?.let(::Lease)
+    companion object { val shared=ArchiveWorkGate(PlaybackAdmission.shared) }
 }
 
 /** Best-effort cleanup of only the private cache filenames created by archive export. */
