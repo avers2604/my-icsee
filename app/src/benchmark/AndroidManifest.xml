@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Offline, isolated test package only. Never change the main manifest. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <application android:label="My iCSee Benchmark">
+        <profileable android:shell="true"/>
+        <service android:name="myicsee.app.camera.CameraObservationService" tools:node="remove"/>
+    </application>
+</manifest>

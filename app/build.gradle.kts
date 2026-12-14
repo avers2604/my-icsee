@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+val enableBenchmarks = providers.gradleProperty("enableBenchmarks").orNull == "true"
 android {
     namespace = "myicsee.app"
     compileSdk = 35
@@ -12,6 +13,17 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0-dev"
+    }
+    if (enableBenchmarks) {
+        buildTypes.create("benchmark") {
+            initWith(buildTypes.getByName("release"))
+            // Different package and data sandbox: never overwrite the real camera app.
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release")
+        }
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -40,6 +52,7 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.serialization.json)
     implementation(libs.datastore.preferences)
+    if (enableBenchmarks) add("benchmarkImplementation", libs.profileinstaller)
 }
 
 // Resolved external modules, not merely the declared version catalog.
