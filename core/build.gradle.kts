@@ -53,6 +53,7 @@ if (providers.gradleProperty("enableCoverage").orNull == "true") {
         sourceSets(mainSources)
         reports {
             xml.required.set(true)
+            xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/coreCoverageReport/coreCoverageReport.xml"))
             html.required.set(true)
             csv.required.set(false)
         }

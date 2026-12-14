@@ -1,0 +1,49 @@
+name: Isolated Kotlin static analysis
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/static-analysis.yml'
+      - 'tools/static-analysis/**'
+      - 'app/src/main/**'
+      - 'core/src/main/**'
+      - 'macrobenchmark/src/main/**'
+      - 'scripts/audit_runtime_deps.py'
+permissions:
+  contents: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        scanner: [detekt, ktlint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCANNER: ${{ matrix.scanner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - name: Resolve scanner dependency inventory
+        run: gradle --no-daemon -p tools/static-analysis "-Pscanner=$SCANNER" writeToolInventory
+      - name: Audit scanner dependencies before execution
+        run: python3 scripts/audit_runtime_deps.py tools/static-analysis/build/reports/static-analysis/tool-maven.txt
+      - name: Analyze source without modifications
+        run: gradle --no-daemon -p tools/static-analysis "-Pscanner=$SCANNER" scan
+      - name: Publish inventory and available findings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: static-analysis-${{ matrix.scanner }}
+          path: tools/static-analysis/build/reports/static-analysis/
+          if-no-files-found: warn
+          retention-days: 30

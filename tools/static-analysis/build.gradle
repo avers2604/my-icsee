@@ -1,0 +1,63 @@
+// Separate build: never apply analyzers or their Kotlin compilers to the Android app.
+def selected = providers.gradleProperty('scanner').orNull
+def specs = [
+    detekt: [coordinate: 'io.gitlab.arturbosch.detekt:detekt-cli:1.23.8',
+             entry: 'io.gitlab.arturbosch.detekt.cli.Main'],
+    ktlint: [coordinate: 'com.pinterest.ktlint:ktlint-cli:1.5.0',
+             entry: 'com.pinterest.ktlint.Main']
+]
+if (!specs.containsKey(selected)) {
+    throw new GradleException('Specify -Pscanner=detekt or -Pscanner=ktlint')
+}
+def spec = specs[selected]
+def sourceRoot = rootDir.parentFile.parentFile
+def reportDir = layout.buildDirectory.dir('reports/static-analysis').get().asFile
+def scannerClasspath = configurations.create('scannerClasspath') {
+    canBeConsumed = false
+    canBeResolved = true
+    resolutionStrategy.failOnDynamicVersions()
+    resolutionStrategy.failOnChangingVersions()
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+    }
+}
+dependencies.add(scannerClasspath.name, spec.coordinate)
+
+tasks.register('writeToolInventory') {
+    group = 'verification'
+    doLast {
+        def graph = scannerClasspath.incoming.resolutionResult
+        if (graph.allDependencies.any { it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult }) {
+            throw new GradleException('Unresolved scanner dependencies')
+        }
+        def rows = graph.allComponents.collect { it.id }
+            .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .collect { it.group + ':' + it.module + ':' + it.version }
+            .unique().sort()
+        if (rows.isEmpty()) throw new GradleException('Empty scanner inventory')
+        reportDir.mkdirs()
+        new File(reportDir, 'tool-maven.txt').text = rows.join('\n') + '\n'
+    }
+}
+tasks.register('scan', JavaExec) {
+    group = 'verification'
+    classpath = scannerClasspath
+    mainClass.set(spec.entry)
+    workingDir = sourceRoot
+    maxHeapSize = '2g'
+    def sourceDirs = ['app/src/main/kotlin', 'app/src/main/java', 'core/src/main/kotlin', 'macrobenchmark/src/main/kotlin']
+        .findAll { new File(sourceRoot, it).isDirectory() }
+    doFirst {
+        if (sourceDirs.isEmpty()) throw new GradleException('No Kotlin sources')
+        reportDir.mkdirs()
+    }
+    if (selected == 'detekt') {
+        args '--input', sourceDirs.join(','), '--base-path', sourceRoot.absolutePath,
+            '--jvm-target', '17', '--language-version', '2.0',
+            '--report', 'sarif:' + new File(reportDir, 'detekt.sarif').absolutePath,
+            '--report', 'html:' + new File(reportDir, 'detekt.html').absolutePath
+    } else {
+        args '--relative', '--reporter=sarif,output=' + new File(reportDir, 'ktlint.sarif').absolutePath
+        args sourceDirs.collect { it + '/**/*.kt' }
+    }
+}

@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/core-coverage.yml'
       - 'core/**'
+      - 'scripts/*coverage_summary.py'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
@@ -31,6 +32,11 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Generate core coverage from clean JVM test executions
         run: gradle --no-daemon -PenableCoverage=true :core:clean :core:coreCoverageReport
+      - name: Test coverage summary parser
+        run: python3 -m unittest discover -s scripts -p 'test_coverage_summary.py' -v
+      - name: Summarize actual coverage counters
+        run: |
+          python3 scripts/coverage_summary.py core/build/reports/jacoco/coreCoverageReport/coreCoverageReport.xml | tee core/build/reports/jacoco/coreCoverageReport/summary.json
       - name: Publish coverage reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
