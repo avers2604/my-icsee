@@ -101,14 +101,13 @@ final class DvripLightingWire {
         Frame(int session,int sequence,int id,String json){this.session=session;this.sequence=sequence;this.id=id;this.json=json;}
     }
     static Frame read(InputStream raw,int expectedId,int sequence)throws IOException{
-        DataInputStream in=new DataInputStream(raw);
-        byte[] header=new byte[20];in.readFully(header);
+        byte[] header=DvripPacketInput.readExact(raw,20);
         ByteBuffer b=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         int magic=b.get()&255,type=b.get()&255;short reserved=b.getShort();
         int sid=b.getInt(),seq=b.getInt();short reserved2=b.getShort();int id=b.getShort()&65535,len=b.getInt();
         if(magic!=255||(type!=0&&type!=1)||reserved!=0||reserved2!=0||id!=expectedId||seq!=sequence||
             (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==FILE_REPLY&&sequence>=1&&sequence<=5)&&!(id==INFO_REPLY&&sequence==1)&&!(id==DvripTalkWire.CLAIM_REPLY&&sequence==1)&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
-        byte[] payload=new byte[len];in.readFully(payload);
+        byte[] payload=DvripPacketInput.readExact(raw,len);
         if(payload[len-1]!=0)throw new IOException("DVRIP terminator");
         int end=len-1;if(end>0&&payload[end-1]==10)end--;
         String json=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)

@@ -34,4 +34,35 @@ public class DvripLightingWireTest {
             try{DvripLightingWire.validateJsonBounds(bad);fail(bad);}catch(IOException expected){}
         }
     }
+    @Test public void exactReadsDoNotConsumeNextFrameOrCloseStream()throws Exception{
+        byte[] first=response(1043,1,"{\"Ret\":100}"),second=response(1043,2,"{\"Ret\":515}");
+        ByteArrayOutputStream combined=new ByteArrayOutputStream();combined.write(first);combined.write(second);
+        class Fragmented extends ByteArrayInputStream {
+            boolean closed;
+            Fragmented(byte[] bytes){super(bytes);}
+            @Override public synchronized int read(byte[] b,int off,int len){return super.read(b,off,Math.min(len,3));}
+            @Override public void close(){closed=true;}
+        }
+        Fragmented stream=new Fragmented(combined.toByteArray());
+        assertEquals("{\"Ret\":100}",DvripLightingWire.read(stream,1043,1).json);
+        assertEquals(second.length,stream.available());
+        assertEquals("{\"Ret\":515}",DvripLightingWire.read(stream,1043,2).json);
+        assertEquals(0,stream.available());assertFalse(stream.closed);
+        for(int size=0;size<first.length;size++){
+            try{DvripLightingWire.read(new ByteArrayInputStream(java.util.Arrays.copyOf(first,size)),1043,1);fail();}
+            catch(EOFException expected){}
+        }
+    }
+    @Test public void boundedReaderRejectsInvalidLengthAndZeroProgress()throws Exception{
+        for(int length:new int[]{-1,32769,Integer.MAX_VALUE}){
+            try{DvripPacketInput.readExact(new ByteArrayInputStream(new byte[0]),length);fail();}
+            catch(IOException expected){}
+        }
+        InputStream stalled=new InputStream(){
+            @Override public int read(){return 0;}
+            @Override public int read(byte[] bytes,int off,int len){return 0;}
+        };
+        try{DvripPacketInput.readExact(stalled,1);fail();}catch(IOException expected){}
+        assertEquals(0,DvripPacketInput.readExact(new ByteArrayInputStream(new byte[0]),0).length);
+    }
 }

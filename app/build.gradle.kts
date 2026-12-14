@@ -37,6 +37,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
+    implementation(libs.okio)
+    implementation(libs.serialization.json)
 }
 
 // Resolved external modules, not merely the declared version catalog.
