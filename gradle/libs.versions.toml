@@ -9,10 +9,12 @@ lifecycle = "2.8.3"
 coroutines = "1.9.0"
 okio = "3.9.1"
 serialization = "1.7.3"
+datastore = "1.1.7"
 junit = "4.13.2"
 json = "20240303"
 
 [libraries]
+datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

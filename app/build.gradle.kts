@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.okio)
     implementation(libs.serialization.json)
+    implementation(libs.datastore.preferences)
 }
 
 // Resolved external modules, not merely the declared version catalog.

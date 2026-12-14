@@ -64,3 +64,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.PlaybackAdmissionTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DiagnosticRunBudgetTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ExtendedRenderClockTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HevcExtendedProbeTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.AppearanceSettingsTestKt

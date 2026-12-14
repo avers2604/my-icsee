@@ -7,6 +7,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import myicsee.app.AppearanceStore
+import myicsee.app.AppearanceRead
+import myicsee.core.HomeTheme
 import myicsee.app.MyICSeeTheme
 import myicsee.core.LoginGate
 import myicsee.core.PlaybackAdmission
@@ -21,8 +26,11 @@ internal class HevcDiagnosticActivity : ComponentActivity() {
         val id=intent.getStringExtra(CameraPreviewActivity.EXTRA_ID)
         if(!CameraProfile.idValid(id)){finish();return}
         val cameraId=checkNotNull(id)
+        val appearance=AppearanceStore(applicationContext)
         setContent{
-            MyICSeeTheme(isSystemInDarkTheme()){
+            val read by appearance.state.collectAsStateWithLifecycle(initialValue=AppearanceRead.Loading)
+            val theme=(read as? AppearanceRead.Ready)?.settings?.theme ?: HomeTheme.SYSTEM
+            MyICSeeTheme(theme.dark(isSystemInDarkTheme())){
                 HevcDiagnosticScreen(this,{surface,extended,released->
                     if(isFinishing||isDestroyed||!surface.isValid||CameraObservationService.activeCameraId!=null)null
                     else{

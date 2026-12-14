@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import myicsee.core.AppearanceSettings
+import java.io.IOException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import myicsee.core.HomeOperationGate
 import myicsee.app.camera.Candidate
@@ -54,19 +57,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: HomeViewModel
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
-    private var homeTheme by mutableStateOf(HomeTheme.SYSTEM)
+    private lateinit var appearance:AppearanceStore
+    private var settingsSaving by mutableStateOf(false)
+    private var settingsWriteError by mutableStateOf(false)
     private var previewAllowed by mutableStateOf(false)
     private var previewEpoch by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val preferences=getSharedPreferences("appearance_v1",MODE_PRIVATE)
-        homeTheme=HomePolicy.theme(preferences.getString("home_theme",null))
+        appearance=AppearanceStore(applicationContext)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[HomeViewModel::class.java]
         setContent {
-            val dark=homeTheme.dark(isSystemInDarkTheme())
+            val read by appearance.state.collectAsStateWithLifecycle(initialValue=AppearanceRead.Loading)
+            val settings=(read as? AppearanceRead.Ready)?.settings ?: AppearanceSettings()
+            val dark=settings.theme.dark(isSystemInDarkTheme())
             SideEffect {
                 val style=if(dark)SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT)
@@ -74,11 +80,25 @@ class MainActivity : ComponentActivity() {
             }
             MyICSeeTheme(dark) {
                 if (foreground) key(epoch) {
-                    CameraScreen(model,homeTheme,this@MainActivity,previewAllowed,previewEpoch){next->
-                        homeTheme=next;preferences.edit().putString("home_theme",next.name).apply()
-                    }
+                    CameraScreen(model,settings.theme,this@MainActivity,previewAllowed,previewEpoch,
+                        settings.refreshSeconds,read is AppearanceRead.Ready && !settingsSaving,
+                        read is AppearanceRead.Failed || settingsWriteError,
+                        onRefresh={next->saveAppearance{appearance.setRefresh(next)}},
+                        onTheme={next->saveAppearance{appearance.setTheme(next)}}
+                    )
                 }
             }
+        }
+    }
+
+    private fun saveAppearance(write:suspend ()->Unit){
+        if(settingsSaving)return
+        settingsSaving=true;settingsWriteError=false
+        lifecycleScope.launch{
+            try{write()}
+            catch(e:CancellationException){throw e}
+            catch(_:IOException){settingsWriteError=true}
+            finally{settingsSaving=false}
         }
     }
 
@@ -106,7 +126,8 @@ private data class PreviewStill(val bitmap:Bitmap,val receivedAt:Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivity, previewAllowed:Boolean, previewEpoch:Int, onTheme:(HomeTheme)->Unit) {
+private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivity, previewAllowed:Boolean, previewEpoch:Int,
+    refreshSeconds:Int,settingsEnabled:Boolean,settingsError:Boolean,onRefresh:(Int)->Unit,onTheme:(HomeTheme)->Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val home by model.state.collectAsStateWithLifecycle()
@@ -131,7 +152,6 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
     var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
     val failedPreviews=remember(previewEpoch){mutableStateMapOf<PreviewKey,Boolean>()}
     var autoTarget by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
-    var refreshSeconds by remember { mutableIntStateOf(60) }
     val listState=key(page){rememberLazyListState()}
     var previewSerial by remember(previewEpoch){mutableLongStateOf(0L)}
 
@@ -244,10 +264,11 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                         Text(stringResource(R.string.preview_auto_interval),style=MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             for(seconds in listOf(30,60,120)){
-                                FilterChip(selected=refreshSeconds==seconds,onClick={refreshSeconds=seconds},
+                                FilterChip(selected=refreshSeconds==seconds,enabled=settingsEnabled,onClick={onRefresh(seconds)},
                                     label={Text(stringResource(R.string.preview_auto_seconds,seconds))})
                             }
                         }
+                        if(settingsError)Text(stringResource(R.string.appearance_io_error),color=MaterialTheme.colorScheme.error)
                         if(autoTarget!=null)TextButton(onClick={
                             autoTarget=null;activePreview=null
                         }){Text(stringResource(R.string.preview_auto_stop))}
@@ -447,10 +468,11 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                             val choices=listOf(HomeTheme.SYSTEM to R.string.home_theme_system,HomeTheme.LIGHT to R.string.home_theme_light,HomeTheme.DARK to R.string.home_theme_dark)
                             choices.forEach{(value,label)->
                                 Row(verticalAlignment=Alignment.CenterVertically){
-                                    RadioButton(selected=theme==value,onClick={onTheme(value)})
+                                    RadioButton(selected=theme==value,enabled=settingsEnabled,onClick={onTheme(value)})
                                     Text(stringResource(label))
                                 }
                             }
+                            if(settingsError)Text(stringResource(R.string.appearance_io_error),color=MaterialTheme.colorScheme.error)
                             Text(stringResource(R.string.home_theme_note),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

@@ -367,4 +367,5 @@
     <string name="hevc_diag_open">Диагностика H.265 (основной объектив)</string>
     <string name="hevc_diag_extended">Длительная проверка (до 2 мин.)</string>
     <string name="hevc_diag_extended_note">Длительный режим проверяет стабильность потока и KeepAlive. Общий предел с подключением и завершением — 135 секунд. Остановить можно в любой момент.</string>
+    <string name="appearance_io_error">Не удалось прочитать или сохранить настройки. Повторите выбор или перезапустите приложение.</string>
 </resources>

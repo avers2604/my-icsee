@@ -367,4 +367,5 @@
     <string name="hevc_diag_open">H.265 diagnostic (primary lens)</string>
     <string name="hevc_diag_extended">Extended test (up to 2 min)</string>
     <string name="hevc_diag_extended_note">Extended mode checks stream stability and keepalive. Total limit including connection and teardown is 135 seconds. Stop at any time.</string>
+    <string name="appearance_io_error">Could not read or save settings. Retry the selection or reopen the app.</string>
 </resources>
