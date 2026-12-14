@@ -13,37 +13,15 @@ import myicsee.core.LensPair
 internal class CameraSetupRepository(context: Context) : CameraSetupPort {
     private val context = context.applicationContext
     private val vault = CameraVault(this.context)
+    private val runner = CameraSessionRunner()
     private val lock = Any()
-    private var foreground = false
-    private var active: AutoCloseable? = null
     private val gates = mutableMapOf<String, LoginGate>()
 
-    override fun resume() = synchronized(lock) { foreground = true }
-    override fun pause() {
-        val resource = synchronized(lock) {
-            foreground = false
-            active.also { active = null }
-        }
-        runCatching { resource?.close() }
-    }
-
-    private fun <T : AutoCloseable, R> useClient(client: T, block: (T) -> R): R {
-        try {
-            synchronized(lock) {
-                check(foreground && active == null) { "Operation unavailable" }
-                active = client
-            }
-            return block(client)
-        } finally {
-            try { client.close() } finally {
-                synchronized(lock) { if (active === client) active = null }
-            }
-        }
-    }
+    override fun resume() = runner.resume()
+    override fun pause() = runner.pause()
 
     private fun <T> withAttempt(host: String, block: () -> T): T {
         val gate = synchronized(lock) {
-            check(foreground)
             gates.getOrPut(host) { LoginGate(SystemClock::elapsedRealtime) }
         }
         if (!gate.begin()) throw IOException("Retry cooldown")
@@ -53,8 +31,8 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
         } finally { gate.finish(result) }
     }
 
-    override suspend fun discover(): List<Candidate> = withContext(Dispatchers.IO) {
-        useClient(OnvifDiscovery()) { client ->
+    override suspend fun discover(): List<Candidate> = runner.execute { lease ->
+        runner.useClient(lease, OnvifDiscovery()) { client ->
             client.search(context).map { Candidate(it.host, it.deviceService) }
         }
     }
@@ -63,18 +41,18 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
         OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
 
     override suspend fun inspect(candidate: Candidate, user: String, password: String): List<StreamChoice> =
-        withContext(Dispatchers.IO) {
+        runner.execute { lease ->
             withAttempt(candidate.host) {
-                useClient(media(candidate, user, password)) { client ->
+                runner.useClient(lease, media(candidate, user, password)) { client ->
                     client.profiles().map { StreamChoice(it.token, it.name, it.encoding, it.width, it.height, it.sourceToken) }
                 }
             }
         }
 
     override suspend fun save(candidate: Candidate, name: String, user: String, password: String, token: String, secondToken: String?): Boolean =
-        withContext(Dispatchers.IO) {
+        runner.execute { lease ->
             withAttempt(candidate.host) {
-                useClient(media(candidate, user, password)) { client ->
+                runner.useClient(lease, media(candidate, user, password)) { client ->
                     val profiles = client.profiles()
                     val profile = selectUniqueProfile(profiles, token) { it.token }
                         ?: throw IOException("Profile no longer available")
@@ -90,10 +68,7 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
                         record = record.withSecondLens(profile.sourceToken, secondary.sourceToken, client.stream(secondary), secondary.token)
                             ?: throw IOException("Invalid second lens")
                     }
-                    synchronized(lock) {
-                        check(foreground && active === client)
-                        vault.save(record)
-                    }
+                    runner.commit(lease) { vault.save(record) }
                 }
             }
         }
@@ -105,5 +80,5 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
         }
     }
 
-    override suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) { vault.delete(id) }
+    override suspend fun delete(id: String): Boolean = runner.execute { lease -> runner.commit(lease) { vault.delete(id) } }
 }
