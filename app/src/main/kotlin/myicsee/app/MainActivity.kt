@@ -11,6 +11,7 @@ import java.text.DateFormat
 import java.util.Date
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.HevcDiagnosticActivity
 import android.content.pm.ApplicationInfo
@@ -74,7 +75,7 @@ class MainActivity : ComponentActivity() {
             val read by appearance.state.collectAsStateWithLifecycle(initialValue=AppearanceRead.Loading)
             val settings=(read as? AppearanceRead.Ready)?.settings ?: AppearanceSettings()
             val dark=settings.theme.dark(isSystemInDarkTheme())
-            SideEffect {
+            LaunchedEffect(dark) {
                 val style=if(dark)SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle=style,navigationBarStyle=style)
@@ -152,7 +153,7 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
     val stills=remember(previewEpoch){mutableStateMapOf<PreviewKey,PreviewStill>()}
     val retention=remember(previewEpoch){FrameRetention<PreviewKey>(8,4L*1024*1024)}
     // Do not recycle published Compose bitmaps: a previous draw can still hold them.
-    DisposableEffect(stills){onDispose{stills.clear();retention.clear()}}
+    DisposableEffect(previewEpoch){onDispose{retention.close();stills.clear()}}
     var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
     val failedPreviews=remember(previewEpoch){mutableStateMapOf<PreviewKey,Boolean>()}
     var autoTarget by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
@@ -191,7 +192,7 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
     }
 
     LaunchedEffect(Unit) { operation { ticket -> model.refreshSaved(ticket) } }
-    val filtered=saved.filter{HomePolicy.matches(filter,it.name,it.host)}
+    val filtered=remember(saved,filter){HomePolicy.filter(saved,filter,SavedCamera::name,SavedCamera::host)}
     fun visible(k:PreviewKey)=listState.layoutInfo.visibleItemsInfo.any{it.key=="saved-"+k.id}
     fun startPreview(k:PreviewKey,mode:PreviewMode=PreviewMode.STILL){
         if(!PreviewRefresh.canRefresh(previewAllowed,page==0,visible(k),busy||remove!=null,activePreview!=null))return
@@ -303,7 +304,7 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                                     key(request.serial){
                                         AndroidView(factory={
                                             CardPreviewView(host,record.id,lens,request.mode){bitmap->
-                                                if(activePreview==request&&host.acceptsPreview(previewEpoch)){
+                                                if(!retention.isClosed()&&activePreview==request&&host.acceptsPreview(previewEpoch)){
                                                     activePreview=null
                                                     if(bitmap==null){
                                                         failedPreviews[k]=true
@@ -333,7 +334,9 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                                             Image(still.bitmap.asImageBitmap(),contentDescription=stringResource(R.string.home_preview_frame),
                                                 contentScale=ContentScale.Fit,modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
                                         }
-                                        Text(stringResource(R.string.home_preview_time,DateFormat.getTimeInstance().format(Date(still.receivedAt))),
+                                        val configuration=LocalConfiguration.current
+                                        val timeLabel=remember(still.receivedAt,configuration){DateFormat.getTimeInstance().format(Date(still.receivedAt))}
+                                        Text(stringResource(R.string.home_preview_time,timeLabel),
                                             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if(failedPreviews[k]==true)Text(stringResource(R.string.home_preview_failed),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)

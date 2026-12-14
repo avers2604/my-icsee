@@ -1,0 +1,55 @@
+name: Optional benchmark compilation and isolation
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/validate-benchmark.yml'
+      - 'macrobenchmark/**'
+      - 'app/src/benchmark/**'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/*benchmark_manifest.py'
+permissions:
+  contents: read
+jobs:
+  verify-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test manifest validator
+        run: python3 -m unittest discover -s scripts -p 'test_check_benchmark_manifest.py' -v
+      - name: Resolve benchmark metadata and merge target manifest
+        run: gradle --no-daemon -PenableBenchmarks=true :app:checkBenchmarkAarMetadata :app:processBenchmarkManifest
+      - name: Verify merged target manifest
+        shell: bash
+        run: |
+          mapfile -t manifests < <(find app/build/intermediates/merged_manifests/benchmark -name AndroidManifest.xml -type f)
+          test "${#manifests[@]}" -eq 1
+          python3 scripts/check_benchmark_manifest.py "${manifests[0]}"
+      - name: Check compilation plan without final APK tasks
+        shell: bash
+        run: |
+          gradle --no-daemon -PenableBenchmarks=true :app:compileBenchmarkKotlin :macrobenchmark:compileBenchmarkKotlin --dry-run | tee benchmark-task-plan.txt
+          if grep -Eq '^:[^ ]*:(assembleBenchmark|packageBenchmark|installBenchmark|packageBenchmarkAndroidTest|assembleBenchmarkAndroidTest|installBenchmarkAndroidTest)( |$)' benchmark-task-plan.txt; then
+            echo "Compilation would package or install an APK. Review the optional configuration before proceeding."
+            exit 1
+          fi
+      - name: Compile optional benchmark source
+        run: gradle --no-daemon -PenableBenchmarks=true :app:compileBenchmarkKotlin :macrobenchmark:compileBenchmarkKotlin

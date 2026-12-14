@@ -5,9 +5,12 @@ class FrameRetention<K>(private val maxCount:Int,private val maxBytes:Long) {
     init { require(maxCount>0 && maxBytes>0) }
     private val entries=LinkedHashMap<K,Long>()
     private var total=0L
+    private var closed=false
+    fun isClosed()=closed
+    fun close(){closed=true;clear()}
     fun bytes()=total
     fun admit(key:K,bytes:Long):List<K>? {
-        if(bytes<=0 || bytes>maxBytes)return null
+        if(closed || bytes<=0 || bytes>maxBytes)return null
         remove(key)
         val evicted=mutableListOf<K>()
         while(entries.size>=maxCount || total>maxBytes-bytes){
