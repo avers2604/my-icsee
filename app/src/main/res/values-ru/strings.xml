@@ -348,4 +348,19 @@
     <string name="preview_fullscreen">На весь экран</string>
     <string name="preview_exit_fullscreen">Выйти из полного экрана</string>
     <string name="archive_speed_multiplier">%1$d×</string>
+    <string name="hevc_diag_title">Диагностика воспроизведения HEVC</string>
+    <string name="hevc_diag_note">Экспериментальная проверка без звука, до 20 секунд. Запускается вручную и прекращается при уходе с экрана.</string>
+    <string name="hevc_diag_surface">Защищённое видео камеры</string>
+    <string name="hevc_diag_idle">Готовность к проверке</string>
+    <string name="hevc_diag_connecting">Подключение к камере…</string>
+    <string name="hevc_diag_rendering">Получен первый кадр</string>
+    <string name="hevc_diag_stopped">Остановлено</string>
+    <string name="hevc_diag_failed">Проверка не удалась или кадр не получен</string>
+    <string name="hevc_diag_ended">Диагностическая проверка завершена</string>
+    <string name="hevc_diag_busy">Камера или ресурсы воспроизведения недоступны</string>
+    <string name="hevc_diag_size">Разрешение: %1$d × %2$d</string>
+    <string name="hevc_diag_first_frame">Первый кадр: %1$d мс</string>
+    <string name="hevc_diag_start">Запустить проверку</string>
+    <string name="hevc_diag_stop">Остановить</string>
+    <string name="hevc_diag_back">Назад</string>
 </resources>

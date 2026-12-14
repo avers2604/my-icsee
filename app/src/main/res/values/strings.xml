@@ -348,4 +348,19 @@
     <string name="preview_fullscreen">Full screen</string>
     <string name="preview_exit_fullscreen">Exit full screen</string>
     <string name="archive_speed_multiplier">%1$d×</string>
+    <string name="hevc_diag_title">HEVC diagnostic playback</string>
+    <string name="hevc_diag_note">Experimental silent test, up to 20 seconds. Start manually. Playback stops when the screen loses focus.</string>
+    <string name="hevc_diag_surface">Protected camera video</string>
+    <string name="hevc_diag_idle">Ready to test</string>
+    <string name="hevc_diag_connecting">Connecting to camera…</string>
+    <string name="hevc_diag_rendering">First frame rendered</string>
+    <string name="hevc_diag_stopped">Stopped</string>
+    <string name="hevc_diag_failed">Test failed or no rendered frame</string>
+    <string name="hevc_diag_ended">Diagnostic test completed</string>
+    <string name="hevc_diag_busy">Camera or playback resources unavailable</string>
+    <string name="hevc_diag_size">Resolution: %1$d × %2$d</string>
+    <string name="hevc_diag_first_frame">First frame: %1$d ms</string>
+    <string name="hevc_diag_start">Start test</string>
+    <string name="hevc_diag_stop">Stop</string>
+    <string name="hevc_diag_back">Back</string>
 </resources>
