@@ -12,22 +12,10 @@ import android.os.Handler
 import android.os.Looper
 import android.view.TextureView
 import android.widget.FrameLayout
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import myicsee.core.CardPreviewPolicy
 import myicsee.core.CardPreviewLeaseGate
-import myicsee.core.PlaybackBufferPolicy
 
 /** One explicit, silent RTSP still capture. Owns the sole card decoder on the main thread. */
-@OptIn(markerClass = [UnstableApi::class])
 internal class CardPreviewView(
     private val host:Activity,
     private val cameraId:String,
@@ -37,7 +25,7 @@ internal class CardPreviewView(
 ):FrameLayout(host){
     private val handler=Handler(Looper.getMainLooper())
     private val texture=TextureView(host)
-    private var player:ExoPlayer?=null
+    private var player:CameraPlayer?=null
     @Volatile private var finished=false
     @Volatile private var snapshotClient:OnvifMediaClient?=null
     private var lease:CardPreviewLeaseGate.Lease?=null
@@ -101,40 +89,26 @@ internal class CardPreviewView(
             require(CardPreviewPolicy.validLens(lens,owner.hasSecondLens()))
             val profile=if(lens==0)owner else owner.secondLens()?:throw IllegalStateException()
             val network=CameraReachability.network(host,profile)?:throw IllegalStateException()
-            val uri=CameraStreamPolicy.playbackUri(profile)?:throw IllegalStateException()
+            CameraStreamPolicy.playbackUri(profile)?:throw IllegalStateException()
             selectedProfile=profile;selectedNetwork=network
             val guard=PreviewNetworkGuard(network);networkGuard=guard
             handler.post(networkCheck)
             if(mode==PreviewMode.JPEG){startJpeg(profile,network,guard);return}
-            val current=ExoPlayer.Builder(host)
-                .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
-                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(1,true))
-                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build())
-                .build()
+            val current=Media3CameraPlayer(host,network,profile,texture)
             player=current
-            current.setVideoTextureView(texture)
-            current.volume=0f
-            current.trackSelectionParameters=current.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-            current.addListener(object:Player.Listener{
-                override fun onVideoSizeChanged(videoSize:VideoSize){
-                    dimensions=CardPreviewPolicy.size(videoSize.width,videoSize.height)
+            current.start(object:CameraPlayer.Listener{
+                override fun onSize(width:Int,height:Int){
+                    dimensions=CardPreviewPolicy.size(width,height)
                 }
-                override fun onRenderedFirstFrame(){
+                override fun onFirstFrame(){
                     if(finished||player!==current)return
                     rendered=true
                     handler.removeCallbacks(capture)
-                    // Allow TextureView to present the frame before reading its small bitmap.
                     if(mode==PreviewMode.STILL)handler.postDelayed(capture,150)
                 }
-                override fun onPlayerError(error:PlaybackException){finish(null)}
-                override fun onPlaybackStateChanged(state:Int){if(state==Player.STATE_ENDED)finish(null)}
+                override fun onFailure(){finish(null)}
+                override fun onEnded(){finish(null)}
             })
-            current.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true)
-                .setTimeoutMs(8000).setDebugLoggingEnabled(false)
-                .setSocketFactory(CameraSocketFactory(host,network,profile))
-                .createMediaSource(MediaItem.fromUri(uri)))
-            current.prepare();current.play()
         }catch(e:Exception){finish(null)}
     }
     private fun startJpeg(profile:CameraProfile,network:android.net.Network,guard:PreviewNetworkGuard){
@@ -185,10 +159,7 @@ internal class CardPreviewView(
         handler.removeCallbacks(timeout);handler.removeCallbacks(capture)
         if(registered){host.unregisterActivityLifecycleCallbacks(lifecycle);registered=false}
         val old=player;player=null
-        if(old!=null){
-            runCatching{old.clearVideoTextureView(texture)}
-            runCatching{old.release()}
-        }
+        old?.close()
         selectedProfile=null;selectedNetwork=null
         if(!jpegWorkerRunning)releaseLease()
         handler.post{result(bitmap)}

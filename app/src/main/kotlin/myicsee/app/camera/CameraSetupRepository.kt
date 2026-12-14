@@ -38,7 +38,7 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
     }
 
     private fun media(candidate: Candidate, user: String, password: String) =
-        OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
+        LegacyOnvifSetupMedia(context, candidate, user, password)
 
     override suspend fun inspect(candidate: Candidate, user: String, password: String): List<StreamChoice> =
         runner.execute { lease ->
