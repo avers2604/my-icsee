@@ -27,7 +27,9 @@ class HevcRtspPump(
     }
     fun run(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit):Int = run(maxFrames,null,onFrame)
     fun run(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int = runTimed(maxFrames,onAudio,null,onFrame)
-    fun runTimed(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onFrame:(HevcTimedFrame)->Unit):Int {
+    fun runTimed(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onFrame:(HevcTimedFrame)->Unit):Int = runObserved(maxFrames,onAudio,nowMs,null,onFrame)
+    /** Offset callback is diagnostic capture-time difference, not a playout correction. */
+    fun runObserved(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onOffset:((Long)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int {
         require(maxFrames in 1..300)
         check(!used);used=true
         checkActive()
@@ -67,6 +69,7 @@ class HevcRtspPump(
                 gate.finish(LoginResult.SUCCESS);loginActive=false
                 val assembler=HevcRtpAssembler();val recovery=HevcRecoveryGate();val clock=Rtp90kClock()
                 if(tracks.parameterSets.isNotEmpty())recovery.accept(HevcAccessUnit(0L,tracks.parameterSets,false))
+                val timing=if(onOffset!=null && nowMs!=null && audioDecoder!=null)RtcpAvObserver() else null
                 var frames=0;var packets=0
                 while(frames<maxFrames || keepPending){
                     checkActive()
@@ -91,10 +94,25 @@ class HevcRtspPump(
                         if(packet.channel>1 && audioDecoder==null)fail()
                         continue
                     }
-                    if(packet.channel==1 || packet.channel==3 && audioDecoder!=null)continue // RTCP is not interpreted yet.
+                    if(packet.channel==1 || packet.channel==3 && audioDecoder!=null){
+                        if(timing!=null && nowMs!=null){
+                            val now=nowMs()
+                            if(timing.report(packet.channel,packet.bytes,now))timing.offsetUs(now)?.let{onOffset?.invoke(it)}
+                        }
+                        continue
+                    }
                     if(packet.channel==2 && audioDecoder!=null){
                         val frame=audioDecoder.accept(packet.bytes)
-                        if(frame!=null && frames>0){checkActive();onAudio?.invoke(frame);checkActive()}
+                        if(frame!=null && frames>0){
+                            if(timing!=null && nowMs!=null){
+                                val source=audioDecoder.sourceSsrc
+                                val timestamp=audioDecoder.lastRtpTimestamp
+                                val now=nowMs()
+                                if(source!=null && timestamp!=null && timing.sample(2,source,timestamp,now))
+                                    timing.offsetUs(now)?.let{onOffset?.invoke(it)}
+                            }
+                            checkActive();onAudio?.invoke(frame);checkActive()
+                        }
                         continue
                     }
                     if(packet.channel!=0 || packet.bytes.size<14)fail()
@@ -102,8 +120,10 @@ class HevcRtspPump(
                     val parsed=HevcRtpPacket.parse(packet.bytes,tracks.video.payload,ssrc ?: observed) ?: fail()
                     if(ssrc==null)ssrc=observed
                     val access=assembler.accept(parsed) ?: continue
+                    if(access.discontinuity)timing?.reset()
                     val unit=recovery.accept(access) ?: continue
                     val pts=clock.ptsUs(unit.timestamp) ?: fail()
+                    if(timing!=null && nowMs!=null)timing.sample(0,observed,unit.timestamp,nowMs())
                     checkActive();onFrame(HevcTimedFrame(unit,pts));checkActive();frames++
                 }
                 send(session.teardown())

@@ -14,6 +14,8 @@ class G711RtpDecoder(private val payloadType:Int,private val codec:String,expect
     init {require(codec in setOf("PCMA","PCMU") && (payloadType in 96..127 || payloadType==8 && codec=="PCMA" || payloadType==0 && codec=="PCMU"));require(expectedSsrc==null || expectedSsrc in 0..0xffffffffL)}
     private var ssrc=expectedSsrc;private var sequence:Int?=null;private var timestamp:Long?=null
     private var ticks=0L;private var previousSamples=0
+    val sourceSsrc get()=ssrc
+    val lastRtpTimestamp get()=timestamp
     fun accept(raw:ByteArray):G711AudioFrame? {
         if(raw.size !in 13..65535)return null
         fun u(i:Int)=raw[i].toInt() and 255

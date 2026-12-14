@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Network
 import android.os.SystemClock
 import android.view.Surface
-import java.util.concurrent.atomic.AtomicBoolean
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.Executors
@@ -13,6 +12,7 @@ import myicsee.core.G711AudioFrame
 import myicsee.core.HevcRtspPump
 import myicsee.core.HevcTimedFrame
 import myicsee.core.LoginGate
+import myicsee.core.LiveDecoderPool
 
 /** Explicit short diagnostic session; call on a dedicated worker, never on the UI thread.
  * Not used by the production player. The caller retains its lease until run returns.
@@ -26,7 +26,7 @@ internal class HevcLanProbe(context:Context, private val network:Network,
     private val lock=Any()
     private fun current() = !closed && network==CameraReachability.network(context,profile)
     fun run(maxFrames:Int=60,onFrame:(HevcTimedFrame)->Unit):Int = runInternal(maxFrames,onFrame){}
-    private fun runInternal(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit,onAudio:((G711AudioFrame)->Unit)?=null,onComplete:()->Unit):Int {
+    private fun runInternal(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit,onAudio:((G711AudioFrame)->Unit)?=null,onOffset:((Long)->Unit)?=null,onComplete:()->Unit):Int {
         synchronized(lock){check(!used && !closed);used=true}
         require(maxFrames in 1..300)
         val deadline=SystemClock.elapsedRealtime()+20_000L
@@ -47,7 +47,7 @@ internal class HevcLanProbe(context:Context, private val network:Network,
                 if(!active())throw IOException("Camera network unavailable")
                 val pump=HevcRtspPump(profile.endpoint,profile.user,profile.password,loginGate,
                     peer.getInputStream(),peer.getOutputStream(),::active)
-                val frames=pump.runTimed(maxFrames,onAudio,SystemClock::elapsedRealtime,onFrame)
+                val frames=pump.runObserved(maxFrames,onAudio,SystemClock::elapsedRealtime,onOffset,onFrame)
                 onComplete()
                 return frames
             }
@@ -57,18 +57,18 @@ internal class HevcLanProbe(context:Context, private val network:Network,
         }
     }
     /** One experimental hardware decoder at a time; no claim about concurrent Media3 capacity. */
-    fun runDecoded(surface:Surface,maxFrames:Int=60,audioOutput:ArchiveAudioOutput?=null):Int {
-        if(!decoderSlot.compareAndSet(false,true))throw IOException("HEVC diagnostic decoder busy")
+    fun runDecoded(surface:Surface,maxFrames:Int=60,audioOutput:ArchiveAudioOutput?=null,onOffset:((Long)->Unit)?=null):Int {
+        val lease=decoderPool.acquire(this) ?: throw IOException("HEVC diagnostic decoder busy")
         try{
             HevcSurfaceDecoder(surface,::current).use { decoder ->
                 // The caller must explicitly enable audio/focus on main before transferring ownership.
                 val audio=audioOutput?.takeIf{it.isEnabled}?.let{out->{frame:G711AudioFrame->out.writePcm(frame.samples)}}
-                runInternal(maxFrames,decoder::accept,audio,decoder::finish)
+                runInternal(maxFrames,decoder::accept,audio,onOffset,decoder::finish)
                 return decoder.releasedForRender
             }
-        }finally{try{audioOutput?.close()}finally{decoderSlot.set(false)}}
+        }finally{try{audioOutput?.close()}finally{lease.close()}}
     }
-    companion object {private val decoderSlot=AtomicBoolean(false)}
+    companion object {private val decoderPool=LiveDecoderPool(1)}
     override fun close(){
         val old=synchronized(lock){closed=true;socket.also{socket=null}}
         runCatching{old?.close()}

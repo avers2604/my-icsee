@@ -10,12 +10,15 @@ import java.nio.ByteBuffer
 import myicsee.core.HevcConfig
 import myicsee.core.HevcRtpAssembler
 import myicsee.core.HevcTimedFrame
+import myicsee.core.LiveRenderClock
 
 /** Finite diagnostic sink. All codec calls belong to the same worker. Surface remains caller-owned. */
 internal class HevcSurfaceDecoder(private val surface:Surface,private val active:()->Boolean):AutoCloseable {
     private var codec:MediaCodec?=null
     private var config:ByteArray?=null
     private val info=MediaCodec.BufferInfo()
+    private val renderClock=LiveRenderClock()
+    var droppedForTiming=0;private set
     private var lastPts=0L
     var submitted=0;private set
     var releasedForRender=0;private set
@@ -66,8 +69,14 @@ internal class HevcSurfaceDecoder(private val surface:Surface,private val active
             if(index<0)return@repeat
             val eos=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
             val render=info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0 && (!eos || info.size>0)
-            current.releaseOutputBuffer(index,render)
-            if(render)releasedForRender++
+            val target=if(render)renderClock.targetNs(info.presentationTimeUs,System.nanoTime()) else null
+            if(target!=null){
+                current.releaseOutputBuffer(index,target)
+                releasedForRender++
+            }else{
+                current.releaseOutputBuffer(index,false)
+                if(render)droppedForTiming++
+            }
             if(eos)return true
         }
         return false
@@ -87,7 +96,7 @@ internal class HevcSurfaceDecoder(private val surface:Surface,private val active
         throw IOException("HEVC output timeout")
     }
     private fun release(){
-        val old=codec;codec=null;config=null
+        val old=codec;codec=null;config=null;renderClock.reset()
         if(old!=null){runCatching{old.stop()};runCatching{old.release()}}
     }
     override fun close(){release()}
