@@ -69,3 +69,5 @@ java -cp "$tmp/core-test.jar" myicsee.core.FrameRetentionTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HomeFilterTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ObservationAdmissionTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtpMutationTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.ControlMutationTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.RtspMutationTestKt
