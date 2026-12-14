@@ -23,7 +23,7 @@ internal class HevcDiagnosticActivity : ComponentActivity() {
         val cameraId=checkNotNull(id)
         setContent{
             MyICSeeTheme(isSystemInDarkTheme()){
-                HevcDiagnosticScreen(this,{surface,released->
+                HevcDiagnosticScreen(this,{surface,extended,released->
                     if(isFinishing||isDestroyed||!surface.isValid||CameraObservationService.activeCameraId!=null)null
                     else{
                         val lease=PlaybackAdmission.shared.tryAcquire(PlaybackKind.HEVC_DIAGNOSTIC)
@@ -37,7 +37,7 @@ internal class HevcDiagnosticActivity : ComponentActivity() {
                                 val login=profile?.let{loginForHost(it.host())}
                                 if(profile==null||network==null||login==null)null
                                 else HevcDiagnosticCameraPlayer(
-                                    HevcLanProbe(applicationContext,network,profile,login),surface,
+                                    HevcLanProbe(applicationContext,network,profile,login),surface,extended=extended,
                                     onReleased={lease.close();released()}
                                 ).also{handedOff=true}
                             }finally{if(!handedOff)lease.close()}

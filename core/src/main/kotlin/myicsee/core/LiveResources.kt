@@ -26,7 +26,7 @@ class LiveRenderClock {
         if(ptsUs<0 || lastPts?.let{ptsUs<=it}==true)return null
         val first=basePts ?: ptsUs.also{basePts=it;baseNs=nowNs+60_000_000L}
         val relative=ptsUs-first
-        if(relative !in 0L..60_000_000L)return null
+        if(relative !in 0L..135_000_000L)return null
         val target=baseNs+relative*1000L
         val ahead=target-nowNs
         if(ahead !in -100_000_000L..250_000_000L)return null

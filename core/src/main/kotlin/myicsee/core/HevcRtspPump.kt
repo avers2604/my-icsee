@@ -29,8 +29,12 @@ class HevcRtspPump(
     fun run(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int = runTimed(maxFrames,onAudio,null,onFrame)
     fun runTimed(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onFrame:(HevcTimedFrame)->Unit):Int = runObserved(maxFrames,onAudio,nowMs,null,onFrame)
     /** Offset callback is diagnostic capture-time difference, not a playout correction. */
-    fun runObserved(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onOffset:((Long)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int {
-        require(maxFrames in 1..300)
+    fun runObserved(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onOffset:((Long)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int =
+        runLimited(RtspProbeLimits.short(maxFrames),onAudio,nowMs,onOffset,onFrame)
+
+    /** Finite media loop; external owner must enforce the preset's hard deadline. */
+    fun runLimited(limits:RtspProbeLimits,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onOffset:((Long)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int {
+        require(limits.playDurationMs==null || nowMs!=null)
         check(!used);used=true
         checkActive()
         if(!gate.begin())fail()
@@ -70,27 +74,28 @@ class HevcRtspPump(
                 val assembler=HevcRtpAssembler();val recovery=HevcRecoveryGate();val clock=Rtp90kClock()
                 if(tracks.parameterSets.isNotEmpty())recovery.accept(HevcAccessUnit(0L,tracks.parameterSets,false))
                 val timing=if(onOffset!=null && nowMs!=null && audioDecoder!=null)RtcpAvObserver() else null
-                var frames=0;var packets=0
-                while(frames<maxFrames || keepPending){
+                val budget=DiagnosticRunBudget(limits,nowMs?.invoke() ?: 0L)
+                fun reached()=budget.reached(nowMs?.invoke() ?: 0L)
+                while(!reached() || keepPending){
                     checkActive()
                     if(keep!=null && nowMs!=null){
                         val now=nowMs()
                         when(keep.action(now)){
                             KeepAliveAction.EXPIRED->fail()
-                            KeepAliveAction.SEND->if(frames<maxFrames){keep.sent(now);send(session.keepAlive());keepPending=true}
+                            KeepAliveAction.SEND->if(!reached()){keep.sent(now);send(session.keepAlive());keepPending=true}
                             KeepAliveAction.WAIT->Unit
                         }
                     }
-                    if(++packets>65536)fail()
                     val incoming=reader.read() ?: fail()
                     checkActive()
+                    budget.read(when(incoming){is RtspWire.Response->incoming.body.size;is RtspWire.Packet->incoming.bytes.size})
                     if(keep!=null && nowMs!=null && keep.action(nowMs())==KeepAliveAction.EXPIRED)fail()
                     if(incoming is RtspWire.Response){
                         if(!keepPending || keep==null || nowMs==null || accept(incoming)!=RtspOutcome.OK || !keep.acknowledge(nowMs()))fail()
                         keepPending=false;continue
                     }
                     val packet=incoming as? RtspWire.Packet ?: fail()
-                    if(frames>=maxFrames){
+                    if(reached()){
                         if(packet.channel>1 && audioDecoder==null)fail()
                         continue
                     }
@@ -103,7 +108,7 @@ class HevcRtspPump(
                     }
                     if(packet.channel==2 && audioDecoder!=null){
                         val frame=audioDecoder.accept(packet.bytes)
-                        if(frame!=null && frames>0){
+                        if(frame!=null && budget.frames>0){
                             if(timing!=null && nowMs!=null){
                                 val source=audioDecoder.sourceSsrc
                                 val timestamp=audioDecoder.lastRtpTimestamp
@@ -124,14 +129,15 @@ class HevcRtspPump(
                     val unit=recovery.accept(access) ?: continue
                     val pts=clock.ptsUs(unit.timestamp) ?: fail()
                     if(timing!=null && nowMs!=null)timing.sample(0,observed,unit.timestamp,nowMs())
-                    checkActive();onFrame(HevcTimedFrame(unit,pts));checkActive();frames++
+                    checkActive();onFrame(HevcTimedFrame(unit,pts));checkActive();budget.frame()
                 }
+                if(budget.frames==0)fail()
                 send(session.teardown())
                 // A few packets can be in flight while TEARDOWN is acknowledged.
                 repeat(64){
                     checkActive()
                     when(val next=reader.read()){
-                        is RtspWire.Response->{if(accept(next)!=RtspOutcome.OK)fail();return frames}
+                        is RtspWire.Response->{if(accept(next)!=RtspOutcome.OK)fail();return budget.frames}
                         is RtspWire.Packet->if(next.channel>1 && audioDecoder==null)fail() else Unit
                         null->fail()
                     }

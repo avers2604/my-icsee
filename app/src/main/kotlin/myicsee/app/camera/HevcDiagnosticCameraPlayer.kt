@@ -17,6 +17,7 @@ internal class HevcDiagnosticCameraPlayer(
     private val probe:HevcLanProbe,
     private val surface:Surface,
     private val maxFrames:Int=60,
+    private val extended:Boolean=false,
     private val onReleased:()->Unit
 ):CameraPlayer {
     private val main=Handler(Looper.getMainLooper())
@@ -44,7 +45,7 @@ internal class HevcDiagnosticCameraPlayer(
             try{
                 probe.runDecoded(surface,maxFrames,
                     onSize={width,height->main.post{if(state.acceptsEvents())listener.onSize(width,height)}},
-                    renderHandler=main,
+                    renderHandler=main,extended=extended,
                     onRendered={
                         if(state.rendered()){
                             session.ready()

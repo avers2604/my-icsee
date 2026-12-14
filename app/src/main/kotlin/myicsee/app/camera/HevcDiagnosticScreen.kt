@@ -26,7 +26,7 @@ import myicsee.core.DiagnosticSurfaceGate
  * return null when unavailable, and release the external lease before invoking onReleased.
  * No session is created automatically. The screen does not own credentials or the Surface.
  */
-internal typealias DiagnosticPlayerFactory = (Surface, () -> Unit) -> HevcDiagnosticCameraPlayer?
+internal typealias DiagnosticPlayerFactory = (Surface, Boolean, () -> Unit) -> HevcDiagnosticCameraPlayer?
 
 internal class DiagnosticScreenController(private val createPlayer:DiagnosticPlayerFactory) {
     private val gate=DiagnosticSurfaceGate()
@@ -68,7 +68,7 @@ internal class DiagnosticScreenController(private val createPlayer:DiagnosticPla
         if(disposed)return
         disposed=true;gate.dispose();surface=null;stopPlayer()
     }
-    fun start(){
+    fun start(extended:Boolean=false){
         val target=surface?.takeIf{it.isValid} ?: return
         val ticket=gate.begin() ?: return
         status=R.string.hevc_diag_connecting;width=0;height=0;firstFrameMs=null;refresh()
@@ -77,7 +77,7 @@ internal class DiagnosticScreenController(private val createPlayer:DiagnosticPla
         }
         // Construction must not start a worker. Factory is responsible for rolling back
         // any external lease if it cannot return a usable player.
-        val current=try{createPlayer(target,onReleased)}catch(_:Exception){null}
+        val current=try{createPlayer(target,extended,onReleased)}catch(_:Exception){null}
         if(current==null){
             status=R.string.hevc_diag_busy
             onReleased()
@@ -111,7 +111,7 @@ internal class DiagnosticScreenController(private val createPlayer:DiagnosticPla
 internal fun HevcDiagnosticScreen(host:ComponentActivity,createPlayer:DiagnosticPlayerFactory,onBack:()->Unit){
     check(host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE!=0)
     val latestFactory by rememberUpdatedState(createPlayer)
-    val controller=remember(host){DiagnosticScreenController{surface,released->latestFactory(surface,released)}}
+    val controller=remember(host){DiagnosticScreenController{surface,extended,released->latestFactory(surface,extended,released)}}
     DisposableEffect(host,controller){
         val lifecycle=host.lifecycle
         val observer=LifecycleEventObserver{_,event->
@@ -155,9 +155,13 @@ internal fun HevcDiagnosticScreen(host:ComponentActivity,createPlayer:Diagnostic
                 Text(stringResource(R.string.hevc_diag_size,controller.width,controller.height))
             controller.firstFrameMs?.let{Text(stringResource(R.string.hevc_diag_first_frame,it))}
             if(controller.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-            Button(enabled=controller.canStart,onClick=controller::start,modifier=Modifier.fillMaxWidth()){
+            Button(enabled=controller.canStart,onClick={controller.start()},modifier=Modifier.fillMaxWidth()){
                 Text(stringResource(R.string.hevc_diag_start))
             }
+            OutlinedButton(enabled=controller.canStart,onClick={controller.start(true)},modifier=Modifier.fillMaxWidth()){
+                Text(stringResource(R.string.hevc_diag_extended))
+            }
+            Text(stringResource(R.string.hevc_diag_extended_note),style=MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled=controller.busy,onClick=controller::stop,modifier=Modifier.fillMaxWidth()){
                 Text(stringResource(R.string.hevc_diag_stop))
             }

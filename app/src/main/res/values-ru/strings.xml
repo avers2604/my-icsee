@@ -365,4 +365,6 @@
     <string name="hevc_diag_back">Назад</string>
     <string name="playback_resources_busy">Другой проигрыватель или архив ещё освобождает ресурсы. Повторите вручную.</string>
     <string name="hevc_diag_open">Диагностика H.265 (основной объектив)</string>
+    <string name="hevc_diag_extended">Длительная проверка (до 2 мин.)</string>
+    <string name="hevc_diag_extended_note">Длительный режим проверяет стабильность потока и KeepAlive. Общий предел с подключением и завершением — 135 секунд. Остановить можно в любой момент.</string>
 </resources>
