@@ -1,0 +1,18 @@
+# K12.5–K12.6 — JVM coverage and deterministic RTP/RTCP mutations
+Parent 7d4f9898643ac1d009f6757ab715a97e27a8c98c.
+
+## Verified earlier work
+License CI 49403981102 succeeded: all 114 POMs collected; 106 direct SPDX candidates, 3 no direct license, 5 ambiguous/unrecognized declarations per variant. Artifact 16815915893. Not legal approval. Android CI 49402959210 succeeded. Benchmark instrumentation remains blocked by Wire advisories. Integrity candidates remain unapproved.
+
+## Offline mutation suite
+RtpMutationTestKt uses deterministic Kotlin Random seed 1206, synthetic RTP and RTCP sender-report seeds, truncation, byte substitutions, append and random buffers (3000 mutations each), and 3000 stateful HEVC assembly inputs with sequence wrap, changing timestamps and marker bits. Checks packet bounds, accepted NAL invariants, no mutation of original bytes, invalid identifiers, RTCP zero self-offset, discontinuity recovery after sequence gap, oversized frame rejection. Existing regression tests unchanged. Added to test-core.sh; Gradle verifyCore discovers the file automatically. Not coverage-guided fuzzing; no network, actual camera, native codec or credentials, no claim of exhaustive security. RTSP/SDP, HEVC config, audio and DVRIP/ONVIF mutation suites still pending.
+
+Local actual execution: kotlinc HevcRtp.kt LiveTiming.kt RtpMutationTest.kt -include-runtime -d mutation.jar; java -cp mutation.jar myicsee.core.RtpMutationTestKt. Passed 6000 framing mutations and 3000 assembler inputs plus boundary/recovery checks. Parent source hashes verified: HevcRtp ac48a4502926d0e6a7e3d1f84dc1fa83ed23808d; LiveTiming 5acd339e86bed0ab594ce1fbedd62162be0c7047. New test blob 8f0cf2edfc19200f99d274e45d92650148f095e2. No production parser behavior changed, no red regression claim.
+
+## Coverage
+Use Gradle built-in JaCoCo plugin, pinned 0.8.12, only with -PenableCoverage=true. Instrument each existing standalone JavaExec core check and the ordinary core JUnit task; aggregate exact execution data into XML/HTML report and fail if any expected data file is missing/empty. Separate read-only CI, clean core JVM build, no APK, no device. No threshold or percentage until actual report reviewed. Normal build does not apply the plugin. Choose JaCoCo rather than applying Kover's ordinary test-task instrumentation without evidence it covers the standalone JavaExec tests. Tool artifacts are not production runtime components; verification/OSV scope still needs extension to build tools. Actual Gradle config/coverage report pending CI (no local Gradle/SDK). App Android-specific logic and native hardware not covered by this report.
+
+## Static analysis plan
+Detekt 1.23.8 is built against Kotlin 2.0.21, supports current JDK17 (compatibility table tested with newer Gradle/AGP); use isolated CLI with no shared compiler classpath and SARIF, first review findings rather than create blanket baseline. ktlint 1.5.0 candidate, CLI-only no autoformat, evaluate dependency graph and compatibility before running. Kover optional for Android/JUnit later if justified, not double-instrument the same tests. Keep current Android lint in ordinary CI. These static-analysis tools are not yet installed or executed. References: https://detekt.dev/docs/introduction/compatibility/ ; https://detekt.dev/docs/1.23.8/gettingstarted/cli/ ; https://docs.gradle.org/8.9/userguide/jacoco_plugin.html ; https://github.com/pinterest/ktlint/releases/tag/1.5.0 .
+
+Next: CI checks and coverage review, actual isolated static analysis, RTSP/SDP/HEVC config mutation tests, DVRIP/ONVIF parser audit. No application dependency/permission changes, no APK, main and test/first-apk unchanged.

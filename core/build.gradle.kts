@@ -1,3 +1,7 @@
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins { alias(libs.plugins.kotlin.jvm) }
 kotlin { jvmToolchain(17) }
 dependencies {
@@ -24,3 +28,38 @@ tasks.register("verifyCore") {
     dependsOn(coreChecks)
 }
 tasks.named("check") { dependsOn("verifyCore") }
+
+// Optional JVM coverage includes the executable main-function tests, not only JUnit.
+if (providers.gradleProperty("enableCoverage").orNull == "true") {
+    apply(plugin = "jacoco")
+    val coverage = extensions.getByType<JacocoPluginExtension>()
+    coverage.toolVersion = "0.8.12"
+    coreChecks.forEach { provider ->
+        provider.configure { coverage.applyTo(this) }
+    }
+    val junitTask = tasks.named<Test>("test")
+    val allExecFiles = files(
+        coreChecks.map { provider ->
+            provider.map { task -> requireNotNull(task.extensions.getByType<JacocoTaskExtension>().destinationFile) }
+        },
+        junitTask.map { task -> requireNotNull(task.extensions.getByType<JacocoTaskExtension>().destinationFile) }
+    )
+    val mainSources = sourceSets["main"]
+    tasks.register<JacocoReport>("coreCoverageReport") {
+        group = "verification"
+        description = "Coverage of core executable regression tests and JUnit tests"
+        dependsOn(coreChecks, junitTask)
+        executionData(allExecFiles)
+        sourceSets(mainSources)
+        reports {
+            xml.required.set(true)
+            html.required.set(true)
+            csv.required.set(false)
+        }
+        doFirst {
+            check(allExecFiles.files.isNotEmpty() && allExecFiles.files.all { it.isFile && it.length() > 0L }) {
+                "Missing coverage execution data; run a clean coverage build"
+            }
+        }
+    }
+}
