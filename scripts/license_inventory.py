@@ -108,7 +108,7 @@ def make_report(rows, variant, revision, load):
     components = [inspect_pom(coord, load(coord)) for coord in unique]
     return {'variant': variant, 'revision': revision, 'status': 'review_required',
             'scope': 'Direct POM declarations only; no legal or redistribution approval',
-            'counts': dict(sorted(Counter(c['status'] for c in components].items())), 'components': components}
+            'counts': dict(sorted(Counter(c['status'] for c in components).items())), 'components': components}
 
 
 def main(argv=None):
