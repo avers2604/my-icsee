@@ -1,0 +1,41 @@
+package myicsee.core
+
+fun main() {
+    val origin = "rtsp://192.168.1.20:554/live"
+    val track = "$origin/track1"
+    val session = RtspSession(origin, "viewer", "secret", false) { "0123456789abcdef" }
+    fun wire(r: RtspRequest) = r.bytes().decodeToString()
+    val d = session.describe()
+    check(wire(d).startsWith("DESCRIBE $origin RTSP/1.0\r\nCSeq: 1\r\n"))
+    check("secret" !in wire(d))
+    check(session.accept(401, 1, mapOf("www-authenticate" to "Digest realm=\"cam\", nonce=\"abc\", qop=\"auth\", algorithm=MD5")) == RtspOutcome.RETRY)
+    val retry = session.describe()
+    check("CSeq: 2\r\n" in wire(retry) && "Authorization: Digest " in wire(retry))
+    check("response=\"b9526d7ec98c75a0087f9faa85a5cc9c\"" in wire(retry))
+    check("secret" !in wire(retry) && "secret" !in retry.toString())
+    check(session.accept(200, 2, mapOf("content-type" to "application/sdp")) == RtspOutcome.OK)
+    check(runCatching { session.setup("rtsp://192.168.1.21/live") }.isFailure)
+    val setup = session.setup(track)
+    check("interleaved=0-1" in wire(setup))
+    check("nc=00000002" in wire(setup))
+    check(session.accept(200, 3, mapOf("session" to "abc123;timeout=60", "transport" to "RTP/AVP/TCP;unicast;interleaved=0-1")) == RtspOutcome.OK)
+    val play = session.play()
+    check("Session: abc123\r\n" in wire(play))
+    check(session.accept(200, 4, emptyMap()) == RtspOutcome.OK)
+    check(session.phase == RtspPhase.PLAYING)
+    check(wire(session.teardown()).startsWith("TEARDOWN "))
+    check(session.accept(200, 5, emptyMap()) == RtspOutcome.OK && session.phase == RtspPhase.CLOSED)
+    val denied = RtspSession(origin,"u","p",false)
+    denied.describe(); check(denied.accept(401,1,mapOf("www-authenticate" to "Basic realm=\"cam\"")) == RtspOutcome.FAILED)
+    val basic = RtspSession(origin,"u","p",true)
+    basic.describe();check(basic.accept(401,1,mapOf("www-authenticate" to "Basic realm=\"cam\"")) == RtspOutcome.RETRY)
+    check("Authorization: Basic dTpw" in wire(basic.describe()))
+    check(basic.accept(401,2,mapOf("www-authenticate" to "Basic realm=\"cam\"")) == RtspOutcome.FAILED)
+    val bad = RtspSession(origin,"","",false)
+    bad.describe(); check(bad.accept(200,2,mapOf("content-type" to "application/sdp")) == RtspOutcome.FAILED)
+    val udp = RtspSession(origin,"","",false)
+    udp.describe(); check(udp.accept(200,1,mapOf("content-type" to "application/sdp")) == RtspOutcome.OK)
+    udp.setup(track); check(udp.accept(200,2,mapOf("session" to "a", "transport" to "RTP/AVP;unicast;server_port=5000-5001")) == RtspOutcome.FAILED)
+    check(runCatching { RtspSession("rtsp://camera.local/live","u","p",true) }.isFailure)
+    println("RTSP session fixtures passed")
+}
