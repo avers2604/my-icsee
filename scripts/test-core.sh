@@ -45,3 +45,5 @@ java -cp "$tmp/core-test.jar" myicsee.core.CameraSessionGateTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DvripJsonGuardTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.OnvifTransportPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.VideoEnginePolicyTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.HevcRtpTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.HevcRecoveryTestKt

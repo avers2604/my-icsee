@@ -6,15 +6,11 @@ import android.os.SystemClock
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
-import myicsee.core.PlaybackBufferPolicy
 import myicsee.core.VideoSessionMetrics
 
 /** Existing silent Media3 card preview; no new sockets, retries, or codec assumptions. */
@@ -33,12 +29,8 @@ internal class Media3CameraPlayer(
     override fun start(listener: CameraPlayer.Listener) {
         check(!used && !closed)
         used = true
-        val uri = requireNotNull(CameraStreamPolicy.playbackUri(profile))
-        val current = ExoPlayer.Builder(context)
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
-                .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(1,true))
-                .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build())
-            .build()
+        requireNotNull(CameraStreamPolicy.playbackUri(profile))
+        val current = Media3LiveFactory.player(context,1,true)
         player = current
         current.setVideoTextureView(texture)
         current.volume = 0f
@@ -67,10 +59,7 @@ internal class Media3CameraPlayer(
                 }
             }
         })
-        current.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true)
-            .setTimeoutMs(8000).setDebugLoggingEnabled(false)
-            .setSocketFactory(CameraSocketFactory(context,network,profile))
-            .createMediaSource(MediaItem.fromUri(uri)))
+        current.setMediaSource(Media3LiveFactory.source(context,network,profile))
         current.prepare()
         current.play()
     }

@@ -279,11 +279,7 @@ public final class CameraPreviewActivity extends Activity {
         if(uri==null||network==null||!network.equals(CameraReachability.network(this,playback))){failPrimary(uri==null?R.string.camera_preview_credentials:R.string.camera_preview_network);return;}
         retry.setEnabled(false);rendered=false;status.setText(R.string.camera_preview_connecting);
         try{
-            ExoPlayer current=new ExoPlayer.Builder(this)
-                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
-                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(dual?2:1,false))
-                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build())
-                .build();
+            ExoPlayer current=Media3LiveFactory.player(this,dual?2:1,false);
             player=current;current.setVideoSurfaceView(surface);refreshLensControls();
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
@@ -314,10 +310,7 @@ public final class CameraPreviewActivity extends Activity {
                     if(player==current)failPrimary(R.string.camera_preview_failed);
                 }
             });
-            RtspMediaSource source=new RtspMediaSource.Factory().setForceUseRtpTcp(true)
-                .setTimeoutMs(8000).setDebugLoggingEnabled(false)
-                .setSocketFactory(new CameraSocketFactory(this,network,playback))
-                .createMediaSource(MediaItem.fromUri(uri));
+            RtspMediaSource source=Media3LiveFactory.source(this,network,playback);
             current.setMediaSource(source);main.postDelayed(timeout,15000);
             current.prepare();current.play();
         }catch(RuntimeException failure){failPrimary(R.string.camera_preview_failed);}
@@ -328,10 +321,7 @@ public final class CameraPreviewActivity extends Activity {
         String uri=CameraStreamPolicy.playbackUri(secondary);
         if(uri==null){failSecond(R.string.camera_preview_credentials);return;}
         try{
-            ExoPlayer current=new ExoPlayer.Builder(this)
-                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,500,1000)
-                    .setTargetBufferBytes(PlaybackBufferPolicy.targetBytes(dual?2:1,false))
-                    .setPrioritizeTimeOverSizeThresholds(false).setBackBuffer(0,false).build()).build();
+            ExoPlayer current=Media3LiveFactory.player(this,dual?2:1,false);
             secondPlayer=current;secondRendered=false;current.setVideoSurfaceView(secondFrame.surface);
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
@@ -357,8 +347,7 @@ public final class CameraPreviewActivity extends Activity {
                 }
                 @Override public void onPlayerError(PlaybackException error){if(secondPlayer==current)failSecond(R.string.camera_preview_failed);}
             });
-            current.setMediaSource(new RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
-                .setDebugLoggingEnabled(false).setSocketFactory(new CameraSocketFactory(this,network,secondary)).createMediaSource(MediaItem.fromUri(uri)));
+            current.setMediaSource(Media3LiveFactory.source(this,network,secondary));
             secondStatus.setText(R.string.camera_preview_connecting);main.postDelayed(secondTimeout,15000);
             current.prepare();current.play();
         }catch(RuntimeException failure){failSecond(R.string.camera_preview_failed);}
