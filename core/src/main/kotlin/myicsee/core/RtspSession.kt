@@ -24,6 +24,7 @@ class RtspSession(origin: String, private val user: String, private val password
     private var cseq = 0
     private var pending: String? = null
     private var sessionId: String? = null
+    var sessionTimeoutSeconds=60;private set
     private var setupChannels=0
     private var audioConfigured=false
     private var challenged = false
@@ -84,6 +85,7 @@ class RtspSession(origin: String, private val user: String, private val password
         return next
     }
     fun play():RtspRequest {check(phase==RtspPhase.SETUP);return request("PLAY",origin)}
+    fun keepAlive():RtspRequest {check(phase==RtspPhase.PLAYING);return request("GET_PARAMETER",origin,"Content-Length: 0\r\n")}
     fun teardown():RtspRequest {check(phase==RtspPhase.SETUP||phase==RtspPhase.PLAYING);return request("TEARDOWN",origin)}
     private fun fail():RtspOutcome {phase=RtspPhase.FAILED;pending=null;auth=null;sessionId=null;return RtspOutcome.FAILED}
     /** Headers already parsed by RtspWireReader. Body/SDP validation is a separate admission step. */
@@ -107,9 +109,12 @@ class RtspSession(origin: String, private val user: String, private val password
                     if(sessionId!=id.groupValues[1])return fail()
                     audioConfigured=true
                 }
+                val seconds=id.groupValues[2].toIntOrNull() ?: 60
+                sessionTimeoutSeconds=if(setupChannels==0)seconds else minOf(sessionTimeoutSeconds,seconds)
                 sessionId=id.groupValues[1];phase=RtspPhase.SETUP
             }
             "PLAY"->phase=RtspPhase.PLAYING
+            "GET_PARAMETER"->{if(headers["session"]?.substringBefore(';')?.let{it!=sessionId}==true)return fail()}
             "TEARDOWN"->close()
             else->return fail()
         }

@@ -26,7 +26,8 @@ class HevcRtspPump(
         return r
     }
     fun run(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit):Int = run(maxFrames,null,onFrame)
-    fun run(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int {
+    fun run(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int = runTimed(maxFrames,onAudio,null,onFrame)
+    fun runTimed(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,nowMs:(()->Long)?,onFrame:(HevcTimedFrame)->Unit):Int {
         require(maxFrames in 1..300)
         check(!used);used=true
         checkActive()
@@ -59,16 +60,37 @@ class HevcRtspPump(
                     }
                     G711RtpDecoder(audio.payload,audio.codec,audioSsrc)
                 }else null
+                val playStarted=nowMs?.invoke()
                 send(session.play());if(accept(response())!=RtspOutcome.OK)fail()
+                val keep=playStarted?.let{RtspKeepAlive(session.sessionTimeoutSeconds,it)}
+                var keepPending=false
                 gate.finish(LoginResult.SUCCESS);loginActive=false
                 val assembler=HevcRtpAssembler();val recovery=HevcRecoveryGate();val clock=Rtp90kClock()
                 if(tracks.parameterSets.isNotEmpty())recovery.accept(HevcAccessUnit(0L,tracks.parameterSets,false))
                 var frames=0;var packets=0
-                while(frames<maxFrames){
+                while(frames<maxFrames || keepPending){
                     checkActive()
+                    if(keep!=null && nowMs!=null){
+                        val now=nowMs()
+                        when(keep.action(now)){
+                            KeepAliveAction.EXPIRED->fail()
+                            KeepAliveAction.SEND->if(frames<maxFrames){keep.sent(now);send(session.keepAlive());keepPending=true}
+                            KeepAliveAction.WAIT->Unit
+                        }
+                    }
                     if(++packets>65536)fail()
-                    val packet=reader.read() as? RtspWire.Packet ?: fail()
+                    val incoming=reader.read() ?: fail()
                     checkActive()
+                    if(keep!=null && nowMs!=null && keep.action(nowMs())==KeepAliveAction.EXPIRED)fail()
+                    if(incoming is RtspWire.Response){
+                        if(!keepPending || keep==null || nowMs==null || accept(incoming)!=RtspOutcome.OK || !keep.acknowledge(nowMs()))fail()
+                        keepPending=false;continue
+                    }
+                    val packet=incoming as? RtspWire.Packet ?: fail()
+                    if(frames>=maxFrames){
+                        if(packet.channel>1 && audioDecoder==null)fail()
+                        continue
+                    }
                     if(packet.channel==1 || packet.channel==3 && audioDecoder!=null)continue // RTCP is not interpreted yet.
                     if(packet.channel==2 && audioDecoder!=null){
                         val frame=audioDecoder.accept(packet.bytes)

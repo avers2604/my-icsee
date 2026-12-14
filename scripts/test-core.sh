@@ -54,3 +54,5 @@ java -cp "$tmp/core-test.jar" myicsee.core.HevcConfigTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HevcSdpConfigTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.G711LiveAudioTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HevcAudioSessionTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.LiveTimingTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.HevcKeepAliveTestKt

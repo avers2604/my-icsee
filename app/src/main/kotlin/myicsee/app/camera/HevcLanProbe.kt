@@ -47,7 +47,7 @@ internal class HevcLanProbe(context:Context, private val network:Network,
                 if(!active())throw IOException("Camera network unavailable")
                 val pump=HevcRtspPump(profile.endpoint,profile.user,profile.password,loginGate,
                     peer.getInputStream(),peer.getOutputStream(),::active)
-                val frames=pump.run(maxFrames,onAudio,onFrame)
+                val frames=pump.runTimed(maxFrames,onAudio,SystemClock::elapsedRealtime,onFrame)
                 onComplete()
                 return frames
             }
