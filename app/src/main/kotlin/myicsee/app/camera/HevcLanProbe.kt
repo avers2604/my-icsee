@@ -3,6 +3,7 @@ package myicsee.app.camera
 import android.content.Context
 import android.net.Network
 import android.os.SystemClock
+import android.os.Handler
 import android.view.Surface
 import java.io.IOException
 import java.net.Socket
@@ -57,10 +58,13 @@ internal class HevcLanProbe(context:Context, private val network:Network,
         }
     }
     /** One experimental hardware decoder at a time; no claim about concurrent Media3 capacity. */
-    fun runDecoded(surface:Surface,maxFrames:Int=60,audioOutput:ArchiveAudioOutput?=null,onOffset:((Long)->Unit)?=null):Int {
+    fun runDecoded(
+        surface:Surface,maxFrames:Int=60,audioOutput:ArchiveAudioOutput?=null,onOffset:((Long)->Unit)?=null,
+        onSize:((Int,Int)->Unit)?=null,renderHandler:Handler?=null,onRendered:(()->Unit)?=null
+    ):Int {
         val lease=decoderPool.acquire(this) ?: throw IOException("HEVC diagnostic decoder busy")
         try{
-            HevcSurfaceDecoder(surface,::current).use { decoder ->
+            HevcSurfaceDecoder(surface,::current,onSize,renderHandler,onRendered).use { decoder ->
                 // The caller must explicitly enable audio/focus on main before transferring ownership.
                 val audio=audioOutput?.takeIf{it.isEnabled}?.let{out->{frame:G711AudioFrame->out.writePcm(frame.samples)}}
                 runInternal(maxFrames,decoder::accept,audio,onOffset,decoder::finish)

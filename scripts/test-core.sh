@@ -58,3 +58,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.LiveTimingTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.HevcKeepAliveTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LiveResourceTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtcpObservationTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.DiagnosticPlaybackTestKt

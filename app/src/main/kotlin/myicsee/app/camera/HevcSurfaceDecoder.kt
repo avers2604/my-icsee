@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.SystemClock
+import android.os.Handler
 import android.view.Surface
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -13,7 +14,12 @@ import myicsee.core.HevcTimedFrame
 import myicsee.core.LiveRenderClock
 
 /** Finite diagnostic sink. All codec calls belong to the same worker. Surface remains caller-owned. */
-internal class HevcSurfaceDecoder(private val surface:Surface,private val active:()->Boolean):AutoCloseable {
+internal class HevcSurfaceDecoder(
+    private val surface:Surface,private val active:()->Boolean,
+    private val onSize:((Int,Int)->Unit)?=null,
+    private val renderHandler:Handler?=null,
+    private val onRendered:(()->Unit)?=null
+):AutoCloseable {
     private var codec:MediaCodec?=null
     private var config:ByteArray?=null
     private val info=MediaCodec.BufferInfo()
@@ -39,8 +45,12 @@ internal class HevcSurfaceDecoder(private val surface:Surface,private val active
         val next=MediaCodec.createByCodecName(name)
         try{
             checkActive();next.configure(format,surface,null,0);next.start()
+            if(renderHandler!=null && onRendered!=null){
+                next.setOnFrameRenderedListener({ _,_,_->onRendered.invoke() },renderHandler)
+            }
             codec=next;config=unit.configuration.copyOf()
-        }catch(e:Exception){runCatching{next.release()};throw e}
+        }catch(e:Exception){runCatching{next.stop()};runCatching{next.release()};throw e}
+        onSize?.invoke(metadata.width,metadata.height)
     }
     fun accept(frame:HevcTimedFrame){
         checkActive()
