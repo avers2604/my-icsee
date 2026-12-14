@@ -3,6 +3,8 @@ package myicsee.app.camera
 import android.content.Context
 import android.net.Network
 import android.os.SystemClock
+import android.view.Surface
+import java.util.concurrent.atomic.AtomicBoolean
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.Executors
@@ -22,7 +24,8 @@ internal class HevcLanProbe(context:Context, private val network:Network,
     private var used=false
     private val lock=Any()
     private fun current() = !closed && network==CameraReachability.network(context,profile)
-    fun run(maxFrames:Int=60,onFrame:(HevcTimedFrame)->Unit):Int {
+    fun run(maxFrames:Int=60,onFrame:(HevcTimedFrame)->Unit):Int = runInternal(maxFrames,onFrame){}
+    private fun runInternal(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit,onComplete:()->Unit):Int {
         synchronized(lock){check(!used && !closed);used=true}
         require(maxFrames in 1..300)
         val deadline=SystemClock.elapsedRealtime()+20_000L
@@ -43,13 +46,26 @@ internal class HevcLanProbe(context:Context, private val network:Network,
                 if(!active())throw IOException("Camera network unavailable")
                 val pump=HevcRtspPump(profile.endpoint,profile.user,profile.password,loginGate,
                     peer.getInputStream(),peer.getOutputStream(),::active)
-                return pump.run(maxFrames,onFrame)
+                val frames=pump.run(maxFrames,onFrame)
+                onComplete()
+                return frames
             }
         } finally {
             close()
             watchdog.shutdownNow()
         }
     }
+    /** One experimental hardware decoder at a time; no claim about concurrent Media3 capacity. */
+    fun runDecoded(surface:Surface,maxFrames:Int=60):Int {
+        if(!decoderSlot.compareAndSet(false,true))throw IOException("HEVC diagnostic decoder busy")
+        try{
+            HevcSurfaceDecoder(surface,::current).use { decoder ->
+                runInternal(maxFrames,decoder::accept,decoder::finish)
+                return decoder.releasedForRender
+            }
+        }finally{decoderSlot.set(false)}
+    }
+    companion object {private val decoderSlot=AtomicBoolean(false)}
     override fun close(){
         val old=synchronized(lock){closed=true;socket.also{socket=null}}
         runCatching{old?.close()}

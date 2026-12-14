@@ -52,6 +52,7 @@ class HevcRtspPump(
                 send(session.play());if(accept(response())!=RtspOutcome.OK)fail()
                 gate.finish(LoginResult.SUCCESS);loginActive=false
                 val assembler=HevcRtpAssembler();val recovery=HevcRecoveryGate();val clock=Rtp90kClock()
+                if(tracks.parameterSets.isNotEmpty())recovery.accept(HevcAccessUnit(0L,tracks.parameterSets,false))
                 var frames=0;var packets=0
                 while(frames<maxFrames){
                     checkActive()

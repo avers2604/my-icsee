@@ -1,0 +1,94 @@
+package myicsee.app.camera
+
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.SystemClock
+import android.view.Surface
+import java.io.IOException
+import java.nio.ByteBuffer
+import myicsee.core.HevcConfig
+import myicsee.core.HevcRtpAssembler
+import myicsee.core.HevcTimedFrame
+
+/** Finite diagnostic sink. All codec calls belong to the same worker. Surface remains caller-owned. */
+internal class HevcSurfaceDecoder(private val surface:Surface,private val active:()->Boolean):AutoCloseable {
+    private var codec:MediaCodec?=null
+    private var config:ByteArray?=null
+    private val info=MediaCodec.BufferInfo()
+    private var lastPts=0L
+    var submitted=0;private set
+    var releasedForRender=0;private set
+    private fun checkActive(){if(!active() || !surface.isValid)throw IOException("HEVC decoder cancelled")}
+    private fun configure(frame:HevcTimedFrame){
+        release()
+        checkActive()
+        val unit=frame.unit
+        if(!unit.key)throw IOException("HEVC key frame required")
+        val metadata=HevcConfig.fromAnnexB(unit.configuration) ?: throw IOException("Unsupported HEVC configuration")
+        val profile=if(metadata.profile==1)MediaCodecInfo.CodecProfileLevel.HEVCProfileMain else MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
+        val name=HevcDecoderProbe.hardwareDecoder(metadata.codedWidth,metadata.codedHeight,null,profile) ?: throw IOException("No hardware HEVC decoder")
+        val format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC,metadata.codedWidth,metadata.codedHeight).apply{
+            setInteger(MediaFormat.KEY_PROFILE,profile)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,HevcRtpAssembler.LIMIT)
+            setByteBuffer("csd-0",ByteBuffer.wrap(unit.configuration.copyOf()))
+        }
+        val next=MediaCodec.createByCodecName(name)
+        try{
+            checkActive();next.configure(format,surface,null,0);next.start()
+            codec=next;config=unit.configuration.copyOf()
+        }catch(e:Exception){runCatching{next.release()};throw e}
+    }
+    fun accept(frame:HevcTimedFrame){
+        checkActive()
+        val unit=frame.unit
+        require(unit.bytes.size in 1..HevcRtpAssembler.LIMIT && frame.ptsUs>=0)
+        if(codec==null || unit.reconfigure || config?.contentEquals(unit.configuration)!=true)configure(frame)
+        val current=checkNotNull(codec);val deadline=SystemClock.elapsedRealtime()+1500
+        while(SystemClock.elapsedRealtime()<deadline){
+            checkActive()
+            val index=current.dequeueInputBuffer(10000L)
+            if(index>=0){
+                val input=current.getInputBuffer(index) ?: throw IOException("HEVC input unavailable")
+                input.clear();if(input.remaining()<unit.bytes.size)throw IOException("HEVC input limit")
+                input.put(unit.bytes);current.queueInputBuffer(index,0,unit.bytes.size,frame.ptsUs,0)
+                lastPts=maxOf(lastPts,frame.ptsUs);submitted++;drain(current,0L);return
+            }
+            drain(current,0L)
+        }
+        throw IOException("HEVC input timeout")
+    }
+    private fun drain(current:MediaCodec,waitUs:Long):Boolean{
+        var wait=waitUs
+        repeat(64){
+            checkActive();val index=current.dequeueOutputBuffer(info,wait);wait=0L
+            if(index==MediaCodec.INFO_TRY_AGAIN_LATER)return false
+            if(index<0)return@repeat
+            val eos=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
+            val render=info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0 && (!eos || info.size>0)
+            current.releaseOutputBuffer(index,render)
+            if(render)releasedForRender++
+            if(eos)return true
+        }
+        return false
+    }
+    fun finish(){
+        val current=codec ?: return
+        val deadline=SystemClock.elapsedRealtime()+2000
+        var sent=false
+        while(SystemClock.elapsedRealtime()<deadline){
+            checkActive()
+            if(!sent){
+                val index=current.dequeueInputBuffer(10000L)
+                if(index>=0){current.queueInputBuffer(index,0,0,lastPts+1,MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true}
+            }
+            if(drain(current,10000L))return
+        }
+        throw IOException("HEVC output timeout")
+    }
+    private fun release(){
+        val old=codec;codec=null;config=null
+        if(old!=null){runCatching{old.stop()};runCatching{old.release()}}
+    }
+    override fun close(){release()}
+}

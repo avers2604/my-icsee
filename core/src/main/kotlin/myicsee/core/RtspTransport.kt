@@ -49,7 +49,7 @@ class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
 }
 
 class RtspTrack(val payload:Int,val codec:String,val clock:Int,val control:String)
-class HevcTracks(val video:RtspTrack,val audio:RtspTrack?)
+class HevcTracks(val video:RtspTrack,val audio:RtspTrack?,val parameterSets:List<ByteArray> = emptyList())
 
 /** Strict subset: one H265/90000 video, optional mono PCMA/PCMU, no DONL or foreign authority. */
 object HevcSdp {
@@ -83,6 +83,7 @@ object HevcSdp {
         val media=mutableListOf<MutableList<String>>()
         for(row in rows){ if(row.startsWith("m=")){if(media.size>=4)return null;media.add(mutableListOf(row))}else if(media.isNotEmpty())media.last().add(row) }
         var video:RtspTrack?=null;var audio:RtspTrack?=null
+        val sets=linkedMapOf<Int,ByteArray>()
         for(section in media){
             val fields=section.first().removePrefix("m=").split(' ')
             if(fields.size!=4 || fields[2]!="RTP/AVP" || fields[1].toIntOrNull() !in 0..65535)return null
@@ -102,7 +103,15 @@ object HevcSdp {
                         for(param in fmt[0].removePrefix(prefix).split(';')){
                             val pair=param.trim().split('=',limit=2); if(pair.size!=2)return null
                             val key=pair[0].lowercase(Locale.ROOT); if(!seen.add(key))return null
-                            if(key !in setOf("sprop-max-don-diff","tx-mode") || key=="sprop-max-don-diff" && pair[1]!="0" || key=="tx-mode" && pair[1]!="SRST")return null
+                            when(key){
+                                "sprop-max-don-diff"->if(pair[1]!="0")return null
+                                "tx-mode"->if(pair[1]!="SRST")return null
+                                "sprop-vps","sprop-sps","sprop-pps"->{
+                                    val type=when(key){"sprop-vps"->32;"sprop-sps"->33;else->34}
+                                    sets[type]=HevcConfig.sprop(pair[1],type) ?: return null
+                                }
+                                else->return null
+                            }
                         }
                     }
                     video=RtspTrack(pt,"H265",90000,url)
@@ -118,7 +127,9 @@ object HevcSdp {
         }
         val v=video ?: return null
         if(audio?.control==v.control)return null
-        return HevcTracks(v,audio)
+        val config=if(sets.isEmpty())emptyList() else (32..34).map{sets[it] ?: return null}
+        if(config.isNotEmpty() && HevcConfig.fromNals(config)==null)return null
+        return HevcTracks(v,audio,config)
     }
 }
 
