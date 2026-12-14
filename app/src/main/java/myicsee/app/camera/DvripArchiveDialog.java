@@ -10,6 +10,7 @@ import java.util.Locale;
 import myicsee.app.R;
 import myicsee.core.ArchiveBrowse;
 import myicsee.core.ArchiveUiPolicy;
+import myicsee.core.ThumbnailRequestGate;
 import android.graphics.Bitmap;
 
 /** Read-only SD catalogue, one camera-local day, explicit credentials and cancel. */
@@ -22,6 +23,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     private ArchiveExportDialog exporter;
     private AlertDialog overlap;
     private final java.util.LinkedHashMap<ImageView,Bitmap> thumbnails=new java.util.LinkedHashMap<>();
+    private final ThumbnailRequestGate thumbnailRequests=new ThumbnailRequestGate();
     private Integer eventChannel;private boolean fromEvent;
     DvripArchiveDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
     DvripArchiveDialog(Activity activity,CameraProfile camera,LocalDate initialDay,Integer channel){
@@ -186,6 +188,7 @@ final class DvripArchiveDialog implements AutoCloseable {
     }
     private void openAt(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,int second,String u,String p){
         if(closed||activity.isFinishing())return;
+        thumbnailRequests.invalidate();
         if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
         java.time.LocalDateTime start=entry.begin.isAfter(day.atStartOfDay())?entry.begin:day.atStartOfDay();
         int initial=second<0?0:(int)Math.max(0,java.time.Duration.between(start,day.atStartOfDay().plusSeconds(second)).getSeconds());
@@ -206,15 +209,22 @@ final class DvripArchiveDialog implements AutoCloseable {
         if(!thumbnails.containsKey(view)&&thumbnails.size()>=ArchiveBrowse.THUMBNAIL_COUNT){
             Toast.makeText(activity,R.string.archive_thumbnail_limit,Toast.LENGTH_SHORT).show();return;
         }
+        thumbnailRequests.invalidate();
         if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
+        ThumbnailRequestGate.Ticket ticket=thumbnailRequests.begin();
         exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,0,bitmap->{
-            if(closed||activity.isFinishing()){bitmap.recycle();return;}
+            if(!thumbnailRequests.complete(ticket)||closed||activity.isFinishing()||
+                bitmap.getAllocationByteCount()>ArchiveBrowse.THUMBNAIL_ALLOCATION_BYTES||
+                (!thumbnails.containsKey(view)&&thumbnails.size()>=ArchiveBrowse.THUMBNAIL_COUNT)){
+                bitmap.recycle();return;
+            }
             Bitmap old=thumbnails.put(view,bitmap);
             view.setImageBitmap(bitmap);view.setVisibility(android.view.View.VISIBLE);
             if(old!=null)old.recycle();
         });exporter.show();
     }
     private void clearThumbnails(){
+        if(thumbnailRequests.invalidate()&&exporter!=null){exporter.close();exporter=null;}
         for(java.util.Map.Entry<ImageView,Bitmap> item:thumbnails.entrySet()){
             item.getKey().setImageDrawable(null);item.getKey().setVisibility(android.view.View.GONE);item.getValue().recycle();
         }

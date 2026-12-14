@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.SystemBarStyle
 import myicsee.core.HomePolicy
+import myicsee.core.FrameRetention
 import myicsee.core.HomeTheme
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -149,6 +150,9 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
     var approved by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf<SavedCamera?>(null) }
     val stills=remember(previewEpoch){mutableStateMapOf<PreviewKey,PreviewStill>()}
+    val retention=remember(previewEpoch){FrameRetention<PreviewKey>(8,4L*1024*1024)}
+    // Do not recycle published Compose bitmaps: a previous draw can still hold them.
+    DisposableEffect(stills){onDispose{stills.clear();retention.clear()}}
     var activePreview by remember(previewEpoch){mutableStateOf<PreviewRequest?>(null)}
     val failedPreviews=remember(previewEpoch){mutableStateMapOf<PreviewKey,Boolean>()}
     var autoTarget by remember(previewEpoch){mutableStateOf<PreviewKey?>(null)}
@@ -229,7 +233,7 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                     Tab(selected=page==index,enabled=!busy,onClick={
                         if(page!=index&&!busy){
                             if(page==1){clearSetup();cameras=emptyList();searched=false}
-                            activePreview=null;autoTarget=null;stills.clear();failedPreviews.clear()
+                            activePreview=null;autoTarget=null;stills.clear();retention.clear();failedPreviews.clear()
                             model.navigate(index)
                         }
                     },text={Text(stringResource(label),maxLines=1,overflow=TextOverflow.Ellipsis)})
@@ -305,8 +309,16 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                                                         failedPreviews[k]=true
                                                         if(autoTarget==k)autoTarget=null
                                                     }else{
-                                                        stills[k]=PreviewStill(bitmap,System.currentTimeMillis())
-                                                        failedPreviews.remove(k)
+                                                        val evicted=retention.admit(k,bitmap.allocationByteCount.toLong())
+                                                        if(evicted==null){
+                                                            bitmap.recycle()
+                                                            failedPreviews[k]=true
+                                                            if(autoTarget==k)autoTarget=null
+                                                        }else{
+                                                            evicted.forEach{stills.remove(it)}
+                                                            stills[k]=PreviewStill(bitmap,System.currentTimeMillis())
+                                                            failedPreviews.remove(k)
+                                                        }
                                                     }
                                                 }else bitmap?.recycle()
                                             }
@@ -501,7 +513,7 @@ private fun CameraScreen(model: HomeViewModel, theme:HomeTheme, host:MainActivit
                     remove = null
                     operation { ticket ->
                         if (model.delete(ticket,record.id)) {
-                            stills.keys.filter{it.id==record.id}.forEach{stills.remove(it)}
+                            stills.keys.filter{it.id==record.id}.forEach{stills.remove(it);retention.remove(it)}
                             failedPreviews.keys.filter{it.id==record.id}.forEach{failedPreviews.remove(it)}
                             model.refreshSaved(ticket)
                         } else model.report(ticket,R.string.save_error)

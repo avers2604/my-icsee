@@ -171,7 +171,11 @@ internal class ArchiveExportDialog @JvmOverloads constructor(
         val retriever=MediaMetadataRetriever()
         return try{
             retriever.setDataSource(file.absolutePath)
-            retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,320,180)
+            retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,320,180)?.let{frame->
+                if(frame.width in 1..320 && frame.height in 1..180 &&
+                    frame.allocationByteCount in 1..ArchiveBrowse.THUMBNAIL_ALLOCATION_BYTES)frame
+                else{frame.recycle();null}
+            }
         }catch(e:Exception){null}finally{runCatching{retriever.release()}}
     }
     override fun close(){
