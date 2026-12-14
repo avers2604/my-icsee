@@ -9,6 +9,7 @@ import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import myicsee.core.G711AudioFrame
 import myicsee.core.HevcRtspPump
 import myicsee.core.HevcTimedFrame
 import myicsee.core.LoginGate
@@ -25,7 +26,7 @@ internal class HevcLanProbe(context:Context, private val network:Network,
     private val lock=Any()
     private fun current() = !closed && network==CameraReachability.network(context,profile)
     fun run(maxFrames:Int=60,onFrame:(HevcTimedFrame)->Unit):Int = runInternal(maxFrames,onFrame){}
-    private fun runInternal(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit,onComplete:()->Unit):Int {
+    private fun runInternal(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit,onAudio:((G711AudioFrame)->Unit)?=null,onComplete:()->Unit):Int {
         synchronized(lock){check(!used && !closed);used=true}
         require(maxFrames in 1..300)
         val deadline=SystemClock.elapsedRealtime()+20_000L
@@ -46,7 +47,7 @@ internal class HevcLanProbe(context:Context, private val network:Network,
                 if(!active())throw IOException("Camera network unavailable")
                 val pump=HevcRtspPump(profile.endpoint,profile.user,profile.password,loginGate,
                     peer.getInputStream(),peer.getOutputStream(),::active)
-                val frames=pump.run(maxFrames,onFrame)
+                val frames=pump.run(maxFrames,onAudio,onFrame)
                 onComplete()
                 return frames
             }
@@ -56,14 +57,16 @@ internal class HevcLanProbe(context:Context, private val network:Network,
         }
     }
     /** One experimental hardware decoder at a time; no claim about concurrent Media3 capacity. */
-    fun runDecoded(surface:Surface,maxFrames:Int=60):Int {
+    fun runDecoded(surface:Surface,maxFrames:Int=60,audioOutput:ArchiveAudioOutput?=null):Int {
         if(!decoderSlot.compareAndSet(false,true))throw IOException("HEVC diagnostic decoder busy")
         try{
             HevcSurfaceDecoder(surface,::current).use { decoder ->
-                runInternal(maxFrames,decoder::accept,decoder::finish)
+                // The caller must explicitly enable audio/focus on main before transferring ownership.
+                val audio=audioOutput?.takeIf{it.isEnabled}?.let{out->{frame:G711AudioFrame->out.writePcm(frame.samples)}}
+                runInternal(maxFrames,decoder::accept,audio,decoder::finish)
                 return decoder.releasedForRender
             }
-        }finally{decoderSlot.set(false)}
+        }finally{try{audioOutput?.close()}finally{decoderSlot.set(false)}}
     }
     companion object {private val decoderSlot=AtomicBoolean(false)}
     override fun close(){

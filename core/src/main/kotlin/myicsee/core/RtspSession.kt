@@ -13,7 +13,7 @@ class RtspRequest internal constructor(private val wire: String) {
     override fun toString() = "RtspRequest(redacted)"
 }
 
-/** Single video track, one outstanding request; caller owns a bound socket and all deadlines. */
+/** Video and optional audio track, one outstanding request; caller owns a bound socket and all deadlines. */
 class RtspSession(origin: String, private val user: String, private val password: String,
                   private val allowBasic: Boolean = false, private val nonceSource: () -> String = {
                       ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -24,6 +24,8 @@ class RtspSession(origin: String, private val user: String, private val password
     private var cseq = 0
     private var pending: String? = null
     private var sessionId: String? = null
+    private var setupChannels=0
+    private var audioConfigured=false
     private var challenged = false
     private var auth: Auth? = null
     private var count = 0
@@ -74,6 +76,13 @@ class RtspSession(origin: String, private val user: String, private val password
         val u=requireNotNull(endpoint(track));require(u.host==root.host && port(u)==port(root))
         return request("SETUP",u.toASCIIString(),"Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
     }
+    fun setupAudio(track:String):RtspRequest {
+        check(phase==RtspPhase.SETUP && !audioConfigured)
+        val u=requireNotNull(endpoint(track));require(u.host==root.host && port(u)==port(root))
+        val next=request("SETUP",u.toASCIIString(),"Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\n")
+        setupChannels=2
+        return next
+    }
     fun play():RtspRequest {check(phase==RtspPhase.SETUP);return request("PLAY",origin)}
     fun teardown():RtspRequest {check(phase==RtspPhase.SETUP||phase==RtspPhase.PLAYING);return request("TEARDOWN",origin)}
     private fun fail():RtspOutcome {phase=RtspPhase.FAILED;pending=null;auth=null;sessionId=null;return RtspOutcome.FAILED}
@@ -92,7 +101,12 @@ class RtspSession(origin: String, private val user: String, private val password
                 val id=Regex("([A-Za-z0-9._-]{1,128})(?:;timeout=([0-9]{1,4}))?").matchEntire(headers["session"] ?: "") ?: return fail()
                 if(id.groupValues[2].isNotEmpty() && id.groupValues[2].toInt() !in 1..3600)return fail()
                 val transport=headers["transport"] ?: return fail()
-                if(!transport.matches(Regex("RTP/AVP/TCP;unicast;interleaved=0-1(?:;ssrc=[0-9A-Fa-f]{8})?",RegexOption.IGNORE_CASE)))return fail()
+                val pair=setupChannels.toString()+"-"+(setupChannels+1)
+                if(!transport.matches(Regex("RTP/AVP/TCP;unicast;interleaved="+pair+"(?:;ssrc=[0-9A-Fa-f]{8})?",RegexOption.IGNORE_CASE)))return fail()
+                if(setupChannels==2){
+                    if(sessionId!=id.groupValues[1])return fail()
+                    audioConfigured=true
+                }
                 sessionId=id.groupValues[1];phase=RtspPhase.SETUP
             }
             "PLAY"->phase=RtspPhase.PLAYING

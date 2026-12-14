@@ -6,7 +6,7 @@ import java.io.OutputStream
 
 class HevcTimedFrame(val unit:HevcDecodeUnit,val ptsUs:Long)
 
-/** Single-owner, single video track experimental pump. No sockets created here.
+/** Single-owner, video and opt-in audio experimental pump. No sockets created here.
  * Caller must provide one approved connection, read/write deadlines, cancellation and a shared per-device login gate.
  */
 class HevcRtspPump(
@@ -14,7 +14,7 @@ class HevcRtspPump(
     private val gate:LoginGate, input:InputStream, private val output:OutputStream,
     private val active:()->Boolean
 ) {
-    private val reader=RtspWireReader(input,setOf(0,1))
+    private val reader=RtspWireReader(input,setOf(0,1,2,3))
     private var used=false
     private fun fail():Nothing=throw IOException("HEVC RTSP session failed")
     private fun checkActive(){if(!active())fail()}
@@ -25,7 +25,8 @@ class HevcRtspPump(
         checkActive()
         return r
     }
-    fun run(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit):Int {
+    fun run(maxFrames:Int,onFrame:(HevcTimedFrame)->Unit):Int = run(maxFrames,null,onFrame)
+    fun run(maxFrames:Int,onAudio:((G711AudioFrame)->Unit)?,onFrame:(HevcTimedFrame)->Unit):Int {
         require(maxFrames in 1..300)
         check(!used);used=true
         checkActive()
@@ -49,6 +50,15 @@ class HevcRtspPump(
                 var ssrc=setup.headers["transport"]?.let{
                     Regex("(?:^|;)ssrc=([0-9a-f]{8})(?:;|$)",RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1)?.toLongOrNull(16)
                 }
+                val audio=if(onAudio!=null)tracks.audio else null
+                val audioDecoder=if(audio!=null){
+                    send(session.setupAudio(audio.control))
+                    val audioSetup=response();if(accept(audioSetup)!=RtspOutcome.OK)fail()
+                    val audioSsrc=audioSetup.headers["transport"]?.let{
+                        Regex("(?:^|;)ssrc=([0-9a-f]{8})(?:;|$)",RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1)?.toLongOrNull(16)
+                    }
+                    G711RtpDecoder(audio.payload,audio.codec,audioSsrc)
+                }else null
                 send(session.play());if(accept(response())!=RtspOutcome.OK)fail()
                 gate.finish(LoginResult.SUCCESS);loginActive=false
                 val assembler=HevcRtpAssembler();val recovery=HevcRecoveryGate();val clock=Rtp90kClock()
@@ -59,7 +69,12 @@ class HevcRtspPump(
                     if(++packets>65536)fail()
                     val packet=reader.read() as? RtspWire.Packet ?: fail()
                     checkActive()
-                    if(packet.channel==1)continue // RTCP is intentionally not interpreted in this prototype.
+                    if(packet.channel==1 || packet.channel==3 && audioDecoder!=null)continue // RTCP is not interpreted yet.
+                    if(packet.channel==2 && audioDecoder!=null){
+                        val frame=audioDecoder.accept(packet.bytes)
+                        if(frame!=null && frames>0){checkActive();onAudio?.invoke(frame);checkActive()}
+                        continue
+                    }
                     if(packet.channel!=0 || packet.bytes.size<14)fail()
                     val observed=(8..11).fold(0L){n,i->(n shl 8) or (packet.bytes[i].toLong() and 255)}
                     val parsed=HevcRtpPacket.parse(packet.bytes,tracks.video.payload,ssrc ?: observed) ?: fail()
@@ -75,7 +90,7 @@ class HevcRtspPump(
                     checkActive()
                     when(val next=reader.read()){
                         is RtspWire.Response->{if(accept(next)!=RtspOutcome.OK)fail();return frames}
-                        is RtspWire.Packet->Unit
+                        is RtspWire.Packet->if(next.channel>1 && audioDecoder==null)fail() else Unit
                         null->fail()
                     }
                 }

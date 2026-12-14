@@ -81,12 +81,16 @@ internal class ArchiveAudioOutput(
     /** Decode worker: drop unwritten tail instead of blocking the video transport. */
     fun write(bytes: ByteArray) {
         if (!enabled || closed || bytes.size !in 1..G711ArchiveAudio.MAX_PACKET) return
+        writePcm(G711ArchiveAudio.decodeBlock(bytes))
+    }
+    /** Shared PCM16 output path for the explicitly enabled live diagnostic audio. */
+    fun writePcm(samples: ShortArray) {
+        if (!enabled || closed || samples.size !in 1..G711ArchiveAudio.MAX_PACKET) return
         var failed = false
         synchronized(lock) {
             if(!enabled || closed) return
             try {
                 val current = track ?: createTrack().also { track=it }
-                val samples = G711ArchiveAudio.decodeBlock(bytes)
                 val written = current.write(samples,0,samples.size,AudioTrack.WRITE_NON_BLOCKING)
                 if(written<0) error("Archive audio write failed")
             } catch(e: Exception) {
