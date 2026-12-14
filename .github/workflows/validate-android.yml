@@ -49,6 +49,8 @@ jobs:
           if [ -f "$report" ]; then cat "$report"; fi
       - name: Test dependency audit parser
         run: python3 -m unittest discover -s scripts -p 'test_audit_runtime_deps.py' -v
+      - name: Test local performance probe
+        run: python3 -m unittest discover -s scripts -p 'test_perf_probe.py' -v
       - name: Check resolved runtime dependencies against OSV
         run: |
           gradle --no-daemon :app:writeRuntimeInventory
