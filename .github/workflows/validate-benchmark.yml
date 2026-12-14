@@ -63,6 +63,8 @@ jobs:
             macrobenchmark/build/reports/dependencies/benchmark-test.cdx.json
           if-no-files-found: error
           retention-days: 30
+      - name: Trace Wire dependency selection before audit
+        run: gradle --no-daemon -PenableBenchmarks=true :macrobenchmark:dependencyInsight --configuration benchmarkRuntimeClasspath --dependency com.squareup.wire
       - name: Audit benchmark dependencies
         run: |
           python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/benchmark-maven.txt

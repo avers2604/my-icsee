@@ -1,0 +1,59 @@
+name: Untrusted dependency integrity candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/dependency-candidates.yml'
+      - 'scripts/dependency-candidates.init.gradle'
+      - 'scripts/*dependency_candidates.py'
+permissions:
+  contents: read
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test candidate validators
+        run: python3 -m unittest discover -s scripts -p 'test_dependency_candidates.py' -v
+      - name: Require clean candidate generation workspace
+        run: |
+          test ! -e app/gradle.lockfile
+          test ! -e gradle/verification-metadata.xml
+      - name: Resolve runtime versions and candidate locks
+        run: gradle --no-daemon -I scripts/dependency-candidates.init.gradle --write-locks :app:writeRuntimeInventory
+      - name: Audit runtime inventory before collecting hashes
+        run: python3 scripts/audit_runtime_deps.py app/build/reports/dependencies/runtime-maven.txt
+      - name: Collect untrusted SHA-256 metadata (no APK)
+        run: gradle --no-daemon -I scripts/dependency-candidates.init.gradle --write-verification-metadata sha256 help
+      - name: Validate candidate files
+        run: |
+          python3 scripts/dependency_candidates.py app/gradle.lockfile app/build/reports/dependencies/debug-maven.txt app/build/reports/dependencies/release-maven.txt gradle/verification-metadata.xml
+      - name: Stage explicitly untrusted candidate review files
+        run: |
+          mkdir -p build/integrity-candidates
+          cp app/gradle.lockfile build/integrity-candidates/app-gradle.lockfile.candidate
+          cp gradle/verification-metadata.xml build/integrity-candidates/verification-metadata.xml.candidate
+          cp app/build/reports/dependencies/debug-maven.txt app/build/reports/dependencies/release-maven.txt build/integrity-candidates/
+          printf 'UNTRUSTED CANDIDATES - independent artifact provenance review required\nCommit: %s\nGradle: 8.9\nLock scope: debug/release app runtime only\n' "$GITHUB_SHA" > build/integrity-candidates/README.txt
+      - name: Publish candidates for manual review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: untrusted-integrity-candidates
+          path: build/integrity-candidates/
+          if-no-files-found: error
+          retention-days: 30

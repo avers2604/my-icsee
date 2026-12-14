@@ -1,0 +1,10 @@
+// Candidate-only locking, enabled only by explicitly supplying this init script.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.configurations.configureEach { configuration ->
+            if (configuration.name in ['debugRuntimeClasspath', 'releaseRuntimeClasspath']) {
+                configuration.resolutionStrategy.activateDependencyLocking()
+            }
+        }
+    }
+}
