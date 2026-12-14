@@ -1,0 +1,52 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import java.security.MessageDigest
+import java.nio.file.Files
+
+// Opt-in review task: resolves POM metadata using the same configured repositories as Gradle.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.tasks.register('collectRuntimePoms') { task ->
+            task.group = 'verification'
+            task.doLast {
+                def ids = ['debugRuntimeClasspath','releaseRuntimeClasspath'].collectMany { name ->
+                    def result = project.configurations.getByName(name).incoming.resolutionResult
+                    if (result.allDependencies.any { it instanceof UnresolvedDependencyResult }) {
+                        throw new GradleException('Unresolved runtime inventory')
+                    }
+                    result.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }
+                }.unique()
+                if (ids.isEmpty() || ids.size() > 1000) throw new GradleException('Invalid runtime component count')
+                def output = project.layout.buildDirectory.dir('reports/license-poms').get().asFile
+                project.delete(output)
+                output.mkdirs()
+                def result = project.dependencies.createArtifactResolutionQuery()
+                    .forComponents(ids)
+                    .withArtifacts(MavenModule, MavenPomArtifact)
+                    .execute()
+                def copied = 0
+                result.resolvedComponents.each { component ->
+                    def id = component.id
+                    if (!(id instanceof ModuleComponentIdentifier) || !ids.contains(id)) {
+                        throw new GradleException('Unexpected POM component')
+                    }
+                    def poms = component.getArtifacts(MavenPomArtifact).findAll { it instanceof ResolvedArtifactResult }
+                    if (poms.size() == 1) {
+                        def file = poms[0].file
+                        if (file.length() > 0 && file.length() <= 1024*1024) {
+                            def coord = id.group + ':' + id.module + ':' + id.version
+                            def name = MessageDigest.getInstance('SHA-256').digest(coord.getBytes('UTF-8')).encodeHex().toString()+'.pom'
+                            Files.copy(file.toPath(), new File(output, name).toPath())
+                            copied++
+                        }
+                    }
+                }
+                if (copied == 0) throw new GradleException('No POM metadata available')
+                println('POM metadata collected: ' + copied + '/' + ids.size() + '; missing entries require review')
+            }
+        }
+    }
+}
