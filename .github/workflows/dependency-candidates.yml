@@ -7,6 +7,12 @@ on:
       - '.github/workflows/dependency-candidates.yml'
       - 'scripts/dependency-candidates.init.gradle'
       - 'scripts/*dependency_candidates.py'
+      - 'app/build.gradle.kts'
+      - 'core/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
 permissions:
   contents: read
 jobs:

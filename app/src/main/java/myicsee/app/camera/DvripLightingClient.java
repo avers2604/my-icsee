@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.Network;
 import android.os.*;
 import myicsee.core.DvripAttemptGuard;
+import myicsee.core.TalkDrain;
 import myicsee.core.ChannelPolicy;
 import myicsee.core.AlarmWire;
 import myicsee.core.ArchivePlaybackWire;
@@ -71,8 +72,10 @@ final class DvripLightingClient implements AutoCloseable {
         InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
         if(peer==null)throw new IOException("Invalid DVRIP address");
         Socket s=network.getSocketFactory().createSocket();own(s);
-        Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000);
+        Runnable deadline=this::close;
         try{
+            if(!main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000))
+                throw new IOException("Session deadline unavailable");
             check(network);s.connect(new InetSocketAddress(peer,34567),2500);
             s.setSoTimeout(2500);check(network);
             JSONObject login=new JSONObject().put("EncryptType","MD5").put("LoginType","DVRIP-Web")
@@ -424,16 +427,14 @@ final class DvripLightingClient implements AutoCloseable {
                 throw new IOException("Talk claim rejected");
             check(network);
             DvripTalkCapture current=new DvripTalkCapture(context);capture=current;
+            TalkDrain drain=null;
             try{
                 if(closed)throw new IOException("Talk cancelled");
                 sendPacket(s,DvripTalkWire.control(sid,false));
                 current.start();listener.recording();
-                // Drain incoming audio/acks without storing or playing them.
-                Thread drain=new Thread(()->{
-                    byte[] discard=new byte[4096];
-                    try{while(!closed){try{if(s.getInputStream().read(discard)<0){close();break;}}
-                    catch(SocketTimeoutException wait){}}}catch(IOException end){close();}
-                },"MyICSee-talk-drain");drain.setDaemon(true);drain.start();
+                // The talk worker owns termination and joins the read side after socket close.
+                drain=new TalkDrain(s,this::close);
+                drain.start();
                 long start=SystemClock.elapsedRealtime(),end=start+8000;
                 int sent=0;
                 while(!closed&&sent<DvripTalkWire.MAX_PACKETS&&SystemClock.elapsedRealtime()<end){
@@ -449,7 +450,12 @@ final class DvripLightingClient implements AutoCloseable {
                     }finally{java.util.Arrays.fill(pcm,(short)0);}
                 }
                 return sent;
-            }finally{current.close();capture=null;}
+            }finally{
+                try{current.close();}finally{
+                    capture=null;
+                    if(drain!=null)drain.close();
+                }
+            }
         });
     }
     @Override public synchronized void close(){
