@@ -1,0 +1,42 @@
+name: GPUI Android exact candidate audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'experiments/gpui-android/review_lock.py'
+      - 'experiments/gpui-android/test_review_lock.py'
+      - '.github/workflows/gpui-android-lock-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: experiments/gpui-android
+    env:
+      GPUI_REVIEW_ARCHIVE: ${{runner.temp}}/gpui-review.zip
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Retrieve exact prior review artifact
+        env:
+          GH_TOKEN: ${{github.token}}
+        run: |
+          set -euo pipefail
+          gh api repos/avers2604/my-icsee/actions/artifacts/16931504259/zip > "$GPUI_REVIEW_ARCHIVE"
+      - run: python3 -m unittest -v test_review_lock
+      - name: Query OSV for the verified Android graph
+        run: python3 review_lock.py "$GPUI_REVIEW_ARCHIVE" review/audit.json --osv
+      - name: Publish read-only review evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gpui-android-exact-audit
+          path: experiments/gpui-android/review/
+          if-no-files-found: warn
+          retention-days: 30
