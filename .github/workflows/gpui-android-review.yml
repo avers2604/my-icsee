@@ -1,0 +1,69 @@
+name: Isolated Android GPUI source and dependency review
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'experiments/gpui-android/**'
+      - '.github/workflows/gpui-android-review.yml'
+permissions:
+  contents: read
+jobs:
+  source-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/gpui-android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_policy
+      - run: python3 policy.py android/app/src/main/AndroidManifest.xml
+      - name: Test synthetic state without third-party dependencies
+        run: |
+          rustc --edition=2021 --test src/state.rs -o "$RUNNER_TEMP/gpui-state"
+          "$RUNNER_TEMP/gpui-state"
+  resolve-review:
+    needs: source-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/gpui-android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Resolve Android candidate without compiling dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p review
+          rustc --version --verbose > review/toolchain.txt
+          cargo --version >> review/toolchain.txt
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 --filter-platform aarch64-linux-android > review/metadata.json
+          cp Cargo.lock review/Cargo.lock
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("review/metadata.json").read_text())
+          ids = {n["id"] for n in data["resolve"]["nodes"]}
+          packages = [p for p in data["packages"] if p["id"] in ids]
+          core = [p for p in packages if p["name"] in ("gpui", "gpui-pre")]
+          if len(core) != 1 or (core[0]["name"], core[0]["version"]) != ("gpui-pre", "0.3.4"):
+              raise SystemExit("Incompatible GPUI families in resolved graph")
+          inventory = [{"name": p["name"], "version": p["version"], "source": p["source"], "license": p["license"]}
+                       for p in packages]
+          Path("review/inventory.json").write_text(json.dumps(inventory, indent=2))
+          print("Resolved packages for review:", len(inventory))
+          PY
+      - name: Upload candidate lockfile and dependency evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gpui-android-dependency-review
+          path: experiments/gpui-android/review/
+          if-no-files-found: warn
+          retention-days: 30
