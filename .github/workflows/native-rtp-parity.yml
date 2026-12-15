@@ -12,6 +12,7 @@ on:
       - 'core/src/test/kotlin/myicsee/core/RtpHostBenchmark.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpPayloadView*.kt'
       - 'scripts/*rtp_bench_summary.py'
+      - 'scripts/*jni_timing_summary.py'
       - 'core/build.gradle.kts'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
@@ -82,3 +83,23 @@ jobs:
             -o "$out/libprobe.so"
           javac --release 17 -Xlint:all -d "$out/classes" tools/native-jni/BatchProbe.java
           java -Xcheck:jni -cp "$out/classes" myicsee.probe.BatchProbe "$out/libprobe.so" core/build/reports/native-rtp/corpus.tsv
+      - name: Measure JNI packing and round-trip overhead
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/native-jni"
+          report=core/build/reports/native-jni-timing
+          mkdir -p "$report"
+          javac --release 17 -Xlint:all -cp "$out/classes" -d "$out/classes" tools/native-jni/JniTiming.java tools/native-jni/JniTimingTest.java
+          java -cp "$out/classes" myicsee.probe.JniTimingTest
+          python3 -m unittest discover -s scripts -p 'test_jni_timing_summary.py' -v
+          java -Xms128m -Xmx512m -cp "$out/classes" myicsee.probe.JniTiming "$out/libprobe.so" > "$report/jni.tsv"
+          python3 scripts/jni_timing_summary.py "$report/jni.tsv" | tee "$report/jni-summary.json"
+          cp core/build/reports/native-timing/summary.json "$report/host-summary.json"
+          cp core/build/reports/native-timing/environment.txt "$report/environment.txt"
+      - name: Publish JNI timing and same-run host reference
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-jni-rtp-timing
+          path: core/build/reports/native-jni-timing/
+          if-no-files-found: error
+          retention-days: 30

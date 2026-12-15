@@ -9,7 +9,7 @@ import java.util.*;
 public final class BatchProbe {
     private static final int LIMIT = 1024 * 1024;
     private static final int RECORD = 16;
-    private static native byte[] parseBatch(byte[] packed, int count, int pt, long ssrc);
+    static native byte[] parseBatch(byte[] packed, int count, int pt, long ssrc);
     private record Case(int pt, long ssrc, byte[] raw, String expected) {}
     private static void check(boolean ok) {
         if (!ok) throw new AssertionError("JNI batch invariant failed");
