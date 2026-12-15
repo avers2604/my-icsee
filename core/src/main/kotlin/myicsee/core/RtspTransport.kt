@@ -1,52 +1,7 @@
 package myicsee.core
 
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
 import java.net.URI
 import java.util.Locale
-
-sealed class RtspWire {
-    class Response(val status: Int, val cseq: Int, val headers: Map<String,String>, val body: ByteArray): RtspWire() {
-        fun accepts(expected: Int) = status == 200 && expected > 0 && cseq == expected
-    }
-    class Packet(val channel: Int, val bytes: ByteArray): RtspWire()
-}
-
-/** RTSP/1.0 response and interleaved RTP/RTCP framing. Owner closes socket on ANY error. */
-class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
-    private val allowed = channels.toSet().also { require(it.size <= 4 && it.all { c -> c in 0..255 }) }
-    private fun bad(): Nothing = throw IOException("Invalid RTSP framing")
-    private fun octet(): Int = input.read().also { if (it < 0) bad() }
-    private fun exact(size: Int): ByteArray = ByteArray(size).also { out ->
-        var offset=0
-        while(offset < size){ val n=input.read(out,offset,size-offset); if(n<=0)bad(); offset+=n }
-    }
-    private fun line(first: Int = octet()): String {
-        val out=ByteArrayOutputStream(); var ch=first
-        while(ch != 13){ if(ch !in 32..126 || out.size()>=2048)bad(); out.write(ch); ch=octet() }
-        if(octet()!=10)bad()
-        return out.toString("US-ASCII")
-    }
-    fun read(): RtspWire? {
-        val first=input.read(); if(first<0)return null
-        if(first==36){ val channel=octet(); val size=(octet() shl 8) or octet(); if(channel !in allowed || size==0)bad(); return RtspWire.Packet(channel,exact(size)) }
-        val status=Regex("RTSP/1\\.0 ([1-5][0-9]{2})(?: .*)?").matchEntire(line(first))?.groupValues?.get(1)?.toInt() ?: bad()
-        val headers=linkedMapOf<String,String>(); var total=0
-        while(true){
-            val row=line(); total+=row.length+2; if(total>16384)bad(); if(row.isEmpty())break
-            if(headers.size>=48)bad(); val colon=row.indexOf(':'); if(colon<=0)bad()
-            val name=row.substring(0,colon).lowercase(Locale.ROOT)
-            if(!name.matches(Regex("[a-z0-9-]+")) || headers.containsKey(name))bad()
-            headers[name]=row.substring(colon+1).trim()
-        }
-        if("transfer-encoding" in headers || "content-encoding" in headers)bad()
-        fun decimal(s:String):Int = s.takeIf{it.matches(Regex("[0-9]{1,10}"))}?.toIntOrNull() ?: bad()
-        val cseq=decimal(headers["cseq"] ?: bad()); if(cseq<=0)bad()
-        val size=headers["content-length"]?.let(::decimal) ?: 0; if(size !in 0..65536)bad()
-        return RtspWire.Response(status,cseq,headers.toMap(),exact(size))
-    }
-}
 
 class RtspTrack(val payload:Int,val codec:String,val clock:Int,val control:String)
 class HevcTracks(val video:RtspTrack,val audio:RtspTrack?,val parameterSets:List<ByteArray> = emptyList())
