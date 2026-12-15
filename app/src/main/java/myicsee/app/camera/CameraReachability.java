@@ -18,7 +18,8 @@ final class CameraReachability {
             LinkProperties props=cm.getLinkProperties(network);
             if(caps==null||props==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 ||!(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))return null;
-            InetAddress peer=InetAddress.getByName(camera.host());
+            InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
+            if(peer==null)return null;
             for(LinkAddress link:props.getLinkAddresses())
                 if(ConnectLan.sameSubnet(link.getAddress(),peer,link.getPrefixLength()))return network;
         }catch(Exception ignored){}
@@ -26,8 +27,9 @@ final class CameraReachability {
     }
     static boolean test(Context context,CameraProfile camera){
         Network network=network(context,camera);if(network==null)return false;
+        InetAddress peer=ConnectLan.parsePrivateV4(camera.host());if(peer==null)return false;
         try(Socket socket=network.getSocketFactory().createSocket()){
-            socket.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),camera.port()),2000);
+            socket.connect(new InetSocketAddress(peer,camera.port()),2000);
             return network.equals(network(context,camera));
         }catch(Exception unavailable){return false;}
     }

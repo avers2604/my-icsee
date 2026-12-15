@@ -18,9 +18,11 @@ final class CameraSocketFactory extends SocketFactory {
     @Override public Socket createSocket(String host,int port)throws IOException{
         if(!CameraStreamPolicy.allows(camera,host,port)||!network.equals(CameraReachability.network(context,camera)))
             throw new IOException("RTSP destination unavailable");
+        InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
+        if(peer==null)throw new IOException("Invalid RTSP address");
         Socket socket=network.getSocketFactory().createSocket();
         try{
-            socket.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),port),3000);
+            socket.connect(new InetSocketAddress(peer,port),3000);
             if(!network.equals(CameraReachability.network(context,camera)))throw new IOException("Network changed");
             return socket;
         }catch(IOException|RuntimeException failure){try{socket.close();}catch(IOException ignored){}throw failure;}

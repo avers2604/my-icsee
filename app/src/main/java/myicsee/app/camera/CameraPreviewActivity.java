@@ -6,6 +6,7 @@ import myicsee.core.PlaybackBufferPolicy;
 import myicsee.core.PreviewLayoutPolicy;
 import myicsee.core.PlaybackAdmission;
 import myicsee.core.PlaybackKind;
+import myicsee.core.PreviewSessionEpoch;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -26,6 +27,7 @@ public final class CameraPreviewActivity extends Activity {
     public static final String EXTRA_ID="camera_id";
     private final Handler main=new Handler(Looper.getMainLooper());
     private ExoPlayer player,secondPlayer;
+    private Player.Listener primaryListener,secondListener;
     private PlaybackAdmission.Lease playbackLease;
     private CameraVideoFrame secondFrame;
     private TextView secondStatus;
@@ -65,18 +67,45 @@ public final class CameraPreviewActivity extends Activity {
     private CameraProfile camera;
     private ConnectivityManager manager;
     private Network network;
-    private boolean started,registered,rendered,resumed;
+    private boolean started,rendered,resumed;
+    private final PreviewSessionEpoch networkEpoch=new PreviewSessionEpoch();
+    private ConnectivityManager.NetworkCallback callback;
     private final Runnable timeout=()->failPrimary(R.string.camera_preview_timeout);
-    private final ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
-        @Override public void onLost(Network n){main.post(()->{if(started&&network!=null&&network.equals(n))stopWith(R.string.camera_preview_network);});}
-        @Override public void onAvailable(Network n){check();}
-        @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){check();}
-        @Override public void onLinkPropertiesChanged(Network n,LinkProperties props){check();}
-        private void check(){main.post(()->{
-            if(started&&network!=null&&!network.equals(CameraReachability.network(CameraPreviewActivity.this,camera)))
-                stopWith(R.string.camera_preview_network);
-        });}
-    };
+    private void registerNetworkCallback(){
+        if(callback!=null)return;
+        manager=getSystemService(ConnectivityManager.class);
+        if(manager==null)throw new IllegalStateException("Network service unavailable");
+        PreviewSessionEpoch.Ticket ticket=networkEpoch.begin();
+        callback=new ConnectivityManager.NetworkCallback(){
+            @Override public void onLost(Network n){
+                main.post(()->{
+                    if(networkEpoch.isCurrent(ticket)&&started&&network!=null&&network.equals(n))
+                        stopWith(R.string.camera_preview_network);
+                });
+            }
+            @Override public void onAvailable(Network n){check();}
+            @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){check();}
+            @Override public void onLinkPropertiesChanged(Network n,LinkProperties props){check();}
+            private void check(){
+                main.post(()->{
+                    if(networkEpoch.isCurrent(ticket)&&started&&network!=null&&
+                        !network.equals(CameraReachability.network(CameraPreviewActivity.this,camera)))
+                        stopWith(R.string.camera_preview_network);
+                });
+            }
+        };
+        manager.registerDefaultNetworkCallback(callback);
+    }
+    private void unregisterNetworkCallback(){
+        networkEpoch.invalidate();
+        ConnectivityManager.NetworkCallback old=callback;
+        callback=null;
+        ConnectivityManager owner=manager;
+        manager=null;
+        if(old!=null&&owner!=null){
+            try{owner.unregisterNetworkCallback(old);}catch(RuntimeException ignored){}
+        }
+    }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -275,7 +304,7 @@ public final class CameraPreviewActivity extends Activity {
         if(currentNetwork==null||(network!=null&&!network.equals(currentNetwork))){stopWith(R.string.camera_preview_network);return;}
         network=currentNetwork;
         try{
-            if(!registered){manager=getSystemService(ConnectivityManager.class);manager.registerDefaultNetworkCallback(callback);registered=true;}
+            registerNetworkCallback();
             if(player==null)openPrimary();
             if(dual&&secondFrame!=null&&secondPlayer==null&&network!=null)openSecond();
         }catch(RuntimeException failure){stopWith(R.string.camera_preview_failed);}
@@ -295,7 +324,7 @@ public final class CameraPreviewActivity extends Activity {
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
-            current.addListener(new Player.Listener(){
+            primaryListener=new Player.Listener(){
                 @Override public void onTracksChanged(Tracks tracks){
                     if(activePlayer()==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
                         setAudio(false);Toast.makeText(CameraPreviewActivity.this,R.string.audio_unavailable,Toast.LENGTH_SHORT).show();
@@ -320,10 +349,15 @@ public final class CameraPreviewActivity extends Activity {
                 @Override public void onPlayerError(PlaybackException error){
                     if(player==current)failPrimary(R.string.camera_preview_failed);
                 }
-            });
+            };
+            current.addListener(primaryListener);
+            if(player!=current)return;
             RtspMediaSource source=Media3LiveFactory.source(this,network,playback);
-            current.setMediaSource(source);main.postDelayed(timeout,15000);
-            current.prepare();current.play();
+            current.setMediaSource(source);
+            if(player!=current)return;
+            main.postDelayed(timeout,15000);
+            current.prepare();
+            if(player==current)current.play();
         }catch(RuntimeException failure){failPrimary(R.string.camera_preview_failed);}
     }
     private void openSecond(){
@@ -338,7 +372,7 @@ public final class CameraPreviewActivity extends Activity {
             current.setVolume(0f);
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
-            current.addListener(new Player.Listener(){
+            secondListener=new Player.Listener(){
                 @Override public void onTracksChanged(Tracks tracks){
                     if(activePlayer()==current&&audioOn&&!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)){
                         setAudio(false);Toast.makeText(CameraPreviewActivity.this,R.string.audio_unavailable,Toast.LENGTH_SHORT).show();
@@ -358,15 +392,21 @@ public final class CameraPreviewActivity extends Activity {
                     else if(state==Player.STATE_READY&&secondRendered){main.removeCallbacks(secondTimeout);secondStatus.setText(R.string.second_lens_live);}
                 }
                 @Override public void onPlayerError(PlaybackException error){if(secondPlayer==current)failSecond(R.string.camera_preview_failed);}
-            });
+            };
+            current.addListener(secondListener);
+            if(secondPlayer!=current)return;
             current.setMediaSource(Media3LiveFactory.source(this,network,secondary));
+            if(secondPlayer!=current)return;
             secondStatus.setText(R.string.camera_preview_connecting);main.postDelayed(secondTimeout,15000);
-            current.prepare();current.play();
+            current.prepare();
+            if(secondPlayer==current)current.play();
         }catch(RuntimeException failure){failSecond(R.string.camera_preview_failed);}
     }
     private void releaseSecond(){
-        main.removeCallbacks(secondTimeout);ExoPlayer old=secondPlayer;secondPlayer=null;
-        if(old!=null){try{if(secondFrame!=null)old.clearVideoSurfaceView(secondFrame.surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
+        main.removeCallbacks(secondTimeout);
+        ExoPlayer old=secondPlayer;Player.Listener events=secondListener;
+        secondPlayer=null;secondListener=null;
+        releasePlayer(old,events,secondFrame==null?null:secondFrame.surface);
     }
     private void failSecond(int message){
         if(activeLens.getIndex()==1){closeControls();setAudio(false);activeLens.reset();}
@@ -499,16 +539,24 @@ public final class CameraPreviewActivity extends Activity {
         if(isInPictureInPictureMode())finish();
     }
     private void release(){
-        stopTalk();setAudio(false);releaseSecond();
-        releasePrimary();network=null;
-        if(registered){try{manager.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}registered=false;}
+        unregisterNetworkCallback();
+        try{stopTalk();}catch(RuntimeException ignored){}
+        try{setAudio(false);}catch(RuntimeException ignored){}
+        releaseSecond();releasePrimary();network=null;
         if(playbackLease!=null){playbackLease.close();playbackLease=null;}
         secondRendered=false;activeLens.reset();refreshLensControls();
     }
     private void releasePrimary(){
         main.removeCallbacks(timeout);rendered=false;
-        ExoPlayer old=player;player=null;
-        if(old!=null){try{old.clearVideoSurfaceView(surface);}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}
+        ExoPlayer old=player;Player.Listener events=primaryListener;
+        player=null;primaryListener=null;
+        releasePlayer(old,events,surface);
+    }
+    private void releasePlayer(ExoPlayer old,Player.Listener events,SurfaceView view){
+        if(old==null)return;
+        if(events!=null)try{old.removeListener(events);}catch(RuntimeException ignored){}
+        if(view!=null)try{old.clearVideoSurfaceView(view);}catch(RuntimeException ignored){}
+        try{old.release();}catch(RuntimeException ignored){}
     }
     private void failPrimary(int message){
         if(!dual){stopWith(message);return;}

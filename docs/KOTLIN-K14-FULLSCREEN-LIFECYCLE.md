@@ -1,0 +1,12 @@
+# K14.3 — fullscreen session and LAN transport lifecycle
+Parent b38051caecf45664cc332b62fcc6c33cfeb1e41e. Previous Android validation 49646814378 and JVM coverage 49646814473 succeeded. XM parity 49645972564 succeeded on retry after Maven Central HTTP 429. Static analysis 49646814466 still failed; no claim of reduced findings in that run.
+
+## Changes
+Allocate a distinct ConnectivityManager.NetworkCallback and identity ticket for each full-screen network registration. All queued network events check the ticket on the main thread; invalidation happens before unregister or resource release. A late event from the previous registration cannot stop a later session, even on the same Network. Registration failure is handled by existing stopWith/release path. Keep explicit retry, existing network binding, and no automatic reconnection or engine fallback.
+
+Track primary and secondary Media3 listeners, clear identity and references before removing listener, detaching surface and releasing. Guard prepare/play and timer scheduling against synchronous callback teardown. Attempt talk/audio cleanup independently of player release. Existing exception-catching release is best effort, not proof vendor resources have closed. Do not change the playback lease policy or PiP, lens, audio or authorization behavior.
+
+Use existing ConnectLan.parsePrivateV4 in CameraReachability and CameraSocketFactory instead of InetAddress.getByName. Reject noncanonical/private-IPv4-invalid addresses without DNS; preserve subnet, Wi-Fi/Ethernet, VPN rejection and network equality checks, connect timeouts and socket closure. No new network permissions.
+
+## Validation
+Local RED: compile PreviewSessionEpochTest without class fails unresolved reference. GREEN: actual kotlinc/java passed replacement, invalidation, foreign-token and repeated invalidation checks. Tested source/test hashes 9410615f2ae73f7e8325e9c5b834584c43b2150b / be6b6e35509e4f4aa775d763c804ee285045b34e. Integrated test into test-core.sh and existing verifyCore discovery. Android Java adapters require CI compilation and actual device tests: rapid camera/lens changes, network loss and reconnection, background, PiP, two-lens playback, and startup errors. Local test verifies ticket logic only, not Android callback scheduling. No new runtime dependencies, APK, production Rust promotion or GPUI integration. Main and first APK branches unchanged.
