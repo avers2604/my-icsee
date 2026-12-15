@@ -22,6 +22,7 @@ internal class Media3CameraPlayer(
     private val texture: TextureView
 ) : CameraPlayer {
     private var player: ExoPlayer? = null
+    private var playerListener: Player.Listener? = null
     private var used = false
     private var closed = false
     private val session = VideoSessionMetrics(SystemClock.elapsedRealtime())
@@ -29,47 +30,57 @@ internal class Media3CameraPlayer(
     override fun start(listener: CameraPlayer.Listener) {
         check(!used && !closed)
         used = true
-        requireNotNull(CameraStreamPolicy.playbackUri(profile))
-        val current = Media3LiveFactory.player(context,1,true)
-        player = current
-        current.setVideoTextureView(texture)
-        current.volume = 0f
-        current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-        current.addListener(object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (player === current) listener.onSize(videoSize.width, videoSize.height)
-            }
-            override fun onRenderedFirstFrame() {
-                if (player !== current) return
-                session.firstFrame(SystemClock.elapsedRealtime())
-                listener.onFirstFrame()
-            }
-            override fun onPlayerError(error: PlaybackException) {
-                if (player !== current) return
-                session.fail()
-                listener.onFailure()
-            }
-            override fun onPlaybackStateChanged(state: Int) {
-                if (player !== current) return
-                when (state) {
-                    Player.STATE_BUFFERING -> session.buffering()
-                    Player.STATE_READY -> session.ready()
-                    Player.STATE_ENDED -> { session.end(); listener.onEnded() }
+        try {
+            requireNotNull(CameraStreamPolicy.playbackUri(profile))
+            val current = Media3LiveFactory.player(context,1,true)
+            player = current
+            current.setVideoTextureView(texture)
+            current.volume = 0f
+            current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
+            val events = object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (player === current) listener.onSize(videoSize.width, videoSize.height)
+                }
+                override fun onRenderedFirstFrame() {
+                    if (player !== current) return
+                    session.firstFrame(SystemClock.elapsedRealtime())
+                    listener.onFirstFrame()
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (player !== current) return
+                    session.fail()
+                    listener.onFailure()
+                }
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (player !== current) return
+                    when (state) {
+                        Player.STATE_BUFFERING -> session.buffering()
+                        Player.STATE_READY -> session.ready()
+                        Player.STATE_ENDED -> { session.end(); listener.onEnded() }
+                    }
                 }
             }
-        })
-        current.setMediaSource(Media3LiveFactory.source(context,network,profile))
-        current.prepare()
-        current.play()
+            playerListener = events
+            current.addListener(events)
+            current.setMediaSource(Media3LiveFactory.source(context,network,profile))
+            if (player === current) current.prepare()
+            if (player === current) current.play()
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
     }
     override fun close() {
         if (closed) return
         closed = true
         val old = player
+        val events = playerListener
         player = null
+        playerListener = null
         session.close()
         if (old != null) {
+            if (events != null) runCatching { old.removeListener(events) }
             runCatching { old.clearVideoTextureView(texture) }
             runCatching { old.release() }
         }

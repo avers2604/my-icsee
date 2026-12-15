@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import myicsee.core.PreviewDelivery
 import myicsee.core.PreviewMode
 import myicsee.core.PreviewNetworkGuard
 import myicsee.core.SnapshotPolicy
@@ -22,10 +23,11 @@ internal class CardPreviewView(
     private val cameraId:String,
     private val lens:Int,
     private val mode:PreviewMode,
-    private val result:(Bitmap?)->Unit
+    result:(Bitmap?)->Unit
 ):FrameLayout(host){
     private val handler=Handler(Looper.getMainLooper())
     private val texture=TextureView(host)
+    private val delivery=PreviewDelivery(result,Bitmap::recycle)
     private var player:CameraPlayer?=null
     @Volatile private var finished=false
     @Volatile private var snapshotClient:OnvifMediaClient?=null
@@ -35,7 +37,6 @@ internal class CardPreviewView(
     private var rendered=false
     private var dimensions:Pair<Int,Int>?=null
     private var selectedProfile:CameraProfile?=null
-    private var selectedNetwork:android.net.Network?=null
     private var networkGuard:PreviewNetworkGuard?=null
     private var jpegWorkerRunning=false
     private val networkCheck=object:Runnable {
@@ -48,6 +49,11 @@ internal class CardPreviewView(
     }
     private val timeout=Runnable{if(mode==PreviewMode.LIVE&&rendered)captureFrame()else finish(null)}
     private val capture=Runnable{captureFrame()}
+    private val startTask=Runnable{if(!finished&&isAttachedToWindow)startCapture()else finish(null)}
+    private val deliverTask=Runnable{
+        if(!isAttachedToWindow||host.isFinishing||host.isDestroyed)delivery.invalidate()
+        delivery.deliver()
+    }
     private fun captureFrame(){
         if(!finished){
             val profile=selectedProfile
@@ -63,10 +69,10 @@ internal class CardPreviewView(
         override fun onActivityCreated(activity:Activity,state:Bundle?){}
         override fun onActivityStarted(activity:Activity){}
         override fun onActivityResumed(activity:Activity){}
-        override fun onActivityPaused(activity:Activity){if(activity===host)finish(null)}
-        override fun onActivityStopped(activity:Activity){if(activity===host)finish(null)}
+        override fun onActivityPaused(activity:Activity){if(activity===host)cancelPreview()}
+        override fun onActivityStopped(activity:Activity){if(activity===host)cancelPreview()}
         override fun onActivitySaveInstanceState(activity:Activity,state:Bundle){}
-        override fun onActivityDestroyed(activity:Activity){if(activity===host)finish(null)}
+        override fun onActivityDestroyed(activity:Activity){if(activity===host)cancelPreview()}
     }
     init{
         setBackgroundColor(android.graphics.Color.BLACK)
@@ -81,7 +87,7 @@ internal class CardPreviewView(
         if(lease==null){finish(null);return}
         host.registerActivityLifecycleCallbacks(lifecycle);registered=true
         handler.postDelayed(timeout,mode.deadlineMs)
-        handler.post{if(!finished&&isAttachedToWindow)startCapture()else finish(null)}
+        if(!handler.post(startTask))finish(null)
     }
     private fun startCapture(){
         try{
@@ -91,7 +97,7 @@ internal class CardPreviewView(
             val profile=if(lens==0)owner else owner.secondLens()?:throw IllegalStateException()
             val network=CameraReachability.network(host,profile)?:throw IllegalStateException()
             CameraStreamPolicy.playbackUri(profile)?:throw IllegalStateException()
-            selectedProfile=profile;selectedNetwork=network
+            selectedProfile=profile
             val guard=PreviewNetworkGuard(network);networkGuard=guard
             handler.post(networkCheck)
             if(mode==PreviewMode.JPEG){startJpeg(profile,network,guard);return}
@@ -99,7 +105,7 @@ internal class CardPreviewView(
             player=current
             current.start(object:CameraPlayer.Listener{
                 override fun onSize(width:Int,height:Int){
-                    dimensions=CardPreviewPolicy.size(width,height)
+                    if(!finished&&player===current)dimensions=CardPreviewPolicy.size(width,height)
                 }
                 override fun onFirstFrame(){
                     if(finished||player!==current)return
@@ -156,15 +162,17 @@ internal class CardPreviewView(
         finished=true
         networkGuard?.cancel();networkGuard=null
         handler.removeCallbacks(networkCheck)
-        snapshotClient?.close();snapshotClient=null
-        handler.removeCallbacks(timeout);handler.removeCallbacks(capture)
-        if(registered){host.unregisterActivityLifecycleCallbacks(lifecycle);registered=false}
+        val snapshot=snapshotClient;snapshotClient=null
+        runCatching{snapshot?.close()}
+        handler.removeCallbacks(timeout);handler.removeCallbacks(capture);handler.removeCallbacks(startTask)
+        if(registered){registered=false;runCatching{host.unregisterActivityLifecycleCallbacks(lifecycle)}}
         val old=player;player=null
-        old?.close()
-        selectedProfile=null;selectedNetwork=null
+        runCatching{old?.close()}
+        selectedProfile=null;dimensions=null
         if(!jpegWorkerRunning)releaseLease()
-        handler.post{result(bitmap)}
+        if(delivery.complete(bitmap)&&!handler.post(deliverTask))delivery.abandon()
     }
     private fun releaseLease(){lease?.close();lease=null}
-    override fun onDetachedFromWindow(){finish(null);super.onDetachedFromWindow()}
+    private fun cancelPreview(){delivery.invalidate();finish(null)}
+    override fun onDetachedFromWindow(){cancelPreview();super.onDetachedFromWindow()}
 }
