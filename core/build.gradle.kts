@@ -90,3 +90,17 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         maxHeapSize = "512m"
     }
 }
+
+// Stateful synthetic HEVC corpus; no native dependency in regular Android builds.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    val corpus = layout.buildDirectory.file("reports/native-hevc/corpus.tsv")
+    tasks.register<JavaExec>("writeHevcAssemblerCorpus") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.HevcAssemblerCorpusKt")
+        args(corpus.get().asFile.absolutePath)
+        outputs.file(corpus)
+        outputs.upToDateWhen { false }
+    }
+}
