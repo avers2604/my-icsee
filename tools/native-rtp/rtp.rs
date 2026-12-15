@@ -54,7 +54,7 @@ pub fn parse(raw: &[u8], pt: i32, ssrc: i64) -> Option<Packet<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const RAW: [u8; 15] = [128, 224, 255, 255, 0, 0, 0, 2, 0, 0, 0, 7, 38, 1, 5];
+    static RAW: [u8; 15] = [128, 224, 255, 255, 0, 0, 0, 2, 0, 0, 0, 7, 38, 1, 5];
 
     #[test]
     fn exact_metadata_and_borrowed_payload() {
