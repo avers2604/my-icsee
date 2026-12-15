@@ -15,21 +15,45 @@ class XmArchiveDemuxer(private val allowLeadingPartial: Boolean = false, private
     var discardedPrefixBytes = 0L
         private set
     private var pending = ByteArray(0)
+    private var pendingSize = 0
     private var codec: String? = null
     private var fps = 0
     private var width = 0
     private var height = 0
     private var stopped = false
-    val bufferedBytes get() = pending.size
-    fun stop() { stopped = true; pending = ByteArray(0) }
+    val bufferedBytes get() = pendingSize
+    internal val retainedBufferCapacity get() = pending.size
+    fun stop() { stopped = true; pending = ByteArray(0); pendingSize = 0 }
+
+    private fun append(bytes: ByteArray) {
+        val required = pendingSize + bytes.size
+        if (required > pending.size) {
+            val capacity = maxOf(required, maxOf(4096, pending.size * 2)).coerceAtMost(MAX_UNIT_BYTES + 65536)
+            pending = pending.copyOf(capacity)
+        }
+        bytes.copyInto(pending, pendingSize)
+        pendingSize = required
+    }
+
+    private fun discard(count: Int) {
+        if (count == 0) return
+        val remaining = pendingSize - count
+        // Keep modest reusable capacity, but release large arrays once mostly consumed.
+        if (pending.size > 131072 && remaining <= 131072 && remaining <= pending.size / 4) {
+            pending = ByteArray(maxOf(4096, remaining)).also { pending.copyInto(it, 0, count, pendingSize) }
+        } else if (remaining > 0) {
+            pending.copyInto(pending, 0, count, pendingSize)
+        }
+        pendingSize = remaining
+    }
 
     fun feed(bytes: ByteArray) {
         if (stopped) return
-        require(bytes.size <= MAX_UNIT_BYTES && pending.size.toLong() + bytes.size <= MAX_UNIT_BYTES + 65536L) { "XM buffer limit" }
-        pending += bytes
+        require(bytes.size <= MAX_UNIT_BYTES && pendingSize.toLong() + bytes.size <= MAX_UNIT_BYTES + 65536L) { "XM buffer limit" }
+        append(bytes)
         if (!synced) {
             var start = -1
-            for (i in 0..(pending.size-16)) {
+            for (i in 0..(pendingSize-16)) {
                 fun u(n:Int)=pending[i+n].toInt() and 255
                 if(u(0)!=0||u(1)!=0||u(2)!=1||u(3)!=0xfc)continue
                 fun le(n:Int)=(0..3).fold(0L){v,k->v or (u(n+k).toLong() shl (8*k))}
@@ -38,26 +62,26 @@ class XmArchiveDemuxer(private val allowLeadingPartial: Boolean = false, private
                     le(12) !in 1..MAX_UNIT_BYTES.toLong()||unpackTime(le(8))==null)continue
                 start=i;break
             }
-            val skip=if(start>=0)start else (pending.size-15).coerceAtLeast(0)
+            val skip=if(start>=0)start else (pendingSize-15).coerceAtLeast(0)
             discardedPrefixBytes+=skip
             require(discardedPrefixBytes<=4L*1024*1024){"XM startup synchronization limit"}
-            pending=pending.copyOfRange(skip,pending.size)
+            discard(skip)
             if(start<0)return
             synced=true
         }
         var offset = 0
-        while (pending.size - offset >= 8) {
+        while (pendingSize - offset >= 8) {
             fun u(i: Int) = pending[offset + i].toInt() and 255
             if (u(0)==0 && u(1)==0 && u(2)==0 && u(3)==1) offset++
-            if (pending.size-offset < 8) break
+            if (pendingSize-offset < 8) break
             require(u(0)==0 && u(1)==0 && u(2)==1) { "Invalid XM marker" }
             val marker = u(3)
             val header = when(marker) { 0xfc -> 16; 0xfd,0xfa,0xf9 -> 8; else -> error("Unknown XM marker") }
-            if (pending.size-offset < header) break
+            if (pendingSize-offset < header) break
             fun le(i: Int) = (0..3).fold(0L) { value, n -> value or (u(i+n).toLong() shl (8*n)) }
             val length = if(marker==0xfa || marker==0xf9) (u(6) or (u(7) shl 8)).toLong() else le(if(marker==0xfc) 12 else 4)
             require(length in 1..MAX_UNIT_BYTES.toLong()) { "Invalid XM unit length" }
-            if (pending.size-offset < header+length) break
+            if (pendingSize-offset < header+length) break
             val end = offset+header+length.toInt()
             val payload = pending.copyOfRange(offset+header,end)
             val unit = when(marker) {
@@ -78,9 +102,9 @@ class XmArchiveDemuxer(private val allowLeadingPartial: Boolean = false, private
             if(stopped) return
             offset=end
         }
-        if(offset>0) pending=pending.copyOfRange(offset,pending.size)
+        discard(offset)
     }
-    fun finish() { require(synced && pending.isEmpty()) { "Incomplete XM media unit" } }
+    fun finish() { require(synced && pendingSize == 0) { "Incomplete XM media unit" } }
     companion object {
         const val MAX_UNIT_BYTES = 2*1024*1024
         private fun unpackTime(t:Long):LocalDateTime? = runCatching {
