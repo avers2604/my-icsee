@@ -18,7 +18,7 @@ jobs:
       run:
         working-directory: experiments/gpui-android
     env:
-      GPUI_REVIEW_ARCHIVE: ${{runner.temp}}/gpui-review.zip
+      GPUI_REVIEW_ARCHIVE: review-candidate.zip
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
