@@ -80,3 +80,5 @@ java -cp "$tmp/core-test.jar" myicsee.core.HevcFragmentReuseTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.XmCallbackLifecycleTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewDeliveryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.PreviewSessionEpochTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.TalkAdmissionTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.PipEntryTestKt

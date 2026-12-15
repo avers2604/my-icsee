@@ -6,6 +6,7 @@ import myicsee.core.PlaybackBufferPolicy;
 import myicsee.core.PreviewLayoutPolicy;
 import myicsee.core.PlaybackAdmission;
 import myicsee.core.PlaybackKind;
+import myicsee.core.TalkAdmission;
 import myicsee.core.PreviewSessionEpoch;
 
 import android.app.Activity;
@@ -483,7 +484,7 @@ public final class CameraPreviewActivity extends Activity {
         if(audio!=null)audio.setText(audioOn?R.string.audio_disable:R.string.audio_enable);
     }
     private void requestTalk(){
-        if(!started||!resumed||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||isFinishing())return;
+        if(!started||!resumed||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||pipRequested||isFinishing())return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_PERMISSION);return;
         }
@@ -493,30 +494,48 @@ public final class CameraPreviewActivity extends Activity {
             .setNegativeButton(android.R.string.cancel,null).create();talkConsent.show();
     }
     private void startTalk(){
-        if(!started||!resumed||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||isFinishing()||talking!=null||
+        if(!started||!resumed||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode()||pipRequested||isFinishing()||talking!=null||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return;
         closeControls();setAudio(false);
+        TalkAdmission.Lease lease=TalkAdmission.shared.tryAcquire();
+        if(lease==null){status.setText(R.string.playback_resources_busy);return;}
         CameraProfile chosen=camera;
-        DvripLightingClient current=new DvripLightingClient(this,chosen,false);talking=current;
-        talkButton.setText(R.string.talk_stop);audio.setEnabled(false);status.setText(R.string.talk_connecting);
-        new Thread(()->{
-            int count=0;boolean failed=false;
-            try{count=current.talk(chosen.user,chosen.password,()->runOnUiThread(()->{
-                if(talking==current)status.setText(R.string.talk_recording);
-            }));}catch(Exception e){failed=true;}
-            final int packets=count;final boolean error=failed;
-            runOnUiThread(()->{
-                if(talking!=current)return;
-                stopTalk();status.setText(error||packets==0?R.string.talk_failed:R.string.talk_sent);
-            });
-        },"MyICSee-talk").start();
+        DvripLightingClient current;
+        try{current=new DvripLightingClient(this,chosen,false);}
+        catch(RuntimeException failure){lease.close();status.setText(R.string.talk_failed);return;}
+        talking=current;
+        try{
+            talkButton.setText(R.string.talk_stop);audio.setEnabled(false);status.setText(R.string.talk_connecting);
+            new Thread(()->{
+                int count=0;boolean failed=false;
+                try{count=current.talk(chosen.user,chosen.password,()->runOnUiThread(()->{
+                    if(talking==current)status.setText(R.string.talk_recording);
+                }));}catch(Exception e){failed=true;}
+                finally{
+                    try{current.close();}finally{lease.close();}
+                }
+                final int packets=count;final boolean error=failed;
+                runOnUiThread(()->{
+                    if(talking!=current)return;
+                    stopTalk();status.setText(error||packets==0?R.string.talk_failed:R.string.talk_sent);
+                });
+            },"MyICSee-talk").start();
+        }catch(RuntimeException failure){
+            try{stopTalk();}finally{lease.close();}
+            status.setText(R.string.talk_failed);
+        }
     }
     private void stopTalk(){
         DvripLightingClient previous=talking;talking=null;
-        if(previous!=null){previous.close();if(status!=null)status.setText(R.string.talk_stopped);}
+        if(previous!=null){
+            try{previous.close();}catch(RuntimeException ignored){}
+            if(status!=null)status.setText(R.string.talk_stopped);
+        }
+        // The worker, not the UI cancellation, releases the microphone admission.
         if(talkButton!=null)talkButton.setText(R.string.talk_start);
         if(audio!=null)audio.setEnabled(activePlayer()!=null);
     }
+
     private void openArchiveFromEvent(java.time.LocalDate day,Integer channel){
         if(!resumed||!started||camera==null||isInPictureInPictureMode())return;
         closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);
@@ -568,8 +587,8 @@ public final class CameraPreviewActivity extends Activity {
         refreshLensControls();
     }
     private void enterPip(){
-        if(mode!=1||dual||!started||!rendered||player==null||pipRequested||isInPictureInPictureMode())return;
-        closeControls();
+        if(!PreviewLayoutPolicy.canEnterPip(mode,dual,started&&resumed&&!isFinishing(),rendered&&player!=null,pipRequested||isInPictureInPictureMode()))return;
+        closeControls();setAudio(false);
         try{
             androidx.media3.common.VideoSize size=player.getVideoSize();
             android.util.Rational ratio=new android.util.Rational(16,9);
@@ -580,7 +599,7 @@ public final class CameraPreviewActivity extends Activity {
             pipRequested=true;
             android.app.PictureInPictureParams.Builder params=new android.app.PictureInPictureParams.Builder().setAspectRatio(ratio);
             if(Build.VERSION.SDK_INT>=31)params.setAutoEnterEnabled(false);
-            if(Build.VERSION.SDK_INT>=33)params.setTitle(camera.name).setSubtitle(getString(R.string.camera_title));
+            if(Build.VERSION.SDK_INT>=33)params.setTitle(getString(R.string.camera_title));
             boolean entered=enterPictureInPictureMode(params.build());
             if(!entered){pipRequested=false;status.setText(R.string.camera_pip_unavailable);}
         }catch(RuntimeException denied){pipRequested=false;status.setText(R.string.camera_pip_unavailable);}
@@ -590,7 +609,7 @@ public final class CameraPreviewActivity extends Activity {
         if(layout==null)return;
         focusMode=false;applyBodyLayout(config);applyFocus();
         layout.requestApplyInsets();
-        closeControls();
+        closeControls();setAudio(false);
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){
         super.onConfigurationChanged(config);if(body!=null){applyBodyLayout(config);updateSystemBars();}

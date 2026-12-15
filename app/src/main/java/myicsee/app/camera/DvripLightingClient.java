@@ -68,10 +68,12 @@ final class DvripLightingClient implements AutoCloseable {
         if(!OnvifMediaCodec.credential(username)||username.isEmpty()||!OnvifMediaCodec.credential(password))
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
+        InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
+        if(peer==null)throw new IOException("Invalid DVRIP address");
         Socket s=network.getSocketFactory().createSocket();own(s);
         Runnable deadline=this::close;main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000);
         try{
-            check(network);s.connect(new InetSocketAddress(InetAddress.getByName(camera.host()),34567),2500);
+            check(network);s.connect(new InetSocketAddress(peer,34567),2500);
             s.setSoTimeout(2500);check(network);
             JSONObject login=new JSONObject().put("EncryptType","MD5").put("LoginType","DVRIP-Web")
                 .put("UserName",username).put("PassWord",DvripLightingWire.sofia(password));
