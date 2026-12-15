@@ -51,6 +51,28 @@ jobs:
             -ldl -llog -lm -lunwind -o "$out/libprobe.so"
           "$bin/llvm-readelf" -h -l -d -n -W "$out/libprobe.so" > "$report/elf.txt"
           python3 scripts/android_elf.py "$out/libprobe.so" --nm "$bin/llvm-nm" | tee "$report/summary.json"
+          # Strip a copy only, preserve the unstripped baseline for structural comparison.
+          mkdir -p "$out/stripped"
+          cp "$out/libprobe.so" "$out/stripped/libprobe.so"
+          "$bin/llvm-strip" --strip-unneeded "$out/stripped/libprobe.so"
+          python3 scripts/android_elf.py "$out/stripped/libprobe.so" --nm "$bin/llvm-nm" | tee "$report/stripped-summary.json"
+          python3 - "$report" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          before = json.loads((path / "summary.json").read_text())
+          after = json.loads((path / "stripped-summary.json").read_text())
+          for field in ("abi", "soname", "needed", "exports", "load_alignments"):
+              if before[field] != after[field]:
+                  raise SystemExit("Stripping changed structural field: " + field)
+          if not 0 < after["bytes"] < before["bytes"]:
+              raise SystemExit("No size reduction")
+          report = {"unstripped_bytes": before["bytes"], "stripped_bytes": after["bytes"],
+                    "saved_bytes": before["bytes"] - after["bytes"],
+                    "saved_percent": round(100 * (1 - after["bytes"] / before["bytes"]), 2)}
+          (path / "size-summary.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          PY
       - name: Publish structural review report only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

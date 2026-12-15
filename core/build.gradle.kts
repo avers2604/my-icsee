@@ -104,3 +104,15 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         outputs.upToDateWhen { false }
     }
 }
+
+// Measure synthetic stateful assembly on the JVM; never part of production startup.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    tasks.register<JavaExec>("runHevcHostBenchmark") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.HevcHostBenchmarkKt")
+        minHeapSize = "128m"
+        maxHeapSize = "512m"
+    }
+}

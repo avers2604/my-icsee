@@ -8,6 +8,8 @@ on:
       - 'tools/native-hevc/**'
       - 'core/src/main/kotlin/myicsee/core/HevcRtp.kt'
       - 'core/src/test/kotlin/myicsee/core/HevcAssemblerCorpus.kt'
+      - 'core/src/test/kotlin/myicsee/core/HevcHostBenchmark.kt'
+      - 'scripts/*hevc_bench_summary.py'
       - 'core/build.gradle.kts'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
@@ -44,3 +46,22 @@ jobs:
         run: |
           rustc --edition=2021 -O tools/native-hevc/parity.rs -o "$RUNNER_TEMP/hevc-parity"
           "$RUNNER_TEMP/hevc-parity" core/build/reports/native-hevc/corpus.tsv
+      - name: Test timing report validator
+        run: python3 -m unittest discover -s scripts -p 'test_hevc_bench_summary.py' -v
+      - name: Measure complete access-unit assembly
+        run: |
+          set -euo pipefail
+          out=core/build/reports/native-hevc-timing
+          mkdir -p "$out"
+          { rustc --version --verbose; java -version; uname -sm; lscpu; } > "$out/environment.txt" 2>&1
+          gradle --no-daemon --quiet -PenableNativeProbe=true :core:runHevcHostBenchmark | awk -F '\t' '$1=="kotlin"' > "$out/kotlin.tsv"
+          rustc --edition=2021 -O tools/native-hevc/benchmark.rs -o "$RUNNER_TEMP/hevc-benchmark"
+          "$RUNNER_TEMP/hevc-benchmark" > "$out/rust.tsv"
+          python3 scripts/hevc_bench_summary.py "$out/kotlin.tsv" "$out/rust.tsv" | tee "$out/summary.json"
+      - name: Publish assembly timings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-hevc-assembly-timing
+          path: core/build/reports/native-hevc-timing/
+          if-no-files-found: error
+          retention-days: 30
