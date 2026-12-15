@@ -72,3 +72,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.RtpMutationTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ControlMutationTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtspMutationTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.RtspEndpointTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.RtspSessionBindingTestKt

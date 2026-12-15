@@ -98,26 +98,44 @@ class RtspSession(origin: String, private val user: String, private val password
         if(status!=200)return fail()
         when(method){
             "DESCRIBE"->{if(!headers["content-type"].equals("application/sdp",true))return fail();phase=RtspPhase.DESCRIBED}
-            "SETUP"->{
-                val id=Regex("([A-Za-z0-9._-]{1,128})(?:;timeout=([0-9]{1,4}))?").matchEntire(headers["session"] ?: "") ?: return fail()
-                if(id.groupValues[2].isNotEmpty() && id.groupValues[2].toInt() !in 1..3600)return fail()
-                val transport=headers["transport"] ?: return fail()
-                val pair=setupChannels.toString()+"-"+(setupChannels+1)
-                if(!transport.matches(Regex("RTP/AVP/TCP;unicast;interleaved="+pair+"(?:;ssrc=[0-9A-Fa-f]{8})?",RegexOption.IGNORE_CASE)))return fail()
-                if(setupChannels==2){
-                    if(sessionId!=id.groupValues[1])return fail()
-                    audioConfigured=true
-                }
-                val seconds=id.groupValues[2].toIntOrNull() ?: 60
-                sessionTimeoutSeconds=if(setupChannels==0)seconds else minOf(sessionTimeoutSeconds,seconds)
-                sessionId=id.groupValues[1];phase=RtspPhase.SETUP
-            }
-            "PLAY"->phase=RtspPhase.PLAYING
-            "GET_PARAMETER"->{if(headers["session"]?.substringBefore(';')?.let{it!=sessionId}==true)return fail()}
-            "TEARDOWN"->close()
+            "SETUP"->if(!acceptSetup(headers))return fail()
+            "PLAY"->{if(!matchesSession(headers["session"]))return fail();phase=RtspPhase.PLAYING}
+            "GET_PARAMETER"->if(!matchesSession(headers["session"]))return fail()
+            "TEARDOWN"->{if(!matchesSession(headers["session"]))return fail();close()}
             else->return fail()
         }
         return RtspOutcome.OK
     }
+    private class SessionHeader(val id: String, val timeoutSeconds: Int)
+
+    private fun parseSessionHeader(value: String): SessionHeader? {
+        val match = Regex("([A-Za-z0-9._-]{1,128})(?:;timeout=([0-9]{1,4}))?").matchEntire(value) ?: return null
+        val timeout = match.groupValues[2].toIntOrNull() ?: 60
+        if (timeout !in 1..3600) return null
+        return SessionHeader(match.groupValues[1], timeout)
+    }
+
+    // Some cameras omit Session in successful post-SETUP responses.
+    private fun matchesSession(value: String?): Boolean {
+        val expected = sessionId ?: return false
+        return value == null || parseSessionHeader(value)?.id == expected
+    }
+
+    private fun acceptSetup(headers: Map<String, String>): Boolean {
+        val session = parseSessionHeader(headers["session"] ?: return false) ?: return false
+        val transport = headers["transport"] ?: return false
+        val pair = "$setupChannels-${setupChannels + 1}"
+        val pattern = Regex("RTP/AVP/TCP;unicast;interleaved=$pair(?:;ssrc=[0-9A-Fa-f]{8})?", RegexOption.IGNORE_CASE)
+        if (!transport.matches(pattern)) return false
+        if (setupChannels == 2) {
+            if (sessionId != session.id) return false
+            audioConfigured = true
+        }
+        sessionTimeoutSeconds = if (setupChannels == 0) session.timeoutSeconds else minOf(sessionTimeoutSeconds, session.timeoutSeconds)
+        sessionId = session.id
+        phase = RtspPhase.SETUP
+        return true
+    }
+
     override fun close(){phase=RtspPhase.CLOSED;pending=null;auth=null;sessionId=null}
 }
