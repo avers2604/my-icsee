@@ -64,3 +64,17 @@ if (providers.gradleProperty("enableCoverage").orNull == "true") {
         }
     }
 }
+
+// Host-only synthetic input generator, explicitly enabled for the Rust experiment.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    val corpus = layout.buildDirectory.file("reports/native-rtp/corpus.tsv")
+    tasks.register<JavaExec>("writeRtpParityCorpus") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.RtpParityCorpusKt")
+        args(corpus.get().asFile.absolutePath)
+        outputs.file(corpus)
+        outputs.upToDateWhen { false }
+    }
+}
