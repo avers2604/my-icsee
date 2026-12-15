@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/native-rtp-parity.yml'
       - 'tools/native-rtp/**'
+      - 'tools/native-jni/**'
       - 'core/src/main/kotlin/myicsee/core/HevcRtp.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpParityCorpus.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpHostBenchmark.kt'
@@ -66,3 +67,18 @@ jobs:
           path: core/build/reports/native-timing/
           if-no-files-found: error
           retention-days: 30
+      - name: Build and verify isolated host JNI batch probe
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/native-jni"
+          mkdir -p "$out/classes"
+          rustc --edition=2021 --test tools/native-jni/batch.rs -o "$out/batch-tests"
+          "$out/batch-tests"
+          rustc --edition=2021 -O -C relocation-model=pic --crate-type staticlib tools/native-jni/batch.rs -o "$out/libbatch.a"
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            tools/native-jni/bridge.c "$out/libbatch.a" \
+            -Wl,-z,defs -Wl,-z,noexecstack -ldl -lpthread -lm -lrt -lutil \
+            -o "$out/libprobe.so"
+          javac --release 17 -Xlint:all -d "$out/classes" tools/native-jni/BatchProbe.java
+          java -Xcheck:jni -cp "$out/classes" myicsee.probe.BatchProbe "$out/libprobe.so" core/build/reports/native-rtp/corpus.tsv
