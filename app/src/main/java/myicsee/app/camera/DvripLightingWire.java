@@ -6,6 +6,7 @@ import java.nio.charset.*;
 import java.security.MessageDigest;
 import java.util.Locale;
 import org.json.JSONObject;
+import myicsee.core.DvripJsonGuard;
 
 /** Small, single-use DVRIP-Web subset. Login, named lighting reads and one typed white-light write. */
 final class DvripLightingWire {
@@ -114,30 +115,9 @@ final class DvripLightingWire {
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(payload,0,end)).toString();
         validateJsonBounds(json);return new Frame(sid,seq,id,json);
     }
-    /** Preflight depth/structure before Android JSONObject parsing. */
+    /** Strict bounded object syntax, including decoded duplicate keys, before JSONObject parsing. */
     static void validateJsonBounds(String json)throws IOException{
-        if(json==null||json.length()>MAX||!json.trim().startsWith("{")||!json.trim().endsWith("}"))throw new IOException("JSON shape");
-        char[] stack=new char[20];int depth=0,containers=0;boolean quoted=false,escaped=false,finished=false;
-        for(int i=0;i<json.length();i++){
-            char c=json.charAt(i);
-            if(quoted){
-                if(c<32)throw new IOException("JSON control");
-                if(escaped){escaped=false;continue;}
-                if(c=='\\'){escaped=true;continue;}
-                if(c=='"')quoted=false;
-                continue;
-            }
-            if(finished){if(c!=' '&&c!='\t'&&c!='\r'&&c!='\n')throw new IOException("JSON trailing data");continue;}
-            if(c=='"'){quoted=true;continue;}
-            if(c=='{'||c=='['){
-                if(depth>=stack.length||++containers>512)throw new IOException("JSON nesting");
-                stack[depth++]=c;
-            }else if(c=='}'||c==']'){
-                if(depth==0||stack[--depth]!=(c=='}'?'{':'['))throw new IOException("JSON nesting");
-                if(depth==0)finished=true;
-            }else if(c=='/'||c=='#'||c=='\''||(c<32&&c!='\t'&&c!='\r'&&c!='\n'))throw new IOException("JSON syntax");
-        }
-        if(quoted||depth!=0||!finished)throw new IOException("JSON incomplete");
+        if(json==null||!DvripJsonGuard.valid(json))throw new IOException("Invalid DVRIP JSON");
     }
     static int session(String raw)throws IOException{
         if(raw==null||!raw.matches("0[xX][0-9a-fA-F]{1,8}"))throw new IOException("Invalid session");

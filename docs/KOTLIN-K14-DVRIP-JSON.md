@@ -1,0 +1,13 @@
+# K14.5.2–K14.5.3 — strict JSON preflight for legacy DVRIP
+Parent ea98f272141e48a2c6612a35a7cd8bc2bbef90a3. Previous fullscreen Android validation 49649212383 succeeded; microphone/PiP Android 49650033869 and coverage 49650034135 were still in progress at the initial check. Detekt 49650033754 reports 1217 weighted findings; ktlint failed. No suppression.
+
+## Protocol hardening
+Replace legacy delimiter/depth-only JSON preflight in DvripLightingWire with existing strict Kotlin DvripJsonGuard. The existing classic frame reader and compatibility transport negotiation/read both use this preflight. Expose a static JVM method for Java. Preserve binary correlation, UTF-8 validation, framing and terminators; do not change outbound commands, login policy or negotiation. Reject duplicate decoded keys within the same object, invalid JSON number/escape syntax, unpaired surrogates, malformed structure, non-JSON whitespace and excessive size/depth/container count. Names repeated in distinct nested objects remain legal. This is syntax validation, not full semantic schema/type validation of JSONObject values or independent authentication. Nonstandard vendor JSON previously accepted by lenient parsing can now be rejected; real camera compatibility must be verified, no permissive fallback.
+
+Optimize whitespace parsing to avoid repeatedly creating a four-element list. No new runtime dependency.
+
+## Actual local checks
+Copied parent DvripJsonGuard.kt to local container, verified Git blob 0626d8212a84b267a2b0ec103cb8983e03796a17. RED: extracted exact previous Java preflight method into standalone Java harness, duplicate Ret fields passed erroneously and assertion failed. GREEN: replaced method in same harness with the new Kotlin delegation, compiled with javac against actual Kotlin jar; all eight checks passed (duplicates including escaped names, nesting, malformed numbers/escapes, null and valid whitespace/nested object). Existing Kotlin guard regression main passed 45 checks. Changed guard blob e04922bcb7b7c9d96a363cee40b4a613ee2f9844. These are local method-level JVM checks, not a local build of the Android wire class. Added JUnit regression to actual DvripLightingWireTest for nine malformed correlated wire responses, direct preflight, null and valid nested response; execution of full Java frame reader, existing 2000 mutation cases and Android build awaits CI. No Android SDK/Gradle local. No APK, no changes to permissions, dependencies, native engine selection, main or first APK branches.
+
+## Next
+Review Android CI including talk and PiP. Audit remaining thread shutdown and per-host login-gate lifetime without weakening denial cooldown. Continue hardware acceptance (T01–T29) and isolated GPUI K15 after Kotlin stabilization. 

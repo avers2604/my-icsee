@@ -1,11 +1,11 @@
 package myicsee.core
 
-/** Strict, bounded JSON-object syntax for the candidate DVRIP decoder; no type coercion. */
+/** Strict, bounded JSON-object syntax for DVRIP response preflight; no type coercion. */
 object DvripJsonGuard {
     const val MAX_CHARS = 32768
     private const val MAX_DEPTH = 20
     private const val MAX_CONTAINERS = 512
-    fun valid(text: String): Boolean {
+    @JvmStatic fun valid(text: String): Boolean {
         if (text.length > MAX_CHARS) return false
         return try { Parser(text).root(); true } catch (_: Invalid) { false }
     }
@@ -19,7 +19,14 @@ object DvripJsonGuard {
         private fun take(): Char = peek()?.also { pos++ } ?: fail()
         private fun accept(c: Char): Boolean = if (peek() == c) { pos++; true } else false
         private fun expect(c: Char) { if (!accept(c)) fail() }
-        private fun space() { while (peek() in listOf(' ', '\t', '\r', '\n')) pos++ }
+        private fun space() {
+            while (true) {
+                when (peek()) {
+                    ' ', '\t', '\r', '\n' -> pos++
+                    else -> return
+                }
+            }
+        }
         fun root() { space(); obj(1); space(); if (pos != text.length) fail() }
         private fun container(depth: Int) {
             if (depth > MAX_DEPTH || ++containers > MAX_CONTAINERS) fail()

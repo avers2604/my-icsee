@@ -34,6 +34,31 @@ public class DvripLightingWireTest {
             try{DvripLightingWire.validateJsonBounds(bad);fail(bad);}catch(IOException expected){}
         }
     }
+    @Test public void rejectsAmbiguousJsonBeforeInterpretingResponse()throws Exception{
+        String[] invalid={
+            "{\"Ret\":100,\"Ret\":205}",
+            "{\"Ret\":100,\"\\u0052et\":205}",
+            "{\"x\":{\"a\":1,\"a\":2}}",
+            "{\"Ret\":0100}",
+            "{\"Ret\":100,}",
+            "{\"x\":\"\\x\"}",
+            "{Ret:100}",
+            "{\"Ret\":100 \"Name\":\"Camera.Param\"}",
+            "{\"x\":\"\\uD800\"}"
+        };
+        for(String bad:invalid){
+            try{DvripLightingWire.validateJsonBounds(bad);fail("Invalid preflight accepted");}
+            catch(IOException expected){}
+            try{
+                DvripLightingWire.read(new ByteArrayInputStream(response(1043,2,bad)),1043,2);
+                fail("Invalid correlated JSON frame accepted");
+            }catch(IOException expected){}
+        }
+        try{DvripLightingWire.validateJsonBounds(null);fail("Null accepted");}catch(IOException expected){}
+        String good=" \r\n{\"Ret\":100,\"nested\":[{\"Ret\":205}],\"Name\":\"Camera.Param\"}\t";
+        DvripLightingWire.validateJsonBounds(good);
+        assertEquals(good,DvripLightingWire.read(new ByteArrayInputStream(response(1043,2,good)),1043,2).json);
+    }
     @Test public void exactReadsDoNotConsumeNextFrameOrCloseStream()throws Exception{
         byte[] first=response(1043,1,"{\"Ret\":100}"),second=response(1043,2,"{\"Ret\":515}");
         ByteArrayOutputStream combined=new ByteArrayOutputStream();combined.write(first);combined.write(second);
