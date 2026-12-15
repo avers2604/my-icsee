@@ -1,0 +1,65 @@
+name: Host-only complete HEVC frame JNI probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/native-frame-probe.yml'
+      - 'tools/native-frame/**'
+      - 'tools/native-rtp/rtp.rs'
+      - 'tools/native-hevc/assembler.rs'
+      - 'core/src/main/kotlin/myicsee/core/HevcRtp.kt'
+      - 'core/src/test/kotlin/myicsee/core/HevcFrameProbe.kt'
+      - 'core/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test and build isolated JNI frame bridge
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/native-frame"
+          mkdir -p "$out"
+          rustc --edition=2021 --test tools/native-frame/pipeline.rs -o "$out/frame-tests"
+          "$out/frame-tests"
+          rustc --edition=2021 -O -C relocation-model=pic --crate-type staticlib tools/native-frame/pipeline.rs -o "$out/libframe.a"
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            tools/native-frame/bridge.c "$out/libframe.a" \
+            -Wl,-z,defs -Wl,-z,noexecstack -ldl -lpthread -lm -lrt -lutil \
+            -o "$out/libframeprobe.so"
+      - name: Verify Kotlin and JNI output under checked JNI
+        run: gradle --no-daemon -PenableNativeProbe=true "-PnativeFrameLibrary=$RUNNER_TEMP/native-frame/libframeprobe.so" -PnativeFrameVerifyOnly=true :core:runHevcFrameProbe
+      - name: Compare both implementations in one JVM including packing
+        run: |
+          set -euo pipefail
+          report=core/build/reports/native-frame
+          mkdir -p "$report"
+          { rustc --version --verbose; java -version; uname -sm; lscpu; } > "$report/environment.txt" 2>&1
+          gradle --no-daemon --quiet -PenableNativeProbe=true "-PnativeFrameLibrary=$RUNNER_TEMP/native-frame/libframeprobe.so" :core:runHevcFrameProbe | tee "$report/timings.txt"
+      - name: Publish measurements only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-complete-hevc-frame-timing
+          path: core/build/reports/native-frame/
+          if-no-files-found: error
+          retention-days: 30

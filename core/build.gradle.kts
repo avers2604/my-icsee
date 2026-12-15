@@ -152,3 +152,23 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         outputs.upToDateWhen { false }
     }
 }
+
+// Independent complete-frame JNI probe; no native dependency in the application.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    tasks.register<JavaExec>("runHevcFrameProbe") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.HevcFrameProbeKt")
+        minHeapSize = "128m"
+        maxHeapSize = "512m"
+        val library = providers.gradleProperty("nativeFrameLibrary").orNull
+        if (library != null) {
+            args(library)
+            if (providers.gradleProperty("nativeFrameVerifyOnly").orNull == "true") {
+                args("--verify-only")
+                jvmArgs("-Xcheck:jni")
+            }
+        }
+    }
+}
