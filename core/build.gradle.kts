@@ -130,3 +130,25 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         outputs.upToDateWhen { false }
     }
 }
+
+// Host-only archive timing and exhaustive scalar audio reference.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    tasks.register<JavaExec>("runXmHostBenchmark") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.XmHostBenchmarkKt")
+        minHeapSize = "128m"
+        maxHeapSize = "512m"
+    }
+    val audio = layout.buildDirectory.file("reports/native-audio/reference.bin")
+    tasks.register<JavaExec>("writeG711Reference") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.G711ReferenceKt")
+        args(audio.get().asFile.absolutePath)
+        outputs.file(audio)
+        outputs.upToDateWhen { false }
+    }
+}

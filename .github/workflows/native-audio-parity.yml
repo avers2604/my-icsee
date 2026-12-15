@@ -1,0 +1,43 @@
+name: Host-only Rust G711 parity
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/native-audio-parity.yml'
+      - 'tools/native-audio/**'
+      - 'core/src/main/kotlin/myicsee/core/G711*.kt'
+      - 'core/src/test/kotlin/myicsee/core/G711Reference.kt'
+      - 'core/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Generate exhaustive Kotlin audio reference
+        run: gradle --no-daemon -PenableNativeProbe=true :core:writeG711Reference
+      - name: Test and compare Rust codecs
+        run: |
+          rustc --version --verbose
+          rustc --edition=2021 --test tools/native-audio/g711.rs -o "$RUNNER_TEMP/g711-tests"
+          "$RUNNER_TEMP/g711-tests"
+          rustc --edition=2021 -O tools/native-audio/parity.rs -o "$RUNNER_TEMP/g711-parity"
+          "$RUNNER_TEMP/g711-parity" core/build/reports/native-audio/reference.bin

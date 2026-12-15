@@ -8,6 +8,8 @@ on:
       - 'tools/native-xm/**'
       - 'core/src/main/kotlin/myicsee/core/XmArchiveDemuxer.kt'
       - 'core/src/test/kotlin/myicsee/core/XmArchiveCorpus.kt'
+      - 'core/src/test/kotlin/myicsee/core/XmHostBenchmark.kt'
+      - 'scripts/*xm_bench_summary.py'
       - 'core/build.gradle.kts'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
@@ -44,3 +46,22 @@ jobs:
         run: |
           rustc --edition=2021 -O tools/native-xm/parity.rs -o "$RUNNER_TEMP/xm-parity"
           "$RUNNER_TEMP/xm-parity" core/build/reports/native-xm/corpus.tsv
+      - name: Test timing report validator
+        run: python3 -m unittest discover -s scripts -p 'test_xm_bench_summary.py' -v
+      - name: Measure archive demux workloads
+        run: |
+          set -euo pipefail
+          out=core/build/reports/native-xm-timing
+          mkdir -p "$out"
+          { rustc --version --verbose; java -version; uname -sm; lscpu; } > "$out/environment.txt" 2>&1
+          gradle --no-daemon --quiet -PenableNativeProbe=true :core:runXmHostBenchmark | awk -F '\t' '$1=="kotlin"' > "$out/kotlin.tsv"
+          rustc --edition=2021 -O tools/native-xm/benchmark.rs -o "$RUNNER_TEMP/xm-benchmark"
+          "$RUNNER_TEMP/xm-benchmark" > "$out/rust.tsv"
+          python3 scripts/xm_bench_summary.py "$out/kotlin.tsv" "$out/rust.tsv" | tee "$out/summary.json"
+      - name: Publish archive timings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-xm-demux-timing
+          path: core/build/reports/native-xm-timing/
+          if-no-files-found: error
+          retention-days: 30
