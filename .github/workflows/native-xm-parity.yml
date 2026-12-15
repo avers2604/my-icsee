@@ -1,0 +1,46 @@
+name: Host-only Rust XM archive parity
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/native-xm-parity.yml'
+      - 'tools/native-xm/**'
+      - 'core/src/main/kotlin/myicsee/core/XmArchiveDemuxer.kt'
+      - 'core/src/test/kotlin/myicsee/core/XmArchiveCorpus.kt'
+      - 'core/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Record host toolchain
+        run: rustc --version --verbose
+      - name: Generate production Kotlin archive reference
+        run: gradle --no-daemon -PenableNativeProbe=true :core:writeXmArchiveCorpus
+      - name: Test safe Rust demux candidate
+        run: |
+          rustc --edition=2021 --test tools/native-xm/demux.rs -o "$RUNNER_TEMP/xm-tests"
+          "$RUNNER_TEMP/xm-tests"
+      - name: Compare exact units and synchronization state
+        run: |
+          rustc --edition=2021 -O tools/native-xm/parity.rs -o "$RUNNER_TEMP/xm-parity"
+          "$RUNNER_TEMP/xm-parity" core/build/reports/native-xm/corpus.tsv

@@ -116,3 +116,17 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         maxHeapSize = "512m"
     }
 }
+
+// Archive demux reference for a standalone host experiment, not shipped in the app.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    val corpus = layout.buildDirectory.file("reports/native-xm/corpus.tsv")
+    tasks.register<JavaExec>("writeXmArchiveCorpus") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.XmArchiveCorpusKt")
+        args(corpus.get().asFile.absolutePath)
+        outputs.file(corpus)
+        outputs.upToDateWhen { false }
+    }
+}
