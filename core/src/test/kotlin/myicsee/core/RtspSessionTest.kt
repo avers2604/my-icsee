@@ -15,6 +15,8 @@ fun main() {
     check("secret" !in wire(retry) && "secret" !in retry.toString())
     check(session.accept(200, 2, mapOf("content-type" to "application/sdp")) == RtspOutcome.OK)
     check(runCatching { session.setup("rtsp://192.168.1.21/live") }.isFailure)
+    check(runCatching { session.setup("rtsp://192.168.1.20/../track1") }.isFailure)
+    check(runCatching { RtspSession("rtsp://192.168.1.20/../live","u","p") }.isFailure)
     val setup = session.setup(track)
     check("interleaved=0-1" in wire(setup))
     check("nc=00000002" in wire(setup))

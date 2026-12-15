@@ -53,31 +53,16 @@ class HevcTracks(val video:RtspTrack,val audio:RtspTrack?,val parameterSets:List
 
 /** Strict subset: one H265/90000 video, optional mono PCMA/PCMU, no DONL or foreign authority. */
 object HevcSdp {
-    private fun endpoint(s:String):URI? {
-        if(s.length !in 1..1024 || s.any{it.code !in 33..126})return null
-        val u=runCatching{URI(s)}.getOrNull() ?: return null
-        val h=u.host ?: return null
-        val parts=h.split('.').map{it.toIntOrNull() ?: return null}
-        if(parts.size!=4 || parts.any{it !in 0..255} || parts.joinToString(".")!=h)return null
-        if(!(parts[0]==10 || parts[0]==172 && parts[1] in 16..31 || parts[0]==192 && parts[1]==168))return null
-        if(u.scheme!="rtsp" || u.rawUserInfo!=null || u.rawFragment!=null || u.rawQuery!=null || (u.port!=-1 && u.port !in 1..65535))return null
-        if(u.rawAuthority != h+(if(u.port==-1) "" else ":"+u.port))return null
-        val path=u.rawPath ?: return null
-        if(!path.startsWith('/') || path.startsWith("//") || '%' in path || u.normalize().rawPath!=path)return null
-        return u
-    }
-    private fun port(u:URI)=if(u.port==-1)554 else u.port
-    private fun same(a:URI,b:URI)=a.host==b.host && port(a)==port(b)
     private fun control(origin:URI,base:URI,s:String):String? {
         if(s.isEmpty() || s.any{it.code !in 33..126} || s.startsWith("//") || s.split('/').any{it==".." || it=="."})return null
         val relative=runCatching{URI(s)}.getOrNull() ?: return null
-        val result=endpoint(base.resolve(relative).toString()) ?: return null
-        return result.toString().takeIf{same(origin,result)}
+        val result=RtspEndpoint.parse(base.resolve(relative).toString()) ?: return null
+        return result.toString().takeIf{RtspEndpoint.samePeer(origin,result)}
     }
     fun parse(origin:String,contentBase:String?,bytes:ByteArray):HevcTracks? {
-        val root=endpoint(origin) ?: return null
-        val base=endpoint(contentBase ?: origin) ?: return null
-        if(!same(root,base) || bytes.size !in 1..65536 || bytes.any{it.toInt() !in 32..126 && it!=13.toByte() && it!=10.toByte()})return null
+        val root=RtspEndpoint.parse(origin) ?: return null
+        val base=RtspEndpoint.parse(contentBase ?: origin) ?: return null
+        if(!RtspEndpoint.samePeer(root,base) || bytes.size !in 1..65536 || bytes.any{it.toInt() !in 32..126 && it!=13.toByte() && it!=10.toByte()})return null
         val rows=bytes.toString(Charsets.US_ASCII).split('\n').map{it.removeSuffix("\r")}
         if(rows.size>256 || rows.firstOrNull()!="v=0" || rows.any{it.length>2048 || '\r' in it})return null
         val media=mutableListOf<MutableList<String>>()
@@ -126,7 +111,7 @@ object HevcSdp {
             }
         }
         val v=video ?: return null
-        if(audio?.control==v.control)return null
+        if(audio?.let { RtspEndpoint.sameResource(URI(it.control), URI(v.control)) } == true)return null
         val config=if(sets.isEmpty())emptyList() else (32..34).map{sets[it] ?: return null}
         if(config.isNotEmpty() && HevcConfig.fromNals(config)==null)return null
         return HevcTracks(v,audio,config)

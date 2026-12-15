@@ -1,6 +1,5 @@
 package myicsee.core
 
-import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -18,7 +17,7 @@ class RtspSession(origin: String, private val user: String, private val password
                   private val allowBasic: Boolean = false, private val nonceSource: () -> String = {
                       ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
                   }) : AutoCloseable {
-    private val root = requireNotNull(endpoint(origin))
+    private val root = requireNotNull(RtspEndpoint.parse(origin))
     private val origin = root.toASCIIString()
     var phase = RtspPhase.NEW; private set
     private var cseq = 0
@@ -74,12 +73,12 @@ class RtspSession(origin: String, private val user: String, private val password
     fun describe():RtspRequest {check(phase==RtspPhase.NEW);return request("DESCRIBE",origin,"Accept: application/sdp\r\n")}
     fun setup(track:String):RtspRequest {
         check(phase==RtspPhase.DESCRIBED)
-        val u=requireNotNull(endpoint(track));require(u.host==root.host && port(u)==port(root))
+        val u=requireNotNull(RtspEndpoint.parse(track));require(RtspEndpoint.samePeer(u,root))
         return request("SETUP",u.toASCIIString(),"Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
     }
     fun setupAudio(track:String):RtspRequest {
         check(phase==RtspPhase.SETUP && !audioConfigured)
-        val u=requireNotNull(endpoint(track));require(u.host==root.host && port(u)==port(root))
+        val u=requireNotNull(RtspEndpoint.parse(track));require(RtspEndpoint.samePeer(u,root))
         val next=request("SETUP",u.toASCIIString(),"Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\n")
         setupChannels=2
         return next
@@ -121,17 +120,4 @@ class RtspSession(origin: String, private val user: String, private val password
         return RtspOutcome.OK
     }
     override fun close(){phase=RtspPhase.CLOSED;pending=null;auth=null;sessionId=null}
-    companion object {
-        private fun port(u:URI)=if(u.port==-1)554 else u.port
-        private fun endpoint(s:String):URI? {
-            if(s.length !in 1..1024 || s.any{it.code !in 33..126 || it in "\"\\"})return null
-            val u=runCatching{URI(s)}.getOrNull() ?: return null
-            val host=u.host ?: return null
-            val p=host.split('.').map{it.toIntOrNull() ?: return null}
-            if(p.size!=4 || p.any{it !in 0..255} || p.joinToString(".")!=host || !(p[0]==10 || p[0]==172 && p[1] in 16..31 || p[0]==192 && p[1]==168))return null
-            if(u.scheme!="rtsp" || u.rawAuthority!=host+(if(u.port==-1)"" else ":${u.port}") || u.port!=-1 && u.port !in 1..65535 || u.rawUserInfo!=null || u.rawQuery!=null || u.rawFragment!=null)return null
-            val path=u.rawPath ?: return null
-            return u.takeIf{path.startsWith('/') && !path.startsWith("//") && '%' !in path && u.normalize().rawPath==path}
-        }
-    }
 }
