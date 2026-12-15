@@ -25,6 +25,9 @@ class LoginGate(private val now: () -> Long) {
         }
     }
 
+    /** Only an idle, unblocked gate may be removed by its owning registry. */
+    @Synchronized internal fun canDiscard(): Boolean = !active && !rejected && now() >= retryAt
+
     /** Call only after explicit user credential change; never clears a lockout. */
     @Synchronized fun credentialsChanged() {
         check(!active) { "Login in progress" }

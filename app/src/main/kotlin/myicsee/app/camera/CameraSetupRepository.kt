@@ -5,7 +5,7 @@ import android.os.SystemClock
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import myicsee.core.LoginGate
+import myicsee.core.HostLoginRegistry
 import myicsee.core.LoginResult
 import myicsee.core.selectUniqueProfile
 import myicsee.core.LensPair
@@ -14,21 +14,17 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
     private val context = context.applicationContext
     private val vault = CameraVault(this.context)
     private val runner = CameraSessionRunner()
-    private val lock = Any()
-    private val gates = mutableMapOf<String, LoginGate>()
+    private val gates = HostLoginRegistry(SystemClock::elapsedRealtime)
 
     override fun resume() = runner.resume()
     override fun pause() = runner.pause()
 
     private fun <T> withAttempt(host: String, block: () -> T): T {
-        val gate = synchronized(lock) {
-            gates.getOrPut(host) { LoginGate(SystemClock::elapsedRealtime) }
-        }
-        if (!gate.begin()) throw IOException("Retry cooldown")
+        if (!gates.begin(host)) throw IOException("Retry cooldown or login capacity")
         var result = LoginResult.NETWORK_ERROR
         try {
             return block().also { result = LoginResult.SUCCESS }
-        } finally { gate.finish(result) }
+        } finally { gates.finish(host, result) }
     }
 
     override suspend fun discover(): List<Candidate> = runner.execute { lease ->
