@@ -1,0 +1,61 @@
+name: Isolated Android ARM64 native build
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/native-android-arm64.yml'
+      - 'tools/native-jni/**'
+      - 'tools/native-rtp/rtp.rs'
+      - 'scripts/*android_elf.py'
+permissions:
+  contents: read
+jobs:
+  cross-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NDK_VERSION: '27.2.12479018'
+      RUST_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools'
+      - name: Install pinned cross-build toolchains
+        run: |
+          sdkmanager --install "ndk;$NDK_VERSION"
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+      - name: Test structural ELF validation
+        run: python3 -m unittest discover -s scripts -p 'test_android_elf.py' -v
+      - name: Cross-compile for API 30, no APK
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018[[:space:]]*$' "$ndk/source.properties"
+          cc="$bin/aarch64-linux-android30-clang"
+          out="$RUNNER_TEMP/myicsee-arm64"
+          report="$GITHUB_WORKSPACE/native-arm64-report"
+          mkdir -p "$out" "$report"
+          { rustc +"$RUST_TOOLCHAIN" --version --verbose; "$cc" --version; cat "$ndk/source.properties"; } > "$report/toolchain.txt"
+          rustc +"$RUST_TOOLCHAIN" --edition=2021 --target aarch64-linux-android \
+            -O -C relocation-model=pic --crate-type staticlib tools/native-jni/batch.rs -o "$out/libbatch.a"
+          "$cc" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+            tools/native-jni/bridge.c "$out/libbatch.a" \
+            -Wl,-soname,libprobe.so -Wl,-z,defs,-z,relro,-z,now,-z,noexecstack \
+            -Wl,-z,max-page-size=16384,-z,common-page-size=16384 \
+            -Wl,--exclude-libs,ALL -Wl,--version-script=tools/native-jni/exports.map \
+            -ldl -llog -lm -lunwind -o "$out/libprobe.so"
+          "$bin/llvm-readelf" -h -l -d -n -W "$out/libprobe.so" > "$report/elf.txt"
+          python3 scripts/android_elf.py "$out/libprobe.so" --nm "$bin/llvm-nm" | tee "$report/summary.json"
+      - name: Publish structural review report only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: experimental-arm64-elf-review
+          path: native-arm64-report/
+          if-no-files-found: warn
+          retention-days: 30

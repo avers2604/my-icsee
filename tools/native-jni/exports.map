@@ -1,0 +1,4 @@
+{
+    global: Java_myicsee_probe_BatchProbe_parseBatch;
+    local: *;
+};
