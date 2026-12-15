@@ -6,7 +6,7 @@ from pathlib import Path
 import statistics
 
 SIZES = (320, 1400, 16384)
-MODES = ('kotlin-copy', 'rust-copy', 'rust-borrow')
+MODES = ('kotlin-copy', 'kotlin-borrow', 'rust-copy', 'rust-borrow')
 OPERATIONS = 2048
 ACCEPTED = 1792
 SAMPLES = 21
@@ -20,7 +20,7 @@ def expected_checksum(size):
 
 def summarize(kotlin, rust):
     rows = {}
-    for text, modes in ((kotlin, MODES[:1]), (rust, MODES[1:])):
+    for text, modes in ((kotlin, MODES[:2]), (rust, MODES[2:])):
         if len(text) > 16384:
             raise ValueError('Oversized timing report')
         for line in text.splitlines():

@@ -9,6 +9,7 @@ on:
       - 'core/src/main/kotlin/myicsee/core/HevcRtp.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpParityCorpus.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpHostBenchmark.kt'
+      - 'core/src/test/kotlin/myicsee/core/RtpPayloadView*.kt'
       - 'scripts/*rtp_bench_summary.py'
       - 'core/build.gradle.kts'
       - 'gradle/libs.versions.toml'
@@ -54,7 +55,7 @@ jobs:
           mkdir -p core/build/reports/native-timing
           out=core/build/reports/native-timing
           { rustc --version --verbose; java -version; uname -sm; lscpu; } > "$out/environment.txt" 2>&1
-          gradle --no-daemon --quiet -PenableNativeProbe=true :core:runRtpHostBenchmark | awk -F '\t' '$1=="kotlin-copy"' > "$out/kotlin.tsv"
+          gradle --no-daemon --quiet -PenableNativeProbe=true :core:runRtpHostBenchmark | awk -F '\t' '$1=="kotlin-copy" || $1=="kotlin-borrow"' > "$out/kotlin.tsv"
           rustc --edition=2021 -O tools/native-rtp/benchmark.rs -o "$RUNNER_TEMP/rtp-benchmark"
           "$RUNNER_TEMP/rtp-benchmark" > "$out/rust.tsv"
           python3 scripts/rtp_bench_summary.py "$out/kotlin.tsv" "$out/rust.tsv" | tee "$out/summary.json"

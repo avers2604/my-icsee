@@ -30,6 +30,13 @@ fun main(args: Array<String>) {
     file.bufferedWriter().use { out ->
         fun emit(raw: ByteArray, pt: Int = 96, ssrc: Long = 7L) {
             val result = HevcRtpPacket.parse(raw, pt, ssrc)
+            val view = RtpPayloadView.parse(raw, pt, ssrc)
+            check((result == null) == (view == null)) { "Admission mismatch at case $count" }
+            if (result != null && view != null) {
+                check(result.sequence == view.sequence && result.timestamp == view.timestamp && result.marker == view.marker)
+                check(result.payload.size == view.size)
+                check(result.payload.indices.all { result.payload[it] == view[it] })
+            }
             val expected = if (result == null) "reject" else {
                 accepted++
                 "${result.sequence},${result.timestamp},${if (result.marker) 1 else 0},${result.payload.hexString()}"
@@ -57,5 +64,5 @@ fun main(args: Array<String>) {
         }
     }
     check(count == 3259 && accepted in 1 until count)
-    println("Kotlin reference: $count cases, $accepted accepted")
+    println("Kotlin reference and borrowed view: $count cases, $accepted accepted; all match")
 }
