@@ -25,6 +25,22 @@ scannerClasspath.with {
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
 dependencies.add(selected == 'ktlint' ? 'runtimeOnly' : scannerClasspath.name, spec.coordinate)
+// Keep ktlint's logging backend aligned and out of the Android dependency graph.
+// The workflow still audits every resolved component before running the scanner.
+if (selected == 'ktlint') {
+    dependencies {
+        constraints {
+            runtimeOnly('ch.qos.logback:logback-classic') {
+                version { strictly '1.6.8' }
+                because 'Replace unsupported Logback 1.3.x in the isolated scanner'
+            }
+            runtimeOnly('ch.qos.logback:logback-core') {
+                version { strictly '1.6.8' }
+                because 'Keep core and classic aligned; OSV gate remains mandatory'
+            }
+        }
+    }
+}
 
 tasks.register('writeToolInventory') {
     group = 'verification'
