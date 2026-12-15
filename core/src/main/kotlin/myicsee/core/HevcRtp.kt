@@ -1,7 +1,5 @@
 package myicsee.core
 
-import java.io.ByteArrayOutputStream
-
 class HevcRtpPacket(val sequence:Int,val timestamp:Long,val marker:Boolean,val payload:ByteArray){
     companion object {
         fun parse(bytes:ByteArray, payloadType:Int, ssrc:Long):HevcRtpPacket? {
@@ -34,9 +32,47 @@ class HevcRtpAssembler {
     private var discontinuity=false
     private val nals=mutableListOf<ByteArray>()
     private var total=0
-    private var fragment:ByteArrayOutputStream?=null
-    private var header:Pair<Int,Int>?=null
-    private fun clear(){nals.clear();total=0;fragment=null;header=null;timestamp=null}
+    private var fragment: FragmentBuffer? = null
+    private var spareFragment: FragmentBuffer? = null
+    private var header = -1
+    internal val retainedFragmentCapacity get() = spareFragment?.capacity ?: 0
+
+    private fun recycleFragment() {
+        val current = fragment
+        fragment = null
+        header = -1
+        if (current != null && current.capacity <= 131072) {
+            current.reset()
+            spareFragment = current
+        }
+    }
+
+    private fun clear(){nals.clear();total=0;recycleFragment();timestamp=null}
+
+    /** One active buffer and at most one small spare; emitted NALs own exact-sized arrays. */
+    private class FragmentBuffer {
+        private var bytes = ByteArray(1024)
+        var size = 0
+            private set
+        val capacity get() = bytes.size
+        fun reset() { size = 0 }
+        fun start(first: Int, second: Int) {
+            bytes[0] = first.toByte()
+            bytes[1] = second.toByte()
+            size = 2
+        }
+        fun append(source: ByteArray, offset: Int) {
+            val length = source.size - offset
+            require(length <= LIMIT - size)
+            val needed = size + length
+            if (needed > bytes.size) {
+                bytes = bytes.copyOf(maxOf(needed, bytes.size * 2).coerceAtMost(LIMIT))
+            }
+            source.copyInto(bytes, size, offset)
+            size = needed
+        }
+        fun snapshot(): ByteArray = bytes.copyOf(size)
+    }
     private fun reject(ts:Long):HevcAccessUnit? {clear();dropped=ts;discontinuity=true;return null}
     private fun u(b:Byte)=b.toInt() and 255
     private fun valid(n:ByteArray)=n.size>=3 && u(n[0]) and 129==0 && u(n[1]) and 248==0 && u(n[1]) and 7!=0
@@ -68,11 +104,22 @@ class HevcRtpAssembler {
                 49->{
                     require(n.size>=4);val h=u(n[2]);val start=h and 128!=0;val end=h and 64!=0;val nt=h and 63
                     require(nt<=40 && !(start&&end))
-                    val pair=((u(n[0]) and 129) or (nt shl 1)) to u(n[1])
-                    if(start){require(fragment==null);header=pair;fragment=ByteArrayOutputStream().apply{write(pair.first);write(pair.second)}}
-                    val f=requireNotNull(fragment);require(header==pair && n.size-3<=LIMIT-total-4-f.size())
-                    f.write(n,3,n.size-3)
-                    if(end){add(f.toByteArray());fragment=null;header=null}
+                    val first = (u(n[0]) and 129) or (nt shl 1)
+                    val second = u(n[1])
+                    val packedHeader = (first shl 8) or second
+                    if (start) {
+                        require(fragment == null)
+                        header = packedHeader
+                        fragment = (spareFragment ?: FragmentBuffer()).also { it.start(first, second) }
+                        spareFragment = null
+                    }
+                    val f = requireNotNull(fragment)
+                    require(header == packedHeader && n.size - 3 <= LIMIT - total - 4 - f.size)
+                    f.append(n, 3)
+                    if (end) {
+                        add(f.snapshot())
+                        recycleFragment()
+                    }
                 }
                 else->throw IllegalArgumentException("Unsupported NAL type $t")
             }
