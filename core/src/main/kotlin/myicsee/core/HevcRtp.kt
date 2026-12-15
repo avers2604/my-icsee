@@ -1,37 +1,107 @@
 package myicsee.core
 
-class HevcRtpPacket(val sequence:Int,val timestamp:Long,val marker:Boolean,val payload:ByteArray){
+private const val RTP_HEADER_BYTES = 12
+private const val RTP_VERSION = 2
+private const val RTP_VERSION_SHIFT = 6
+private const val RTP_EXTENSION = 0x10
+private const val RTP_PADDING = 0x20
+private const val RTP_MARKER = 0x80
+private const val RTP_CSRC_MASK = 0x0f
+private const val RTP_PAYLOAD_MASK = 0x7f
+private const val RTP_WORD_BYTES = 4
+private const val RTP_MAX_PACKET = 65535
+private const val RTP_MAX_TIMESTAMP = 0xffffffffL
+private const val BYTE_MASK = 0xff
+private const val BYTE_SHIFT = 8
+private const val NAL_HEADER_BYTES = 2
+private const val NAL_MIN_BYTES = 3
+private const val NAL_MAX_TYPE = 40
+private const val NAL_AGGREGATION = 48
+private const val NAL_FRAGMENT = 49
+private const val NAL_TYPE_MASK = 0x3f
+private const val NAL_FORBIDDEN_LAYER_MASK = 0x81
+private const val NAL_LAYER_MASK = 0xf8
+private const val NAL_TEMPORAL_MASK = 7
+private const val FU_START = 0x80
+private const val FU_END = 0x40
+private const val FU_HEADER_BYTES = 3
+private const val MAX_NALS = 256
+private const val START_CODE_BYTES = 4
+private const val SPARE_CAPACITY = 128 * 1024
+private const val INITIAL_CAPACITY = 1024
+
+private fun ByteArray.unsigned(index: Int): Int = this[index].toInt() and BYTE_MASK
+
+private fun ByteArray.readU16(index: Int): Int = (unsigned(index) shl BYTE_SHIFT) or unsigned(index + 1)
+
+private fun ByteArray.readU32(index: Int): Long =
+    (0 until RTP_WORD_BYTES).fold(0L) { value, offset ->
+        (value shl BYTE_SHIFT) or unsigned(index + offset).toLong()
+    }
+
+class HevcRtpPacket(
+    val sequence: Int,
+    val timestamp: Long,
+    val marker: Boolean,
+    val payload: ByteArray,
+) {
     companion object {
-        fun parse(bytes:ByteArray, payloadType:Int, ssrc:Long):HevcRtpPacket? {
-            if(bytes.size !in 14..65535 || payloadType !in 0..127 || ssrc !in 0..0xffffffffL)return null
-            fun u(i:Int)=bytes[i].toInt() and 255
-            fun u32(i:Int)=(0..3).fold(0L){n,j->(n shl 8) or u(i+j).toLong()}
-            if(u(0) ushr 6 !=2 || u(1) and 127 !=payloadType || u32(8)!=ssrc)return null
-            var start=12+4*(u(0) and 15)
-            if(start>bytes.size)return null
-            if(u(0) and 16 !=0){
-                if(start+4>bytes.size)return null
-                start+=4+4*((u(start+2) shl 8) or u(start+3))
+        fun parse(bytes: ByteArray, payloadType: Int, ssrc: Long): HevcRtpPacket? {
+            if (!validHeader(bytes, payloadType, ssrc)) return null
+            val start = payloadStart(bytes) ?: return null
+            val end = payloadEnd(bytes) ?: return null
+            return if (end - start < NAL_HEADER_BYTES) {
+                null
+            } else {
+                HevcRtpPacket(
+                    bytes.readU16(2),
+                    bytes.readU32(4),
+                    bytes.unsigned(1) and RTP_MARKER != 0,
+                    bytes.copyOfRange(start, end),
+                )
             }
-            val padding=if(u(0) and 32 !=0)u(bytes.lastIndex) else 0
-            if(u(0) and 32 !=0 && padding==0)return null
-            val end=bytes.size-padding
-            if(end-start<2)return null
-            return HevcRtpPacket((u(2) shl 8) or u(3),u32(4),u(1) and 128 !=0,bytes.copyOfRange(start,end))
+        }
+
+        private fun validHeader(bytes: ByteArray, payloadType: Int, ssrc: Long): Boolean {
+            val validSize = bytes.size in (RTP_HEADER_BYTES + NAL_HEADER_BYTES)..RTP_MAX_PACKET
+            val validIdentity = payloadType in 0..RTP_PAYLOAD_MASK && ssrc in 0..RTP_MAX_TIMESTAMP
+            if (!validSize || !validIdentity) return false
+            return bytes.unsigned(0) ushr RTP_VERSION_SHIFT == RTP_VERSION &&
+                bytes.unsigned(1) and RTP_PAYLOAD_MASK == payloadType &&
+                bytes.readU32(8) == ssrc
+        }
+
+        private fun payloadStart(bytes: ByteArray): Int? {
+            val flags = bytes.unsigned(0)
+            val start = RTP_HEADER_BYTES + RTP_WORD_BYTES * (flags and RTP_CSRC_MASK)
+            if (start > bytes.size) return null
+            if (flags and RTP_EXTENSION == 0) return start
+            return if (start + RTP_WORD_BYTES > bytes.size) {
+                null
+            } else {
+                start + RTP_WORD_BYTES + RTP_WORD_BYTES * bytes.readU16(start + 2)
+            }
+        }
+
+        private fun payloadEnd(bytes: ByteArray): Int? {
+            if (bytes.unsigned(0) and RTP_PADDING == 0) return bytes.size
+            val padding = bytes.unsigned(bytes.lastIndex)
+            return if (padding == 0) null else bytes.size - padding
         }
     }
 }
-class HevcAccessUnit(val timestamp:Long,val nals:List<ByteArray>,val discontinuity:Boolean)
+
+class HevcAccessUnit(val timestamp: Long, val nals: List<ByteArray>, val discontinuity: Boolean)
 
 /** RFC 7798 single-layer, DONL disabled, ordered RTP over TCP. One assembler per SSRC. */
 class HevcRtpAssembler {
-    private var next:Int?=null
-    private var timestamp:Long?=null
-    private var dropped:Long?=null
-    private var completed:Long?=null
-    private var discontinuity=false
-    private val nals=mutableListOf<ByteArray>()
-    private var total=0
+    private var next: Int? = null
+    private var timestamp: Long? = null
+    private var dropped: Long? = null
+    private var completed: Long? = null
+    private var discontinuity = false
+    private val nals = mutableListOf<ByteArray>()
+    private var total = 0
     private var fragment: FragmentBuffer? = null
     private var spareFragment: FragmentBuffer? = null
     private var header = -1
@@ -41,26 +111,34 @@ class HevcRtpAssembler {
         val current = fragment
         fragment = null
         header = -1
-        if (current != null && current.capacity <= 131072) {
+        if (current != null && current.capacity <= SPARE_CAPACITY) {
             current.reset()
             spareFragment = current
         }
     }
 
-    private fun clear(){nals.clear();total=0;recycleFragment();timestamp=null}
+    private fun clear() {
+        nals.clear()
+        total = 0
+        recycleFragment()
+        timestamp = null
+    }
 
     /** One active buffer and at most one small spare; emitted NALs own exact-sized arrays. */
     private class FragmentBuffer {
-        private var bytes = ByteArray(1024)
+        private var bytes = ByteArray(INITIAL_CAPACITY)
         var size = 0
             private set
         val capacity get() = bytes.size
+
         fun reset() { size = 0 }
+
         fun start(first: Int, second: Int) {
             bytes[0] = first.toByte()
             bytes[1] = second.toByte()
-            size = 2
+            size = NAL_HEADER_BYTES
         }
+
         fun append(source: ByteArray, offset: Int) {
             val length = source.size - offset
             require(length <= LIMIT - size)
@@ -71,63 +149,123 @@ class HevcRtpAssembler {
             source.copyInto(bytes, size, offset)
             size = needed
         }
+
         fun snapshot(): ByteArray = bytes.copyOf(size)
     }
-    private fun reject(ts:Long):HevcAccessUnit? {clear();dropped=ts;discontinuity=true;return null}
-    private fun u(b:Byte)=b.toInt() and 255
-    private fun valid(n:ByteArray)=n.size>=3 && u(n[0]) and 129==0 && u(n[1]) and 248==0 && u(n[1]) and 7!=0
-    private fun type(n:ByteArray)=(u(n[0]) ushr 1) and 63
-    private fun add(n:ByteArray){
-        require(valid(n) && type(n)<=40 && nals.size<256 && n.size+4<=LIMIT-total)
-        nals.add(n);total+=n.size+4
+
+    private fun reject(ts: Long): HevcAccessUnit? {
+        clear()
+        dropped = ts
+        discontinuity = true
+        return null
     }
-    fun accept(p:HevcRtpPacket):HevcAccessUnit? {
-        if(p.sequence !in 0..65535 || p.timestamp !in 0..0xffffffffL)return reject(p.timestamp)
-        val expected=next;next=(p.sequence+1) and 65535
-        if(expected!=null && expected!=p.sequence)return reject(p.timestamp)
-        if(dropped==p.timestamp || completed==p.timestamp)return null
-        if(timestamp!=null && timestamp!=p.timestamp){clear();discontinuity=true}
-        dropped=null;timestamp=p.timestamp
-        val n=p.payload
-        if(n.size !in 3..65535 || !valid(n))return reject(p.timestamp)
-        try {
-            when(val t=type(n)){
-                in 0..40->{require(fragment==null);add(n.copyOf())}
-                48->{
-                    require(fragment==null);var i=2;var count=0
-                    while(i<n.size){
-                        require(i+2<=n.size);val len=(u(n[i]) shl 8) or u(n[i+1]);i+=2
-                        require(len>=3 && len<=n.size-i);add(n.copyOfRange(i,i+len));i+=len;count++
-                    }
-                    require(count>=2)
-                }
-                49->{
-                    require(n.size>=4);val h=u(n[2]);val start=h and 128!=0;val end=h and 64!=0;val nt=h and 63
-                    require(nt<=40 && !(start&&end))
-                    val first = (u(n[0]) and 129) or (nt shl 1)
-                    val second = u(n[1])
-                    val packedHeader = (first shl 8) or second
-                    if (start) {
-                        require(fragment == null)
-                        header = packedHeader
-                        fragment = (spareFragment ?: FragmentBuffer()).also { it.start(first, second) }
-                        spareFragment = null
-                    }
-                    val f = requireNotNull(fragment)
-                    require(header == packedHeader && n.size - 3 <= LIMIT - total - 4 - f.size)
-                    f.append(n, 3)
-                    if (end) {
-                        add(f.snapshot())
-                        recycleFragment()
-                    }
-                }
-                else->throw IllegalArgumentException("Unsupported NAL type $t")
+
+    private fun valid(nal: ByteArray): Boolean =
+        nal.size >= NAL_MIN_BYTES && nal.unsigned(0) and NAL_FORBIDDEN_LAYER_MASK == 0 &&
+            nal.unsigned(1) and NAL_LAYER_MASK == 0 && nal.unsigned(1) and NAL_TEMPORAL_MASK != 0
+
+    private fun type(nal: ByteArray): Int = (nal.unsigned(0) ushr 1) and NAL_TYPE_MASK
+
+    private fun add(nal: ByteArray) {
+        require(valid(nal) && type(nal) <= NAL_MAX_TYPE)
+        require(nals.size < MAX_NALS && nal.size + START_CODE_BYTES <= LIMIT - total)
+        nals.add(nal)
+        total += nal.size + START_CODE_BYTES
+    }
+
+    private fun continuous(sequence: Int): Boolean {
+        val expected = next
+        next = (sequence + 1) and RTP_MAX_PACKET
+        return expected == null || expected == sequence
+    }
+
+    private fun begin(ts: Long) {
+        if (timestamp != null && timestamp != ts) {
+            clear()
+            discontinuity = true
+        }
+        dropped = null
+        timestamp = ts
+    }
+
+    private fun aggregate(nal: ByteArray) {
+        require(fragment == null)
+        var index = NAL_HEADER_BYTES
+        var count = 0
+        while (index < nal.size) {
+            require(index + NAL_HEADER_BYTES <= nal.size)
+            val length = nal.readU16(index)
+            index += NAL_HEADER_BYTES
+            require(length >= NAL_MIN_BYTES && length <= nal.size - index)
+            add(nal.copyOfRange(index, index + length))
+            index += length
+            count++
+        }
+        require(count >= 2)
+    }
+
+    private fun appendFragment(nal: ByteArray) {
+        require(nal.size > FU_HEADER_BYTES)
+        val flags = nal.unsigned(2)
+        val start = flags and FU_START != 0
+        val end = flags and FU_END != 0
+        val kind = flags and NAL_TYPE_MASK
+        require(kind <= NAL_MAX_TYPE && !(start && end))
+        val first = (nal.unsigned(0) and NAL_FORBIDDEN_LAYER_MASK) or (kind shl 1)
+        val second = nal.unsigned(1)
+        val packedHeader = (first shl BYTE_SHIFT) or second
+        if (start) {
+            require(fragment == null)
+            header = packedHeader
+            fragment = (spareFragment ?: FragmentBuffer()).also { it.start(first, second) }
+            spareFragment = null
+        }
+        val current = requireNotNull(fragment)
+        require(header == packedHeader && nal.size - FU_HEADER_BYTES <= LIMIT - total - START_CODE_BYTES - current.size)
+        current.append(nal, FU_HEADER_BYTES)
+        if (end) {
+            add(current.snapshot())
+            recycleFragment()
+        }
+    }
+
+    private fun acceptPayload(nal: ByteArray) {
+        when (val kind = type(nal)) {
+            in 0..NAL_MAX_TYPE -> {
+                require(fragment == null)
+                add(nal.copyOf())
             }
-            if(!p.marker)return null
-            require(fragment==null && nals.isNotEmpty())
-            val result=HevcAccessUnit(p.timestamp,nals.toList(),discontinuity)
-            clear();completed=p.timestamp;discontinuity=false;return result
-        }catch(_:IllegalArgumentException){return reject(p.timestamp)}
+            NAL_AGGREGATION -> aggregate(nal)
+            NAL_FRAGMENT -> appendFragment(nal)
+            else -> throw IllegalArgumentException("Unsupported NAL type $kind")
+        }
     }
-    companion object { const val LIMIT=2*1024*1024 }
+
+    private fun complete(ts: Long): HevcAccessUnit {
+        require(fragment == null && nals.isNotEmpty())
+        val result = HevcAccessUnit(ts, nals.toList(), discontinuity)
+        clear()
+        completed = ts
+        discontinuity = false
+        return result
+    }
+
+    fun accept(p: HevcRtpPacket): HevcAccessUnit? {
+        if (p.sequence !in 0..RTP_MAX_PACKET || p.timestamp !in 0..RTP_MAX_TIMESTAMP) return reject(p.timestamp)
+        if (!continuous(p.sequence)) return reject(p.timestamp)
+        if (dropped == p.timestamp || completed == p.timestamp) return null
+        begin(p.timestamp)
+        val nal = p.payload
+        if (nal.size !in NAL_MIN_BYTES..RTP_MAX_PACKET || !valid(nal)) return reject(p.timestamp)
+        return try {
+            acceptPayload(nal)
+            if (p.marker) complete(p.timestamp) else null
+        } catch (_: IllegalArgumentException) {
+            reject(p.timestamp)
+        }
+    }
+
+    companion object {
+        const val LIMIT = 2 * 1024 * 1024
+    }
 }
