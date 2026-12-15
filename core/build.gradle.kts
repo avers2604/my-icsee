@@ -78,3 +78,15 @@ if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
         outputs.upToDateWhen { false }
     }
 }
+
+// Host measurements are separate from regular regression and Android tasks.
+if (providers.gradleProperty("enableNativeProbe").orNull == "true") {
+    tasks.register<JavaExec>("runRtpHostBenchmark") {
+        group = "verification"
+        dependsOn(tasks.named("testClasses"))
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("myicsee.core.RtpHostBenchmarkKt")
+        minHeapSize = "128m"
+        maxHeapSize = "512m"
+    }
+}

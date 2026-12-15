@@ -8,6 +8,8 @@ on:
       - 'tools/native-rtp/**'
       - 'core/src/main/kotlin/myicsee/core/HevcRtp.kt'
       - 'core/src/test/kotlin/myicsee/core/RtpParityCorpus.kt'
+      - 'core/src/test/kotlin/myicsee/core/RtpHostBenchmark.kt'
+      - 'scripts/*rtp_bench_summary.py'
       - 'core/build.gradle.kts'
       - 'gradle/libs.versions.toml'
       - 'settings.gradle.kts'
@@ -44,3 +46,22 @@ jobs:
         run: |
           rustc --edition=2021 -O tools/native-rtp/parity.rs -o "$RUNNER_TEMP/rtp-parity"
           "$RUNNER_TEMP/rtp-parity" core/build/reports/native-rtp/corpus.tsv
+      - name: Test timing report validator
+        run: python3 -m unittest discover -s scripts -p 'test_rtp_bench_summary.py' -v
+      - name: Measure host Kotlin and Rust batches
+        run: |
+          set -o pipefail
+          mkdir -p core/build/reports/native-timing
+          out=core/build/reports/native-timing
+          { rustc --version --verbose; java -version; uname -sm; lscpu; } > "$out/environment.txt" 2>&1
+          gradle --no-daemon --quiet -PenableNativeProbe=true :core:runRtpHostBenchmark | awk -F '\t' '$1=="kotlin-copy"' > "$out/kotlin.tsv"
+          rustc --edition=2021 -O tools/native-rtp/benchmark.rs -o "$RUNNER_TEMP/rtp-benchmark"
+          "$RUNNER_TEMP/rtp-benchmark" > "$out/rust.tsv"
+          python3 scripts/rtp_bench_summary.py "$out/kotlin.tsv" "$out/rust.tsv" | tee "$out/summary.json"
+      - name: Publish host timing measurements
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-rtp-timing
+          path: core/build/reports/native-timing/
+          if-no-files-found: error
+          retention-days: 30
