@@ -16,7 +16,8 @@
     "java/src/main/android-telemetry/AndroidManifest.xml": "ec79a78f9526805d44fc8eec3987ec0406ae70ac",
     "tools/ci_build/build.py": "751a0887b08f8c2efacf855c692099bd08515abc",
     "tools/ci_build/build_args.py": "481afc09209894af4e8a22c6938edacb7c54264f",
-    "tools/ci_build/github/android/build_aar_package.py": "4211a41adbb91e39f10324513e3e408095de10bb"
+    "tools/ci_build/github/android/build_aar_package.py": "4211a41adbb91e39f10324513e3e408095de10bb",
+    "tools/ci_build/build_tool_info.json": "22bbd9a2236ce28ced8c5a71a81387e2b3c2c7f0"
   },
   "gitlinks": {
     "cmake/external/emsdk": "c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56",

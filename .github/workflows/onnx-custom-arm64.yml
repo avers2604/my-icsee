@@ -1,0 +1,137 @@
+name: Isolated ONNX ARM64 source CPU build
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'tools/onnx-custom-review/**'
+      - '.github/workflows/onnx-custom-arm64.yml'
+permissions:
+  contents: read
+jobs:
+  source-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ORT_COMMIT: fab30a46491a40f5e4c968b80e8a59acbbb91b53
+      VCPKG_COMMIT: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+      VCPKG_BASELINE: 84297877a7c1a155661ea562462f1b72fab080d1
+      NDK_VERSION: '28.2.13676358'
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_BINARY_SOURCES: clear
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test fail-closed configuration gate
+        working-directory: tools/onnx-custom-review
+        run: python3 -m unittest -v test_cache_policy
+      - name: Fetch and verify exact upstream source and public toolchain
+        run: |
+          set -euo pipefail
+          reports="$RUNNER_TEMP/onnx-source-evidence"
+          src="$RUNNER_TEMP/onnx-source"
+          mkdir -p "$reports" "$src"
+          git -C "$src" init
+          git -C "$src" remote add origin https://github.com/microsoft/onnxruntime.git
+          git -C "$src" fetch --no-tags --depth 1 origin "$ORT_COMMIT"
+          git -C "$src" checkout --detach FETCH_HEAD
+          python3 - "$src" "$reports" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          src, report = map(Path, sys.argv[1:])
+          pins = json.loads(Path('tools/onnx-custom-review/source-identity.json').read_text())
+          def git(*args):
+              return subprocess.check_output(['git', '-C', str(src), *args], text=True).strip()
+          if git('rev-parse', 'HEAD') != pins['commit'] or pins['commit'] != os.environ['ORT_COMMIT']:
+              raise SystemExit('Unexpected upstream source')
+          for path, digest in {**pins['blobs'], **pins['gitlinks']}.items():
+              if git('rev-parse', 'HEAD:' + path) != digest:
+                  raise SystemExit('Source identity mismatch: ' + path)
+          if git('status', '--porcelain'):
+              raise SystemExit('Unexpected source modifications')
+          (report / 'source-identity.json').write_text(json.dumps(pins, indent=2) + '\n')
+          PY
+          sdkmanager --install "ndk;$NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*28\.2\.13676358[[:space:]]*$' "$ndk/source.properties"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build zip unzip pkg-config
+          curl --disable --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --location --max-redirs 3 --connect-timeout 10 --max-time 180 --max-filesize 100000000 \
+            --output "$RUNNER_TEMP/cmake.tar.gz" \
+            https://github.com/Kitware/CMake/releases/download/v3.31.8/cmake-3.31.8-linux-x86_64.tar.gz
+          echo "7939260931098c3f00d2b36de3bee6a0ee3bcae2dba001598c492ed5c82d295c9aa9969654f1ff937fec4d71679541238baaa648c5246f36e14f28f0a62337a0  $RUNNER_TEMP/cmake.tar.gz" | sha512sum -c
+          tar -xzf "$RUNNER_TEMP/cmake.tar.gz" -C "$RUNNER_TEMP"
+          cmake="$RUNNER_TEMP/cmake-3.31.8-linux-x86_64/bin/cmake"
+          vcpkg="$RUNNER_TEMP/onnx-vcpkg"
+          git clone --filter=blob:none --no-tags --no-checkout https://github.com/microsoft/vcpkg.git "$vcpkg"
+          git -C "$vcpkg" checkout --detach "$VCPKG_COMMIT"
+          test "$(git -C "$vcpkg" rev-parse HEAD)" = "$VCPKG_COMMIT"
+          git -C "$vcpkg" cat-file -e "$VCPKG_BASELINE^{commit}"
+          "$vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          {
+            "$cmake" --version
+            "$vcpkg/vcpkg" version
+            sha256sum "$vcpkg/vcpkg"
+            cat "$ndk/source.properties"
+            ninja --version
+            python3 --version
+            java -version 2>&1
+            git -C "$vcpkg" rev-parse HEAD
+          } > "$reports/toolchain.txt"
+          echo "VCPKG_INSTALLATION_ROOT=$vcpkg" >> "$GITHUB_ENV"
+          echo "$vcpkg" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/cmake-3.31.8-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Configure ARM64 API30 CPU with explicit no telemetry
+        run: |
+          set -euo pipefail
+          unset X_VCPKG_ASSET_SOURCES
+          src="$RUNNER_TEMP/onnx-source"
+          out="$RUNNER_TEMP/onnx-arm64-build"
+          reports="$RUNNER_TEMP/onnx-source-evidence"
+          python3 "$src/tools/ci_build/build.py" \
+            --build_dir "$out" --config Release --android \
+            --android_abi arm64-v8a --android_api 30 \
+            --android_sdk_path "$ANDROID_HOME" --android_ndk_path "$ANDROID_HOME/ndk/$NDK_VERSION" \
+            --parallel=2 --cmake_generator=Ninja --build_java --build_shared_lib \
+            --no_telemetry --skip_tests --skip_submodule_sync --use_vcpkg --update
+          python3 tools/onnx-custom-review/cache_policy.py "$out/Release/CMakeCache.txt" "$reports/configuration.json"
+          find "$out" -path '*/vcpkg/status' -type f -exec cat {} \; > "$reports/vcpkg-status.txt"
+          test -s "$reports/vcpkg-status.txt"
+      - name: Build native CPU and JNI candidate only
+        run: |
+          set -euo pipefail
+          unset X_VCPKG_ASSET_SOURCES
+          src="$RUNNER_TEMP/onnx-source"
+          out="$RUNNER_TEMP/onnx-arm64-build"
+          reports="$RUNNER_TEMP/onnx-source-evidence"
+          python3 "$src/tools/ci_build/build.py" \
+            --build_dir "$out" --config Release --android \
+            --android_abi arm64-v8a --android_api 30 \
+            --android_sdk_path "$ANDROID_HOME" --android_ndk_path "$ANDROID_HOME/ndk/$NDK_VERSION" \
+            --parallel=2 --cmake_generator=Ninja --build_java --build_shared_lib \
+            --no_telemetry --skip_tests --skip_submodule_sync --use_vcpkg --build
+          python3 tools/onnx-custom-review/cache_policy.py "$out/Release/CMakeCache.txt" "$reports/configuration-after-build.json"
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for name in libonnxruntime.so libonnxruntime4j_jni.so; do
+            file="$(find "$out/Release" -name "$name" -print -quit)"
+            test -n "$file" && test -f "$file"
+            sha256sum "$file" >> "$reports/native-sha256.txt"
+            "$bin/llvm-readelf" -h -l -d -W "$file" > "$reports/$name.elf.txt"
+          done
+      - name: Upload text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: onnx-source-arm64-review
+          path: ${{ runner.temp }}/onnx-source-evidence/
+          if-no-files-found: warn
+          retention-days: 30
