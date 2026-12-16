@@ -45,6 +45,16 @@ jobs:
           rm -f tools/litert-android-review/build/candidate/litert.aar
       - name: Check Android AAR metadata requirements against SDK 35
         run: gradle --no-daemon -p tools/litert-android-review checkReleaseAarMetadata
+      - name: Explain blocked dependency paths (diagnostics only)
+        if: failure()
+        run: |
+          reports=tools/litert-android-review/build/reports/litert-review
+          if [ -f "$reports/blocked-maven.txt" ]; then
+            for group in com.google.android.gms com.google.firebase; do
+              gradle --no-daemon -p tools/litert-android-review dependencyInsight --configuration releaseRuntimeClasspath --dependency "$group" > "$reports/insight-$group.txt" 2>&1 || true
+              cat "$reports/insight-$group.txt"
+            done
+          fi
       - name: Upload review reports only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -60,8 +60,18 @@ tasks.register('writeCandidateInventory') {
         def output = reportDir.get().asFile
         output.mkdirs()
         new File(output, 'tool-maven.txt').text = rows.join('\n') + '\n'
-        if (rows.any { it.startsWith('com.google.android.gms:') || it.startsWith('com.google.firebase:') }) {
-            throw new GradleException('Unexpected Google Play Services or Firebase dependency')
+        def blocked = rows.findAll { it.startsWith('com.google.android.gms:') || it.startsWith('com.google.firebase:') }
+        if (!blocked.isEmpty()) {
+            def parents = graph.allDependencies.findAll { dep ->
+                dep instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult &&
+                    dep.selected.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                    (dep.selected.id.group == 'com.google.android.gms' || dep.selected.id.group == 'com.google.firebase')
+            }.collect { dep -> dep.from.id.displayName + ' -> ' + dep.selected.id.displayName }.unique().sort()
+            new File(output, 'blocked-maven.txt').text = blocked.join('\n') + '\n'
+            new File(output, 'blocked-direct-parents.txt').text = parents.join('\n') + '\n'
+            println('Blocked runtime coordinates:\n' + blocked.join('\n'))
+            println('Resolved incoming dependency edges:\n' + parents.join('\n'))
+            throw new GradleException('Google Play Services or Firebase dependency present; runtime remains blocked')
         }
         println('Resolved Android candidate Maven components: ' + rows.size())
     }
