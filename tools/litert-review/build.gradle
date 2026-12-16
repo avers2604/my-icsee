@@ -1,4 +1,6 @@
 // Review-only dependency metadata and AAR bytes; no Android build, native library loading or model execution.
+import org.gradle.api.attributes.java.TargetJvmEnvironment
+
 plugins { id 'base' }
 
 def candidateVersion = providers.gradleProperty('candidateVersion').getOrElse('1.4.2')
@@ -11,6 +13,8 @@ def runtimeCandidate = configurations.create('runtimeCandidate') {
     attributes {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
         attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+            objects.named(TargetJvmEnvironment, TargetJvmEnvironment.ANDROID))
     }
     resolutionStrategy.failOnDynamicVersions()
     resolutionStrategy.failOnChangingVersions()
@@ -28,8 +32,16 @@ tasks.register('writeCandidateInventory') {
             it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult
         }
         if (!unresolved.isEmpty()) {
-            throw new GradleException('Unresolved LiteRT candidate dependencies: ' +
-                unresolved.collect { it.attempted.displayName }.unique().sort().join(', '))
+            def details = unresolved.collect {
+                def causes = []
+                Throwable cause = it.failure
+                while (cause != null && causes.size() < 5) {
+                    causes.add((cause.message ?: cause.class.simpleName).take(2000))
+                    cause = cause.cause
+                }
+                it.attempted.displayName + ': ' + causes.join(' | ')
+            }.unique().sort()
+            throw new GradleException('Unresolved LiteRT candidate dependencies:\n' + details.join('\n'))
         }
         def rows = graph.allComponents.collect { it.id }
             .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
