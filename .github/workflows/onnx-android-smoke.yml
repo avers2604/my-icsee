@@ -37,6 +37,15 @@ jobs:
       - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-30;default;x86_64'
+      - name: Install missing emulator host library and verify loader
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          reports=tools/onnx-android-review/build/reports/onnx-review
+          mkdir -p "$reports"
+          dpkg-query -W libpulse0 > "$reports/emulator-host-packages.txt"
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$reports/emulator-version.txt"
       - name: Validate own synthetic fixture and all static ONNX tests
         working-directory: tools/onnx-model-review
         run: python3 -m unittest -v test_smoke_fixture test_inspect_onnx test_reduced_config

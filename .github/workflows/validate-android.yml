@@ -24,24 +24,26 @@ jobs:
         uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test bounded Maven retry policy
+        run: python3 -m unittest discover -s scripts -p test_gradle_maven_retry.py -v
       - name: Validate resolved Android library metadata
-        run: gradle --no-daemon :app:checkDebugAarMetadata
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:checkDebugAarMetadata
       - name: Resolve runtime dependency inventory
-        run: gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:dependencies --configuration releaseRuntimeClasspath
       - name: Compile Android resources and Kotlin
-        run: gradle --no-daemon :app:compileDebugKotlin
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:compileDebugKotlin
       - name: Compile Android Java
-        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:compileDebugJavaWithJavac
       - name: Run all standalone Kotlin core checks
-        run: gradle --no-daemon :core:verifyCore
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :core:verifyCore
       - name: Run Kotlin JUnit tests
-        run: gradle --no-daemon :core:test --tests 'myicsee.core.infrastructure.KotlinInfrastructureTest'
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :core:test --tests 'myicsee.core.infrastructure.KotlinInfrastructureTest'
       - name: Resolve Android test dependency graph
-        run: gradle --no-daemon :app:dependencies --configuration debugUnitTestRuntimeClasspath
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:dependencies --configuration debugUnitTestRuntimeClasspath
       - name: Run Android local unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:testDebugUnitTest
       - name: Android static analysis
-        run: gradle --no-daemon :app:lintDebug
+        run: bash scripts/gradle-maven-retry.sh --no-daemon :app:lintDebug
       - name: Print lint diagnostics
         if: always()
         run: |
@@ -55,7 +57,7 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_sbom.py' -v
       - name: Resolve runtime inventories and generate variant SBOMs
         run: |
-          gradle --no-daemon :app:writeRuntimeInventory
+          bash scripts/gradle-maven-retry.sh --no-daemon :app:writeRuntimeInventory
           for variant in debug release; do
             python3 scripts/generate_sbom.py "app/build/reports/dependencies/$variant-maven.txt" "$variant" "$GITHUB_SHA" "app/build/reports/dependencies/$variant.cdx.json"
           done
