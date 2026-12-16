@@ -42,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import hashlib
           import json
           from pathlib import Path
           import sys
@@ -51,9 +52,11 @@ jobs:
           candidate = root / 'candidate/onnxruntime.aar'
           with candidate.open('rb') as stream:
               data = stream.read(MAX_BYTES + 1)
+          if len(data) != 59335382 or hashlib.sha256(data).hexdigest() != '8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628':
+              raise SystemExit('ONNX Runtime candidate differs from recorded identity')
           report = inspect_aar(data)
           report.update(coordinate='com.microsoft.onnxruntime:onnxruntime-android:1.32.0',
-                        identity_status='OBSERVED_ONLY')
+                        identity_status='PINNED_MATCH')
           output = json.dumps(report, indent=2) + '\n'
           (root / 'reports/onnx-review/aar.json').write_text(output)
           print(output)

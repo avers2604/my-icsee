@@ -385,7 +385,7 @@
     <string name="zone_remove">Remove last of selected type</string>
     <string name="zone_clear">Clear draft</string>
     <string name="zone_save">Save zones</string>
-    <string name="zone_invalid">Invalid rectangle or limit reached (8 per type, minimum side 2%%).</string>
+    <string name="zone_invalid">Invalid rectangle or limit reached (8 per type, minimum side 2 percent).</string>
     <string name="zone_read_failed">Could not read zones. Editing is disabled; close and retry.</string>
     <string name="zone_counts">Inclusion: %1$d / 8 · Exclusion: %2$d / 8</string>
     <string name="zone_saving">Saving…</string>

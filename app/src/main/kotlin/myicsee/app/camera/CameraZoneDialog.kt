@@ -55,7 +55,7 @@ internal class CameraZoneDialog(
         mode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 kind = if (position == 1) ZoneKind.EXCLUDE else ZoneKind.INCLUDE
-                canvas.invalidate()
+                if (::canvas.isInitialized) canvas.invalidate()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) { kind = ZoneKind.INCLUDE }
         }
@@ -207,6 +207,12 @@ private class ZoneCanvas(
         canvas.drawRect(box.left * width, box.top * height, box.right * width, box.bottom * height, paint)
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        dragging = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
     override fun performClick(): Boolean { super.performClick(); return true }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -219,6 +225,12 @@ private class ZoneCanvas(
         }
         val x = event.x / width
         val y = event.y / height
+        if (!x.isFinite() || !y.isFinite()) {
+            dragging = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            invalidate()
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (x !in 0f..1f || y !in 0f..1f) return false

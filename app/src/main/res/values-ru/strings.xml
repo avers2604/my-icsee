@@ -385,7 +385,7 @@
     <string name="zone_remove">Удалить последнюю зону выбранного типа</string>
     <string name="zone_clear">Очистить черновик</string>
     <string name="zone_save">Сохранить зоны</string>
-    <string name="zone_invalid">Некорректная зона или достигнут лимит (8 каждого типа, сторона не менее 2%%).</string>
+    <string name="zone_invalid">Некорректная зона или достигнут лимит (8 каждого типа, сторона не менее двух процентов).</string>
     <string name="zone_read_failed">Не удалось прочитать зоны. Редактирование отключено; закройте окно и повторите.</string>
     <string name="zone_counts">Обнаружение: %1$d / 8 · Исключения: %2$d / 8</string>
     <string name="zone_saving">Сохранение…</string>
