@@ -13,6 +13,8 @@ android {
         versionCode 1
         versionName '0.1-review'
     }
+    // Debug smoke APK must retain the exact audited JNI bytes for comparison.
+    packaging { jniLibs { keepDebugSymbols += ['**/*.so'] } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -35,7 +37,9 @@ def reportDir = layout.buildDirectory.dir('reports/onnx-review')
 tasks.register('writeCandidateInventory') {
     group = 'verification'
     doLast {
-        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def variant = providers.gradleProperty('reviewVariant').getOrElse('release')
+        if (!(variant in ['release', 'debug'])) throw new GradleException('Unlisted review variant')
+        def runtime = configurations.getByName(variant + 'RuntimeClasspath')
         def graph = runtime.incoming.resolutionResult
         def unresolved = graph.allDependencies.findAll {
             it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult

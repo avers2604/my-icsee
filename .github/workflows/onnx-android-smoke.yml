@@ -1,0 +1,94 @@
+name: ONNX Runtime Android 11 synthetic smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'tools/onnx-android-review/src/debug/**'
+      - 'tools/onnx-model-review/smoke_fixture.py'
+      - 'tools/onnx-model-review/test_smoke_fixture.py'
+      - '.github/workflows/onnx-android-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-30;default;x86_64'
+      - name: Validate own synthetic fixture and all static ONNX tests
+        working-directory: tools/onnx-model-review
+        run: python3 -m unittest -v test_smoke_fixture test_inspect_onnx test_reduced_config
+      - name: Audit actual debug runtime before loading JNI
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -p tools/onnx-android-review -PreviewVariant=debug writeCandidateInventory
+          python3 scripts/audit_runtime_deps.py tools/onnx-android-review/build/reports/onnx-review/tool-maven.txt
+          gradle --no-daemon -p tools/onnx-android-review copyRuntimeAarForReview
+          echo '8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628  tools/onnx-android-review/build/candidate/onnxruntime.aar' | sha256sum -c
+      - name: Build temporary isolated debug test APK only
+        run: |
+          set -euo pipefail
+          python3 tools/onnx-model-review/smoke_fixture.py tools/onnx-android-review/src/debug/assets/smoke.onnx
+          gradle --no-daemon -p tools/onnx-android-review assembleDebug
+          apk=tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$RUNNER_TEMP/onnx-permissions.txt"
+          cat "$RUNNER_TEMP/onnx-permissions.txt"
+          grep -Fx "package: myicsee.onnxreview" "$RUNNER_TEMP/onnx-permissions.txt"
+          if grep -Eq 'uses-permission|^permission:' "$RUNNER_TEMP/onnx-permissions.txt"; then
+            echo "Unexpected permission in isolated APK"; exit 1
+          fi
+          python3 - "$apk" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+          with zipfile.ZipFile('tools/onnx-android-review/build/candidate/onnxruntime.aar') as aar, zipfile.ZipFile(sys.argv[1]) as apk:
+              expected = {p.removeprefix('jni/'): hashlib.sha256(aar.read(p)).hexdigest()
+                          for p in aar.namelist() if p.startswith('jni/x86_64/') and p.endswith('.so')}
+              actual = {p.removeprefix('lib/'): hashlib.sha256(apk.read(p)).hexdigest()
+                        for p in apk.namelist() if p.startswith('lib/x86_64/') and p.endswith('.so')}
+              if set(expected) != {'x86_64/libonnxruntime.so', 'x86_64/libonnxruntime4j_jni.so'} or actual != expected:
+                  raise SystemExit('Packaged native bytes differ from pinned AAR')
+              if hashlib.sha256(apk.read('assets/smoke.onnx')).hexdigest() != '1aa1ac6facf7d1cdc06bb9ebf4469b623f20c7913d394de71a38eb18f7042ccc':
+                  raise SystemExit('Packaged fixture changed')
+          PY
+      - name: Execute only the synthetic model in API 30 AOSP emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          avdmanager create avd --force -n onnx-smoke -k 'system-images;android-30;default;x86_64' <<<no
+          "$ANDROID_HOME/emulator/emulator" -avd onnx-smoke -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/onnx-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5554 emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 240s adb -s emulator-5554 wait-for-device
+          timeout 240s bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 30
+          adb -s emulator-5554 install tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
+          report=tools/onnx-android-review/build/reports/onnx-review/synthetic-smoke.txt
+          timeout 90s adb -s emulator-5554 shell am instrument -w -r myicsee.onnxreview/myicsee.onnxreview.SmokeInstrumentation | tr -d '\r' | tee "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: smoke=PASS' "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: runtime=1.32.0' "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: cases=6' "$report"
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$report"
+      - name: Upload text evidence only (no APK)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: onnx-api30-synthetic-smoke
+          path: tools/onnx-android-review/build/reports/onnx-review/
+          if-no-files-found: warn
+          retention-days: 30
