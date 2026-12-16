@@ -38,6 +38,11 @@ class LocalPersonGate {
         result=PersonObservation(state)
         return result
     }
+    internal fun invalidate(frameEpoch:Long,nowMs:Long):PersonObservation {
+        if(!running || frameEpoch!=epoch)return PersonObservation(PersonState.UNAVAILABLE)
+        if(nowMs>=0 && nowMs>=lastNow)lastNow=nowMs
+        return clear()
+    }
     fun current(nowMs:Long):PersonObservation {
         if(!running || nowMs<0 || nowMs<lastNow) return clear()
         lastNow=nowMs
