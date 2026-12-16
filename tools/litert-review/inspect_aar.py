@@ -10,6 +10,8 @@ import zipfile
 
 MAX_BYTES = 128 * 1024 * 1024
 PAGE = 16384
+EXPECTED_BYTES = 8305790
+EXPECTED_SHA = '9b02cdf9db0a698b341b59e75c54ab8221d6304577cc43830d01024caf1fca74'
 
 
 def elf64_arm64(data):
@@ -22,17 +24,49 @@ def elf64_arm64(data):
     if not 1 <= count <= 1024 or offset < 64 or offset+56*count > len(data):
         raise ValueError('Invalid program header table')
     segments = []
+    writable = []
+    relro = []
     for i in range(count):
-        kind, _, pos, addr, _, size, mem, alignment = struct.unpack_from('<IIQQQQQQ', data, offset+56*i)
-        if kind != 1:
+        kind, flags, pos, addr, _, size, mem, alignment = struct.unpack_from('<IIQQQQQQ', data, offset+56*i)
+        if kind not in (1, 0x6474e552):
             continue
+        if addr + mem > 1 << 64:
+            raise ValueError('Segment address overflow')
+        if kind == 0x6474e552:
+            if not mem or size > mem or pos+size > len(data):
+                raise ValueError('Invalid RELRO segment')
+            relro.append((addr, addr+mem))
+            continue
+        if flags & 2:
+            writable.append((addr, addr+mem))
         if pos+size > len(data) or size > mem or (alignment > 1 and alignment & (alignment-1)):
             raise ValueError('Invalid LOAD segment')
         segments.append({'alignment': alignment, 'offset': pos, 'virtual_address': addr,
                          'aligned_16k': alignment >= PAGE and pos % PAGE == addr % PAGE})
     if not segments:
         raise ValueError('No LOAD segments')
-    return {'load_segments': segments, 'load_segments_16k_aligned': all(s['aligned_16k'] for s in segments)}
+    status = relro_status(relro, writable)
+    return {'load_segments': segments, 'load_segments_16k_aligned': all(s['aligned_16k'] for s in segments),
+            'relro_ranges': [{'start': start, 'end': end, 'end_remainder_16k': end % PAGE} for start, end in relro],
+            'relro_status': status}
+
+
+def relro_status(relro, writable):
+    if not relro:
+        return 'ABSENT'
+    if len(relro) != 1:
+        return 'UNRESOLVED'
+    start, end = relro[0]
+    containing = [w for w in writable if w[0] <= start and end <= w[1]]
+    if len(containing) != 1:
+        return 'UNRESOLVED'
+    if end % PAGE == 0:
+        return 'ALIGNED'
+    page_end = end + PAGE - end % PAGE
+    if any(lo < page_end and hi > end for lo, hi in writable):
+        return 'WRITABLE_TAIL'
+    return 'NO_WRITABLE_TAIL'
+
 
 
 def inspect_aar(data):
@@ -71,6 +105,8 @@ def main():
     args = p.parse_args()
     with args.aar.open('rb') as stream:
         data = stream.read(MAX_BYTES+1)
+    if len(data) != EXPECTED_BYTES or hashlib.sha256(data).hexdigest() != EXPECTED_SHA:
+        raise SystemExit('LiteRT AAR differs from recorded identity')
     report = inspect_aar(data)
     output = json.dumps(report, indent=2)+'\n'
     args.report.write_text(output)

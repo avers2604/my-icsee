@@ -26,6 +26,19 @@ class InspectionTest(unittest.TestCase):
         self.assertFalse(elf64_arm64(elf(4096))['load_segments_16k_aligned'])
         self.assertFalse(elf64_arm64(elf(address=4096))['load_segments_16k_aligned'])
 
+    def test_relro_alignment_and_writable_tail(self):
+        def library(end, load_end):
+            ident = b'\x7fELF\x02\x01\x01' + b'\0'*9
+            header = struct.pack('<16sHHIQQQIHHHHHH', ident, 3, 183, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+            load = struct.pack('<IIQQQQQQ', 1, 6, 0, 0, 0, 176, load_end, 16384)
+            relro = struct.pack('<IIQQQQQQ', 0x6474e552, 4, 0, 0, 0, 176, end, 1)
+            return header + load + relro
+        self.assertEqual(elf64_arm64(elf())['relro_status'], 'ABSENT')
+        self.assertEqual(elf64_arm64(library(16384, 20000))['relro_status'], 'ALIGNED')
+        self.assertEqual(elf64_arm64(library(4096, 4096))['relro_status'], 'NO_WRITABLE_TAIL')
+        self.assertEqual(elf64_arm64(library(4096, 8192))['relro_status'], 'WRITABLE_TAIL')
+        self.assertEqual(elf64_arm64(library(8192, 4096))['relro_status'], 'UNRESOLVED')
+
     def test_invalid_elf(self):
         for data in [elf()[:64], elf(machine=62), elf(offset=1), elf(align=17000), b'bad']:
             with self.subTest(data=len(data)), self.assertRaises(ValueError):
