@@ -31,9 +31,21 @@ fun main() {
     check(parse(b=boxes.copyOf().apply { this[0]=.8f })==null)
     check(parse(b=boxes.copyOf().apply { this[1]=-.1f })==null)
     check(parse(t=InferenceFrameTransform.create(1920,1080,0,256,256)!!)==null)
-    check(runCatching { LocalDetectionAdapter(320,320,65,mapOf(0 to "person")) }.isFailure)
+    check(runCatching { LocalDetectionAdapter(320,320,101,mapOf(0 to "person")) }.isFailure)
     check(runCatching { LocalDetectionAdapter(320,320,3,mapOf(0 to "car")) }.isFailure)
     check(runCatching { LocalDetectionAdapter(320,320,3,mapOf(0 to "person",1 to "person")) }.isFailure)
     check(runCatching { LocalDetectionAdapter(320,320,3,mapOf(-1 to "person")) }.isFailure)
+    val large = LocalDetectionAdapter(320, 320, 100, mapOf(0 to "person"))
+    val largeBoxes = FloatArray(400) { Float.NaN }
+    val largeClasses = FloatArray(100) { Float.NaN }
+    val largeScores = FloatArray(100) { Float.NaN }
+    check(large.decode(transform, 0f, largeBoxes, largeClasses, largeScores)?.isEmpty() == true)
+    repeat(64) { i ->
+        boxes.copyInto(largeBoxes, i * 4, 0, 4)
+        largeClasses[i] = 0f
+        largeScores[i] = .9f
+    }
+    check(large.decode(transform, 64f, largeBoxes, largeClasses, largeScores)?.size == 64)
+    check(large.decode(transform, 65f, largeBoxes, largeClasses, largeScores) == null)
     println("Local detection adapter fixtures passed")
 }

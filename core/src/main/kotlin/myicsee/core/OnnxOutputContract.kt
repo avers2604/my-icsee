@@ -16,6 +16,9 @@ class OnnxDetectionOutput internal constructor(
  * Does not establish class IDs, box semantics, score validity or runtime compatibility.
  */
 object OnnxOutputContract {
+    // Actual SSD-MobileNet API30 output has 100 slots; active work stays bounded to 64.
+    internal const val MAX_CAPACITY = 100
+    internal const val MAX_ACTIVE = 64
     private val names = setOf("detection_boxes", "detection_classes", "detection_scores", "num_detections")
 
     fun read(outputs: Map<String, OnnxFloatTensor>): OnnxDetectionOutput? {
@@ -25,12 +28,12 @@ object OnnxOutputContract {
         val scores = outputs.getValue("detection_scores")
         val count = outputs.getValue("num_detections")
         val shape = boxes.shape
-        if (shape.size != 3 || shape[0] != 1L || shape[1] !in 1L..64L || shape[2] != 4L) return null
+        if (shape.size != 3 || shape[0] != 1L || shape[1] !in 1L..MAX_CAPACITY.toLong() || shape[2] != 4L) return null
         val capacity = shape[1].toInt()
         if (boxes.values.size != capacity * 4 || !vector(classes, capacity) || !vector(scores, capacity)) return null
         if (count.shape.size != 1 || count.shape[0] != 1L || count.values.size != 1) return null
         val n = count.values[0]
-        if (!n.isFinite() || n < 0f || n > capacity || n != n.toInt().toFloat()) return null
+        if (!n.isFinite() || n < 0f || n > minOf(capacity, MAX_ACTIVE) || n != n.toInt().toFloat()) return null
         return OnnxDetectionOutput(capacity, n, boxes.values, classes.values, scores.values)
     }
 

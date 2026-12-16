@@ -12,7 +12,7 @@ class LocalDetectionAdapter(
     private val classesById = labels.toMap()
 
     init {
-        require(width in 1..640 && height in 1..640 && capacity in 1..64)
+        require(width in 1..640 && height in 1..640 && capacity in 1..OnnxOutputContract.MAX_CAPACITY)
         require(classesById.size in 1..1024 && classesById.keys.all { it in 0..1023 })
         require(classesById.values.all { it.isNotBlank() && it.length <= 128 })
         require(classesById.values.count { it == "person" } == 1)
@@ -30,7 +30,7 @@ class LocalDetectionAdapter(
     ): List<LocalDetection>? {
         if (transform.modelWidth != width || transform.modelHeight != height) return null
         if (boxes.size != capacity * 4 || classes.size != capacity || scores.size != capacity) return null
-        if (!count.isFinite() || count < 0f || count > capacity || count != count.toInt().toFloat()) return null
+        if (!count.isFinite() || count < 0f || count > minOf(capacity, OnnxOutputContract.MAX_ACTIVE) || count != count.toInt().toFloat()) return null
         val result = ArrayList<LocalDetection>(count.toInt())
         for (i in 0 until count.toInt()) {
             val kind = kind(classes[i]) ?: return null

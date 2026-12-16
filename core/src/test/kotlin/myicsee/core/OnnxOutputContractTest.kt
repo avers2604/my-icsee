@@ -30,5 +30,15 @@ fun main() {
         check(OnnxOutputContract.read(replace("num_detections", tensor(longArrayOf(1),floatArrayOf(bad)))) == null)
     }
     check(OnnxOutputContract.read(replace("num_detections", tensor(longArrayOf(1),floatArrayOf(0f))))?.count == 0f)
+    fun detector(capacity: Int, active: Float) = mapOf(
+        "detection_boxes" to tensor(longArrayOf(1, capacity.toLong(), 4), FloatArray(capacity * 4)),
+        "detection_classes" to tensor(longArrayOf(1, capacity.toLong()), FloatArray(capacity)),
+        "detection_scores" to tensor(longArrayOf(1, capacity.toLong()), FloatArray(capacity)),
+        "num_detections" to tensor(longArrayOf(1), floatArrayOf(active))
+    )
+    check(OnnxOutputContract.read(detector(100, 0f))?.capacity == 100)
+    check(OnnxOutputContract.read(detector(100, 64f))?.count == 64f)
+    check(OnnxOutputContract.read(detector(100, 65f)) == null)
+    check(OnnxOutputContract.read(detector(101, 0f)) == null)
     println("ONNX output contract fixtures passed")
 }
