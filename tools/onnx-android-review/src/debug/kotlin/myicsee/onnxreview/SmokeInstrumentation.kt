@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import java.nio.ByteBuffer
@@ -24,12 +25,24 @@ class SmokeInstrumentation : Instrumentation() {
         val report = Bundle()
         val code = try {
             check(Build.VERSION.SDK_INT == 30)
+            @Suppress("DEPRECATION")
+            val installed = targetContext.packageManager.getPackageInfo(
+                targetContext.packageName,
+                PackageManager.GET_PERMISSIONS or PackageManager.GET_PROVIDERS or
+                    PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_ACTIVITIES
+            )
+            check(installed.requestedPermissions.isNullOrEmpty())
+            check(installed.providers.isNullOrEmpty())
+            check(installed.services.isNullOrEmpty())
+            check(installed.receivers.isNullOrEmpty())
+            check(installed.activities.isNullOrEmpty())
             val model = targetContext.assets.open("smoke.onnx").use { it.readBytes() }
             check(model.size == 129)
             val digest = MessageDigest.getInstance("SHA-256").digest(model)
                 .joinToString("") { "%02x".format(it.toInt() and 255) }
             check(digest == "1aa1ac6facf7d1cdc06bb9ebf4469b623f20c7913d394de71a38eb18f7042ccc")
             val env = OrtEnvironment.getEnvironment()
+            env.setTelemetry(false)
             check(env.version == "1.32.0")
             OrtSession.SessionOptions().use { options ->
                 options.setIntraOpNumThreads(1)
@@ -47,6 +60,9 @@ class SmokeInstrumentation : Instrumentation() {
                     }
                 }
             }
+            report.putString("permissions", "NONE")
+            report.putString("components", "NONE")
+            report.putString("telemetry", "DISABLED")
             report.putString("smoke", "PASS")
             report.putString("runtime", env.version)
             report.putString("cases", "6")

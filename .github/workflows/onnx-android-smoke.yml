@@ -54,11 +54,20 @@ jobs:
           bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review assembleDebug
           apk=tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
           test -f "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$RUNNER_TEMP/onnx-permissions.txt"
-          cat "$RUNNER_TEMP/onnx-permissions.txt"
-          grep -Fx "package: myicsee.onnxreview" "$RUNNER_TEMP/onnx-permissions.txt"
-          if grep -Eq 'uses-permission|^permission:' "$RUNNER_TEMP/onnx-permissions.txt"; then
+          reports=tools/onnx-android-review/build/reports/onnx-review
+          mkdir -p "$reports"
+          merger=tools/onnx-android-review/build/outputs/logs/manifest-merger-debug-report.txt
+          test -f "$merger"
+          cp "$merger" "$reports/manifest-merger-debug-report.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$reports/apk-permissions.txt"
+          cat "$reports/apk-permissions.txt"
+          grep -Fx "package: myicsee.onnxreview" "$reports/apk-permissions.txt"
+          if grep -Eq 'uses-permission|^permission:' "$reports/apk-permissions.txt"; then
             echo "Unexpected permission in isolated APK"; exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$reports/apk-manifest-tree.txt"
+          if grep -Eq 'TelemetryInitializer|onnxruntime_telemetry_initializer|E: (provider|service|receiver|activity|activity-alias)([[:space:]]|$)' "$reports/apk-manifest-tree.txt"; then
+            echo "Unexpected automatically initialized or application component"; exit 1
           fi
           python3 - "$apk" <<'PY'
           import hashlib
@@ -90,6 +99,9 @@ jobs:
           report=tools/onnx-android-review/build/reports/onnx-review/synthetic-smoke.txt
           timeout 90s adb -s emulator-5554 shell am instrument -w -r myicsee.onnxreview/myicsee.onnxreview.SmokeInstrumentation | tr -d '\r' | tee "$report"
           grep -Fx 'INSTRUMENTATION_RESULT: smoke=PASS' "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: permissions=NONE' "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: components=NONE' "$report"
+          grep -Fx 'INSTRUMENTATION_RESULT: telemetry=DISABLED' "$report"
           grep -Fx 'INSTRUMENTATION_RESULT: runtime=1.32.0' "$report"
           grep -Fx 'INSTRUMENTATION_RESULT: cases=6' "$report"
           grep -Fx 'INSTRUMENTATION_CODE: -1' "$report"
