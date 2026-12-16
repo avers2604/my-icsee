@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Test bounded inspector
         working-directory: tools/onnx-model-review
-        run: python3 -m unittest -v test_inspect_onnx
+        run: python3 -m unittest -v test_inspect_onnx test_reduced_config
       - name: Download exact publisher candidate for static review
         env:
           MODEL_URL: https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/object_detection_segmentation/ssd-mobilenetv1/model/ssd_mobilenet_v1_12-int8.onnx
@@ -29,11 +29,12 @@ jobs:
             --location --max-redirs 3 --connect-timeout 10 --max-time 90 --max-filesize 9540809 \
             --output "$RUNNER_TEMP/candidate.onnx" "$MODEL_URL"
           python3 tools/onnx-model-review/inspect_onnx.py "$RUNNER_TEMP/candidate.onnx" "$RUNNER_TEMP/onnx-model-review/candidate.json"
+          python3 tools/onnx-model-review/reduced_config.py "$RUNNER_TEMP/candidate.onnx" "$RUNNER_TEMP/onnx-model-review/unoptimized-operators.config"
           rm -f "$RUNNER_TEMP/candidate.onnx"
       - name: Upload evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: onnx-model-candidate-review
-          path: ${{ runner.temp }}/onnx-model-review/candidate.json
+          path: ${{ runner.temp }}/onnx-model-review/
           if-no-files-found: error
           retention-days: 30
