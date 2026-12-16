@@ -42,18 +42,19 @@ def verify_report(report, detector=False):
     expected = list(REQUIRED)
     if detector:
         expected.append('INSTRUMENTATION_RESULT: detector=PASS')
-        for case in ('blank', 'gradient'):
-            prefix = 'INSTRUMENTATION_RESULT: ' + case + '='
-            matches = [line for line in lines if line.startswith(prefix)]
-            if len(matches) != 1:
-                raise ValueError('Missing or duplicate detector case')
-            match = re.fullmatch(r'([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4})', matches[0][len(prefix):])
-            if not match:
-                raise ValueError('Invalid detector case')
-            capacity, count, invalid = map(int, match.groups())
-            if not 1 <= capacity <= 4096 or not 0 <= invalid <= count <= capacity:
-                raise ValueError('Detector case outside diagnostic limits')
-            expected.append(matches[0])
+        expected.extend('INSTRUMENTATION_RESULT: ' + case + '=100,0,0'
+                        for case in ('blank', 'gradient'))
+        prefix = 'INSTRUMENTATION_RESULT: positive='
+        matches = [line for line in lines if line.startswith(prefix)]
+        if len(matches) != 1:
+            raise ValueError('Missing or duplicate positive fixture')
+        match = re.fullmatch(r'100,([0-9]{1,2}),0,([0-9]{1,2}),([0-9]{1,4})', matches[0][len(prefix):])
+        if not match:
+            raise ValueError('Invalid positive fixture')
+        count, matched, score = map(int, match.groups())
+        if not 1 <= matched <= count <= 64 or not 750 <= score <= 1000:
+            raise ValueError('Positive fixture outside acceptance limits')
+        expected.append(matches[0])
     if sorted(lines) != sorted(expected):
         raise ValueError('Unexpected instrumentation result')
 

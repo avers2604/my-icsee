@@ -22,6 +22,21 @@ android {
 }
 kotlin { jvmToolchain(17) }
 
+// Compile only the actual shared inference contract in the isolated debug variant.
+// No copy of production logic is maintained in this review tool.
+def debugCore = layout.buildDirectory.dir('generated/reviewCore')
+def syncDebugCore = tasks.register('syncDebugCore', Sync) {
+    from('../../core/src/main/kotlin') {
+        include 'myicsee/core/OnnxOutputContract.kt', 'myicsee/core/LocalDetectionAdapter.kt',
+                'myicsee/core/InferenceFrameTransform.kt', 'myicsee/core/LocalPersonGate.kt'
+    }
+    into debugCore
+}
+android.sourceSets.debug.java.srcDir(debugCore)
+tasks.matching { it.name == 'compileDebugKotlin' || it.name == 'preDebugBuild' }.configureEach {
+    dependsOn syncDebugCore
+}
+
 def coordinate = 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
 dependencies {
     implementation(coordinate) { version { strictly '1.32.0' } }

@@ -6,32 +6,32 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
+import android.graphics.BitmapFactory
+import myicsee.core.DetectionKind
+import myicsee.core.InferenceFrameTransform
+import myicsee.core.LocalDetectionAdapter
+import myicsee.core.OnnxFloatTensor
+import myicsee.core.OnnxOutputContract
 import android.os.Bundle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 
-/** Diagnostic only: exact pinned detector, synthetic RGB, no camera or actuation. */
+/** Diagnostic only: exact pinned detector, public-domain fixture and synthetic RGB. */
 internal object DetectorProbe {
     private const val SIDE = 320
     private const val MODEL_BYTES = 9540809
-    private const val MAX_CAPACITY = 4096
+    private const val MAX_CAPACITY = 100
+    // COCO category IDs from the pinned TensorFlow label map; only person is semantically used.
+    private val labels = listOf(1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,
+        27,28,31,32,33,34,35,36,37,38,39,40,41,42,43,44,46,47,48,49,50,51,52,53,54,55,56,
+        57,58,59,60,61,62,63,64,65,67,70,72,73,74,75,76,77,78,79,80,81,82,84,85,86,87,88,89,90)
+        .associateWith { if (it == 1) "person" else "other" }
     private val outputs = setOf("detection_boxes", "detection_classes", "detection_scores", "num_detections")
 
     fun run(context: Context, env: OrtEnvironment, report: Bundle) {
-        val model = ByteArray(MODEL_BYTES)
-        context.assets.open("detector.onnx").use { stream ->
-            var offset = 0
-            while (offset < model.size) {
-                val n = stream.read(model, offset, model.size - offset)
-                check(n > 0)
-                offset += n
-            }
-            check(stream.read() == -1)
-        }
-        val digest = MessageDigest.getInstance("SHA-256").digest(model)
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-        check(digest == "2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954")
+        val model = asset(context, "detector.onnx", MODEL_BYTES,
+            "2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954")
         OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(1)
             options.setInterOpNumThreads(1)
@@ -57,12 +57,57 @@ internal object DetectorProbe {
                 }
                 rgb.rewind()
                 report.putString("gradient", evaluate(env, session, rgb, shape))
+                val fixture = asset(context, "astronaut.png", 791555,
+                    "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(fixture, 0, fixture.size, bounds)
+                check(bounds.outWidth == 512 && bounds.outHeight == 512)
+                val bitmap = checkNotNull(BitmapFactory.decodeByteArray(fixture, 0, fixture.size))
+                val pixels = IntArray(512 * 512)
+                try {
+                    check(bitmap.width == 512 && bitmap.height == 512)
+                    bitmap.getPixels(pixels, 0, 512, 0, 0, 512, 512)
+                } finally {
+                    bitmap.recycle()
+                }
+                val source = ByteArray(pixels.size * 3)
+                for (i in pixels.indices) {
+                    check(pixels[i] ushr 24 == 255)
+                    source[i * 3] = (pixels[i] ushr 16).toByte()
+                    source[i * 3 + 1] = (pixels[i] ushr 8).toByte()
+                    source[i * 3 + 2] = pixels[i].toByte()
+                }
+                val transform = checkNotNull(InferenceFrameTransform.create(512, 512, 0, SIDE, SIDE))
+                val packed = ByteArray(SIDE * SIDE * 3)
+                check(transform.writeRgb(source, 512 * 3, packed))
+                rgb.clear()
+                rgb.put(packed)
+                rgb.rewind()
+                report.putString("positive", evaluate(env, session, rgb, shape, transform))
             }
         }
         report.putString("detector", "PASS")
     }
 
-    private fun evaluate(env: OrtEnvironment, session: OrtSession, rgb: ByteBuffer, shape: LongArray): String {
+    private fun asset(context: Context, name: String, size: Int, expected: String): ByteArray {
+        val bytes = ByteArray(size)
+        context.assets.open(name).use { stream ->
+            var offset = 0
+            while (offset < bytes.size) {
+                val n = stream.read(bytes, offset, bytes.size - offset)
+                check(n > 0)
+                offset += n
+            }
+            check(stream.read() == -1)
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        check(digest == expected)
+        return bytes
+    }
+
+    private fun evaluate(env: OrtEnvironment, session: OrtSession, rgb: ByteBuffer, shape: LongArray,
+                         positive: InferenceFrameTransform? = null): String {
         OnnxTensor.createTensor(env, rgb, shape, OnnxJavaType.UINT8).use { input ->
             session.run(mapOf("inputs" to input)).use { result ->
                 val boxes = result.get("detection_boxes").orElseThrow() as OnnxTensor
@@ -76,18 +121,26 @@ internal object DetectorProbe {
                     longArrayOf(1, capacity.toLong()), capacity)
                 val n = floats(result.get("num_detections").orElseThrow() as OnnxTensor, longArrayOf(1), 1)[0]
                 check(n.isFinite() && n >= 0f && n <= capacity && n == n.toInt().toFloat())
-                var invalidBoxes = 0
-                for (i in 0 until n.toInt()) {
-                    val cls = classes[i]
-                    check(cls.isFinite() && cls >= 0f && cls <= 1023f && cls == cls.toInt().toFloat())
-                    check(scores[i].isFinite() && scores[i] in 0f..1f)
-                    val at = i * 4
-                    check((at until at + 4).all { b[it].isFinite() })
-                    if ((at until at + 4).any { b[it] !in 0f..1f } ||
-                        b[at + 2] <= b[at] || b[at + 3] <= b[at + 1]) invalidBoxes++
+                val output = checkNotNull(OnnxOutputContract.read(mapOf(
+                    "detection_boxes" to OnnxFloatTensor(dims, b),
+                    "detection_classes" to OnnxFloatTensor(longArrayOf(1, capacity.toLong()), classes),
+                    "detection_scores" to OnnxFloatTensor(longArrayOf(1, capacity.toLong()), scores),
+                    "num_detections" to OnnxFloatTensor(longArrayOf(1), floatArrayOf(n))
+                )))
+                val transform = positive ?: checkNotNull(InferenceFrameTransform.create(SIDE, SIDE, 0, SIDE, SIDE))
+                val decoded = checkNotNull(LocalDetectionAdapter(SIDE, SIDE, capacity, labels)
+                    .decode(transform, output.count, output.boxes, output.classes, output.scores))
+                check(capacity == MAX_CAPACITY && decoded.size == n.toInt())
+                if (positive == null) {
+                    check(decoded.isEmpty())
+                    return "${capacity},${n.toInt()},0"
                 }
-                // Report evidence rather than silently truncating or clamping incompatible output.
-                return "${capacity},${n.toInt()},${invalidBoxes}"
+                // A broad manually selected torso point on the public fixture, not identity recognition.
+                val matched = decoded.filter { it.kind == DetectionKind.PERSON &&
+                    it.box.left <= .45f && it.box.right >= .45f &&
+                    it.box.top <= .4f && it.box.bottom >= .4f && it.confidence >= .75f }
+                val best = matched.maxOfOrNull { (it.confidence * 1000).toInt() } ?: 0
+                return "${capacity},${n.toInt()},0,${matched.size},${best}"
             }
         }
     }
