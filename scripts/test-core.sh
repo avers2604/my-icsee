@@ -90,3 +90,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.InferenceFrameTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalDetectionAdapterTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.VerifiedModelTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalDetectionSessionTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.DetectionZonesTestKt

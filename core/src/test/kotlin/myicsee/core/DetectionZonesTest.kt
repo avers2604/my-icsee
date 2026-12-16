@@ -1,0 +1,37 @@
+package myicsee.core
+
+fun main() {
+    val inside = LocalDetection(DetectionKind.PERSON, .9f, NormalizedBox(.1f,.1f,.3f,.3f))
+    val outside = inside.copy(box=NormalizedBox(.7f,.1f,.9f,.3f))
+    val excluded = inside.copy(box=NormalizedBox(.35f,.35f,.45f,.45f))
+    val includes = mutableListOf(NormalizedBox(0f,0f,.5f,1f))
+    val zones = DetectionZones(includes,listOf(NormalizedBox(.3f,.3f,.5f,.5f)))
+    includes.clear()
+    check(zones.filter(listOf(inside,outside,excluded))==listOf(inside))
+    check(DetectionZones().filter(listOf(outside))==listOf(outside))
+    check(DetectionZones(exclusions=listOf(NormalizedBox(0f,0f,1f,1f))).filter(listOf(inside))!!.isEmpty())
+    check(zones.filter(listOf(outside.copy(confidence=Float.NaN)))==null)
+    check(zones.filter(listOf(outside.copy(box=NormalizedBox(-1f,0f,.1f,.2f))))==null)
+    check(zones.filter(List(65){inside})==null)
+    check(runCatching { DetectionZones(List(9){inside.box}) }.isFailure)
+    check(runCatching { DetectionZones(listOf(NormalizedBox(.5f,0f,.4f,1f))) }.isFailure)
+    val edge = inside.copy(box=NormalizedBox(.375f,.1f,.625f,.3f))
+    check(zones.filter(listOf(edge))==listOf(edge))
+    val session = LocalDetectionSession()
+    session.start(1,zones)
+    fun complete(t:Long, epoch:Long, vararg detections:LocalDetection):PersonObservation? {
+        val ticket=checkNotNull(session.tryAcquire(epoch,t,t))
+        return session.finish(ticket,t,detections.toList())
+    }
+    check(complete(100,1,outside)?.state==PersonState.ABSENT)
+    check(complete(350,1,inside,outside)?.state==PersonState.CONFIRMING)
+    check(complete(600,1,inside,excluded)?.state==PersonState.CONFIRMING)
+    check(complete(850,1,inside)?.state==PersonState.PRESENT)
+    check(complete(1100,1,outside.copy(confidence=Float.NaN))?.state==PersonState.UNAVAILABLE)
+    check(complete(1350,1,inside)?.state==PersonState.CONFIRMING)
+    session.start(2,DetectionZones(exclusions=listOf(NormalizedBox(0f,0f,1f,1f))))
+    check(complete(1600,2,inside)?.state==PersonState.ABSENT)
+    session.start(3)
+    check(complete(1850,3,outside)?.state==PersonState.CONFIRMING)
+    println("Detection zone fixtures passed")
+}

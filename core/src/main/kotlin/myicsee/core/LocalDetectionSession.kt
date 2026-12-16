@@ -6,14 +6,16 @@ class LocalDetectionSession {
     private val gate = LocalPersonGate()
     private var epoch = 0L
     private var running = false
+    private var zones = DetectionZones()
     private var active: LocalInferenceBudget.Ticket? = null
 
     @Synchronized
-    fun start(newEpoch: Long) {
+    fun start(newEpoch: Long, zones: DetectionZones = DetectionZones()) {
         require(newEpoch > epoch)
         budget.start(newEpoch)
         gate.start(newEpoch)
         epoch = newEpoch
+        this.zones = zones
         running = true
     }
 
@@ -41,7 +43,8 @@ class LocalDetectionSession {
         val allowed = budget.finish(ticket, nowMs)
         if (!running || ticket.epoch != epoch) return null
         if (!allowed || detections == null) return gate.invalidate(ticket.epoch, nowMs)
-        return gate.observe(ticket.epoch, ticket.capturedMs, nowMs, detections)
+        val filtered = zones.filter(detections) ?: return gate.invalidate(ticket.epoch, nowMs)
+        return gate.observe(ticket.epoch, ticket.capturedMs, nowMs, filtered)
     }
 
     @Synchronized
