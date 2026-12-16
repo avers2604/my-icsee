@@ -1,0 +1,39 @@
+name: Isolated ONNX model candidate evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'tools/onnx-model-review/**'
+      - '.github/workflows/onnx-model-review.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test bounded inspector
+        working-directory: tools/onnx-model-review
+        run: python3 -m unittest -v test_inspect_onnx
+      - name: Download exact publisher candidate for static review
+        env:
+          MODEL_URL: https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/object_detection_segmentation/ssd-mobilenetv1/model/ssd_mobilenet_v1_12-int8.onnx
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onnx-model-review"
+          curl --disable --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --location --max-redirs 3 --connect-timeout 10 --max-time 90 --max-filesize 9540809 \
+            --output "$RUNNER_TEMP/candidate.onnx" "$MODEL_URL"
+          python3 tools/onnx-model-review/inspect_onnx.py "$RUNNER_TEMP/candidate.onnx" "$RUNNER_TEMP/onnx-model-review/candidate.json"
+          rm -f "$RUNNER_TEMP/candidate.onnx"
+      - name: Upload evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: onnx-model-candidate-review
+          path: ${{ runner.temp }}/onnx-model-review/candidate.json
+          if-no-files-found: error
+          retention-days: 30
