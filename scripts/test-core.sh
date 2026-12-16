@@ -86,3 +86,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.HostLoginRegistryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.TalkDrainTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalPersonGateTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalInferenceBudgetTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.InferenceFrameTestKt
