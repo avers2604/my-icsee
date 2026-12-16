@@ -1,0 +1,95 @@
+// Standalone metadata/byte review. Never included by the production build.
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+android {
+    namespace 'myicsee.onnxreview'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'myicsee.onnxreview'
+        minSdk 30
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-review'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+def coordinate = 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+dependencies {
+    implementation(coordinate) { version { strictly '1.32.0' } }
+    constraints {
+        implementation('com.google.guava:guava:33.7.2-android') {
+            version { strictly '33.7.2-android' }
+            because 'Match the production patched Guava constraint; no vulnerability exceptions'
+        }
+    }
+}
+
+def reportDir = layout.buildDirectory.dir('reports/onnx-review')
+tasks.register('writeCandidateInventory') {
+    group = 'verification'
+    doLast {
+        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def graph = runtime.incoming.resolutionResult
+        def unresolved = graph.allDependencies.findAll {
+            it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult
+        }
+        if (!unresolved.isEmpty()) {
+            def details = unresolved.collect {
+                def causes = []
+                Throwable cause = it.failure
+                while (cause != null && causes.size() < 5) {
+                    causes.add((cause.message ?: cause.class.simpleName).take(2000))
+                    cause = cause.cause
+                }
+                it.attempted.displayName + ': ' + causes.join(' | ')
+            }.unique().sort()
+            throw new GradleException('Unresolved Android runtime dependencies:\n' + details.join('\n'))
+        }
+        def rows = graph.allComponents.collect { it.id }
+            .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .collect { it.group + ':' + it.module + ':' + it.version }
+            .unique().sort()
+        if (!rows.contains(coordinate)) throw new GradleException('Unexpected runtime version')
+        def output = reportDir.get().asFile
+        output.mkdirs()
+        new File(output, 'tool-maven.txt').text = rows.join('\n') + '\n'
+        def blocked = rows.findAll { it.startsWith('com.google.android.gms:') || it.startsWith('com.google.firebase:') || it.startsWith('com.google.android.play:') }
+        if (!blocked.isEmpty()) {
+            def parents = graph.allDependencies.findAll { dep ->
+                dep instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult &&
+                    dep.selected.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                    (dep.selected.id.group in ['com.google.android.gms', 'com.google.firebase', 'com.google.android.play'])
+            }.collect { dep -> dep.from.id.displayName + ' -> ' + dep.selected.id.displayName }.unique().sort()
+            new File(output, 'blocked-maven.txt').text = blocked.join('\n') + '\n'
+            new File(output, 'blocked-direct-parents.txt').text = parents.join('\n') + '\n'
+            println('Blocked runtime coordinates:\n' + blocked.join('\n'))
+            println('Resolved incoming dependency edges:\n' + parents.join('\n'))
+            throw new GradleException('Google Play Services, Google Play delivery or Firebase dependency present; runtime remains blocked')
+        }
+        println('Resolved Android candidate Maven components: ' + rows.size())
+    }
+}
+tasks.register('copyRuntimeAarForReview') {
+    group = 'verification'
+    doLast {
+        // Workflow invokes after successful inventory and OSV audit. Exact binary lookup, no transitive artifacts.
+        def artifact = configurations.detachedConfiguration(dependencies.create(coordinate + '@aar'))
+        artifact.transitive = false
+        def files = artifact.files
+        if (files.size() != 1 || files.first().name != 'onnxruntime-android-1.32.0.aar') {
+            throw new GradleException('Unexpected runtime artifact identity')
+        }
+        def input = files.first()
+        if (input.length() < 1 || input.length() > 128L * 1024 * 1024) throw new GradleException('AAR outside review limit')
+        def target = layout.buildDirectory.file('candidate/onnxruntime.aar').get().asFile
+        target.parentFile.mkdirs()
+        java.nio.file.Files.copy(input.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}

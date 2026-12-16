@@ -1,0 +1,71 @@
+name: ONNX Runtime isolated Android variant review
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'tools/onnx-android-review/**'
+      - 'tools/litert-review/inspect_aar.py'
+      - 'tools/litert-review/test_inspect_aar.py'
+      - '.github/workflows/onnx-android-review.yml'
+      - 'scripts/audit_runtime_deps.py'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Resolve actual AGP release runtime variant
+        run: gradle --no-daemon -p tools/onnx-android-review writeCandidateInventory
+      - name: Audit resolved coordinates
+        run: python3 scripts/audit_runtime_deps.py tools/onnx-android-review/build/reports/onnx-review/tool-maven.txt
+      - name: Test shared static AAR inspector
+        working-directory: tools/litert-review
+        run: python3 -m unittest -v test_inspect_aar
+      - name: Resolve exact AAR for read-only inspection
+        run: gradle --no-daemon -p tools/onnx-android-review copyRuntimeAarForReview
+      - name: Inspect exact candidate without native execution
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'tools/litert-review')
+          from inspect_aar import inspect_aar, MAX_BYTES
+          root = Path('tools/onnx-android-review/build')
+          candidate = root / 'candidate/onnxruntime.aar'
+          with candidate.open('rb') as stream:
+              data = stream.read(MAX_BYTES + 1)
+          report = inspect_aar(data)
+          report.update(coordinate='com.microsoft.onnxruntime:onnxruntime-android:1.32.0',
+                        identity_status='OBSERVED_ONLY')
+          output = json.dumps(report, indent=2) + '\n'
+          (root / 'reports/onnx-review/aar.json').write_text(output)
+          print(output)
+          candidate.unlink()
+          PY
+      - name: Check Android AAR metadata requirements against SDK 35
+        run: gradle --no-daemon -p tools/onnx-android-review checkReleaseAarMetadata
+      - name: Upload review reports only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: onnxruntime-1.32.0-android-review
+          path: tools/onnx-android-review/build/reports/onnx-review/
+          if-no-files-found: warn
+          retention-days: 30
