@@ -1,0 +1,61 @@
+name: Isolated local model candidate evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - '.github/workflows/local-model-review.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch fixed publisher candidate without executing it
+        env:
+          MODEL_URL: https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/local-model-review"
+          curl --disable --fail --silent --show-error --proto '=https' \
+            --connect-timeout 10 --max-time 60 --max-filesize 16777216 \
+            --output "$RUNNER_TEMP/candidate.tflite" "$MODEL_URL"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import datetime
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          candidate = root / "candidate.tflite"
+          size = candidate.stat().st_size
+          if not 8 <= size <= 16 * 1024 * 1024:
+              raise SystemExit("Unexpected candidate size")
+          data = candidate.read_bytes()
+          if len(data) != size or data[4:8] != b"TFL3":
+              raise SystemExit("Unexpected candidate header")
+          report = {
+              "source": os.environ["MODEL_URL"],
+              "retrieved_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "bytes": size,
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "identifier": "TFL3",
+              "status": "REVIEW_REQUIRED",
+              "license_verified": False,
+              "tensor_contract_verified": False,
+              "runtime_authorized": False
+          }
+          output = root / "local-model-review" / "candidate.json"
+          output.write_text(json.dumps(report, indent=2) + "\n")
+          print(output.read_text())
+          candidate.unlink()
+          PY
+      - name: Upload evidence only, never weights
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: local-model-candidate-review
+          path: ${{ runner.temp }}/local-model-review/candidate.json
+          if-no-files-found: error
+          retention-days: 30
