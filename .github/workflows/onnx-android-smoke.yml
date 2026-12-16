@@ -11,6 +11,8 @@ on:
       - 'tools/onnx-android-review/src/main/AndroidManifest.xml'
       - 'scripts/gradle-maven-retry.sh'
       - 'scripts/test_gradle_maven_retry.py'
+      - 'scripts/onnx_emulator.py'
+      - 'scripts/test_onnx_emulator.py'
       - 'scripts/audit_runtime_deps.py'
       - 'tools/onnx-model-review/smoke_fixture.py'
       - 'tools/onnx-model-review/test_smoke_fixture.py'
@@ -40,6 +42,8 @@ jobs:
         run: python3 -m unittest -v test_smoke_fixture test_inspect_onnx test_reduced_config
       - name: Test bounded Maven retry policy
         run: python3 -m unittest discover -s scripts -p test_gradle_maven_retry.py -v
+      - name: Test emulator supervision and result gate
+        run: python3 -m unittest discover -s scripts -p test_onnx_emulator.py -v
       - name: Audit actual debug runtime before loading JNI
         run: |
           set -euo pipefail
@@ -89,22 +93,9 @@ jobs:
           test -e /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           avdmanager create avd --force -n onnx-smoke -k 'system-images;android-30;default;x86_64' <<<no
-          "$ANDROID_HOME/emulator/emulator" -avd onnx-smoke -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/onnx-emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'adb -s emulator-5554 emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 240s adb -s emulator-5554 wait-for-device
-          timeout 240s bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 30
-          adb -s emulator-5554 install tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
-          report=tools/onnx-android-review/build/reports/onnx-review/synthetic-smoke.txt
-          timeout 90s adb -s emulator-5554 shell am instrument -w -r myicsee.onnxreview/myicsee.onnxreview.SmokeInstrumentation | tr -d '\r' | tee "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: smoke=PASS' "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: permissions=NONE' "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: components=NONE' "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: telemetry=DISABLED' "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: runtime=1.32.0' "$report"
-          grep -Fx 'INSTRUMENTATION_RESULT: cases=6' "$report"
-          grep -Fx 'INSTRUMENTATION_CODE: -1' "$report"
+          python3 scripts/onnx_emulator.py \
+            tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk \
+            tools/onnx-android-review/build/reports/onnx-review
       - name: Upload text evidence only (no APK)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
