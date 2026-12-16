@@ -5,6 +5,13 @@ on:
     branches: [migration/kotlin-first]
     paths:
       - 'tools/onnx-android-review/src/debug/**'
+      - 'tools/onnx-android-review/build.gradle'
+      - 'tools/onnx-android-review/settings.gradle'
+      - 'tools/onnx-android-review/gradle.properties'
+      - 'tools/onnx-android-review/src/main/AndroidManifest.xml'
+      - 'scripts/gradle-maven-retry.sh'
+      - 'scripts/test_gradle_maven_retry.py'
+      - 'scripts/audit_runtime_deps.py'
       - 'tools/onnx-model-review/smoke_fixture.py'
       - 'tools/onnx-model-review/test_smoke_fixture.py'
       - '.github/workflows/onnx-android-smoke.yml'
@@ -31,18 +38,20 @@ jobs:
       - name: Validate own synthetic fixture and all static ONNX tests
         working-directory: tools/onnx-model-review
         run: python3 -m unittest -v test_smoke_fixture test_inspect_onnx test_reduced_config
+      - name: Test bounded Maven retry policy
+        run: python3 -m unittest discover -s scripts -p test_gradle_maven_retry.py -v
       - name: Audit actual debug runtime before loading JNI
         run: |
           set -euo pipefail
-          gradle --no-daemon -p tools/onnx-android-review -PreviewVariant=debug writeCandidateInventory
+          bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review -PreviewVariant=debug writeCandidateInventory
           python3 scripts/audit_runtime_deps.py tools/onnx-android-review/build/reports/onnx-review/tool-maven.txt
-          gradle --no-daemon -p tools/onnx-android-review copyRuntimeAarForReview
+          bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review copyRuntimeAarForReview
           echo '8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628  tools/onnx-android-review/build/candidate/onnxruntime.aar' | sha256sum -c
       - name: Build temporary isolated debug test APK only
         run: |
           set -euo pipefail
           python3 tools/onnx-model-review/smoke_fixture.py tools/onnx-android-review/src/debug/assets/smoke.onnx
-          gradle --no-daemon -p tools/onnx-android-review assembleDebug
+          bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review assembleDebug
           apk=tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
           test -f "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$RUNNER_TEMP/onnx-permissions.txt"
