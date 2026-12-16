@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Test bounded tensor inspector
         working-directory: tools/local-model-review
-        run: python3 -m unittest -v test_inspect_model
+        run: python3 -m unittest -v test_inspect_model test_candidate_contract
       - name: Fetch fixed publisher candidate without executing it
         env:
           MODEL_URL: https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
@@ -68,5 +68,31 @@ jobs:
         with:
           name: local-model-candidate-review
           path: ${{ runner.temp }}/local-model-review/*.json
+          if-no-files-found: error
+          retention-days: 30
+
+  alternative:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch separate official Task Library candidate for static review
+        env:
+          MODEL_URL: https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/rpi/lite-model_efficientdet_lite0_detection_metadata_1.tflite
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/alternative-model-review"
+          curl --disable --fail --silent --show-error --proto '=https' \
+            --connect-timeout 10 --max-time 60 --max-filesize 16777216 \
+            --output "$RUNNER_TEMP/alternative.tflite" "$MODEL_URL"
+          python3 tools/local-model-review/candidate_contract.py "$RUNNER_TEMP/alternative.tflite" "$RUNNER_TEMP/alternative-model-review/candidate.json" --source "$MODEL_URL"
+          rm -f "$RUNNER_TEMP/alternative.tflite"
+      - name: Upload evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: local-model-alternative-review
+          path: ${{ runner.temp }}/alternative-model-review/candidate.json
           if-no-files-found: error
           retention-days: 30
