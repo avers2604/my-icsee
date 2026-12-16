@@ -94,3 +94,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.DetectionZonesTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DetectionOverlayTransformTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DetectionZoneCodecTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.ZoneEditorDraftTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.OnnxOutputContractTestKt
