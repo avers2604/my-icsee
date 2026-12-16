@@ -368,4 +368,27 @@
     <string name="hevc_diag_extended">Длительная проверка (до 2 мин.)</string>
     <string name="hevc_diag_extended_note">Длительный режим проверяет стабильность потока и KeepAlive. Общий предел с подключением и завершением — 135 секунд. Остановить можно в любой момент.</string>
     <string name="appearance_io_error">Не удалось прочитать или сохранить настройки. Повторите выбор или перезапустите приложение.</string>
+    <string name="zone_title">Зоны локального обнаружения</string>
+    <string name="zone_title_lens">Зоны обнаружения · объектив %1$d</string>
+    <string name="zone_note">Редактируется схема исходного кадра, а не живое видео. Сохранение зон не включает ИИ. Если зон обнаружения нет, учитывается весь кадр. Исключения имеют приоритет.</string>
+    <string name="zone_loading">Загрузка зон…</string>
+    <string name="zone_mode">Тип зоны</string>
+    <string name="zone_include">Обнаружение (зелёный)</string>
+    <string name="zone_exclude">Исключение (красный)</string>
+    <string name="zone_canvas">Схема кадра. Выделите область жестом или укажите координаты ниже.</string>
+    <string name="zone_numeric_note">Или задайте координаты прямоугольника в процентах от 0 до 100.</string>
+    <string name="zone_left">Слева</string>
+    <string name="zone_top">Сверху</string>
+    <string name="zone_right">Справа</string>
+    <string name="zone_bottom">Снизу</string>
+    <string name="zone_add">Добавить прямоугольник</string>
+    <string name="zone_remove">Удалить последнюю зону выбранного типа</string>
+    <string name="zone_clear">Очистить черновик</string>
+    <string name="zone_save">Сохранить зоны</string>
+    <string name="zone_invalid">Некорректная зона или достигнут лимит (8 каждого типа, сторона не менее 2%%).</string>
+    <string name="zone_read_failed">Не удалось прочитать зоны. Редактирование отключено; закройте окно и повторите.</string>
+    <string name="zone_counts">Обнаружение: %1$d / 8 · Исключения: %2$d / 8</string>
+    <string name="zone_saving">Сохранение…</string>
+    <string name="zone_saved">Зоны сохранены. ИИ не включён.</string>
+    <string name="zone_save_failed">Не удалось сохранить зоны. Повторите или отмените.</string>
 </resources>

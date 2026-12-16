@@ -32,6 +32,9 @@ class DetectionZones(
     private fun contains(box: NormalizedBox, x: Float, y: Float) =
         x in box.left..box.right && y in box.top..box.bottom
 
+    fun boxes(kind: ZoneKind): List<NormalizedBox> =
+        (if (kind == ZoneKind.INCLUDE) included else excluded).toList()
+
     /** Versioned, fixed-width binary geometry only; no camera identifier or activation flag. */
     fun encode(): ByteArray {
         val buffer = ByteBuffer.allocate(3 + 16 * (included.size + excluded.size))

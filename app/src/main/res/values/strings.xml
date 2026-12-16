@@ -368,4 +368,27 @@
     <string name="hevc_diag_extended">Extended test (up to 2 min)</string>
     <string name="hevc_diag_extended_note">Extended mode checks stream stability and keepalive. Total limit including connection and teardown is 135 seconds. Stop at any time.</string>
     <string name="appearance_io_error">Could not read or save settings. Retry the selection or reopen the app.</string>
+    <string name="zone_title">Local detection zones</string>
+    <string name="zone_title_lens">Detection zones · lens %1$d</string>
+    <string name="zone_note">Edit the source-frame schematic, not live video. Saving geometry does not enable AI. With no inclusion zones, the whole frame is included. Exclusions take priority.</string>
+    <string name="zone_loading">Loading zones…</string>
+    <string name="zone_mode">Zone type</string>
+    <string name="zone_include">Inclusion (green)</string>
+    <string name="zone_exclude">Exclusion (red)</string>
+    <string name="zone_canvas">Frame schematic. Drag to add a zone, or use the coordinate fields below.</string>
+    <string name="zone_numeric_note">Alternatively enter rectangle coordinates as percentages from 0 to 100.</string>
+    <string name="zone_left">Left</string>
+    <string name="zone_top">Top</string>
+    <string name="zone_right">Right</string>
+    <string name="zone_bottom">Bottom</string>
+    <string name="zone_add">Add rectangle</string>
+    <string name="zone_remove">Remove last of selected type</string>
+    <string name="zone_clear">Clear draft</string>
+    <string name="zone_save">Save zones</string>
+    <string name="zone_invalid">Invalid rectangle or limit reached (8 per type, minimum side 2%%).</string>
+    <string name="zone_read_failed">Could not read zones. Editing is disabled; close and retry.</string>
+    <string name="zone_counts">Inclusion: %1$d / 8 · Exclusion: %2$d / 8</string>
+    <string name="zone_saving">Saving…</string>
+    <string name="zone_saved">Zones saved. AI remains off.</string>
+    <string name="zone_save_failed">Could not save zones. Retry or cancel.</string>
 </resources>

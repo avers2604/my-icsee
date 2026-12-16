@@ -57,6 +57,7 @@ public final class CameraPreviewActivity extends Activity {
     private DvripSmartDialog smart;
     private DvripArchiveDialog archive;
     private CameraEventsDialog events;
+    private CameraZoneDialog zoneDialog;
     private CameraDiagnosticsDialog diagnostics;
     private TextView title;
     private LinearLayout layout,buttons,header,body,controlPanel;
@@ -168,6 +169,12 @@ public final class CameraPreviewActivity extends Activity {
         recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);archive=new DvripArchiveDialog(this,camera);archive.show();});
         Button eventButton=new Button(this);eventButton.setText(R.string.events_title);buttons.addView(eventButton);
         eventButton.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();setAudio(false);events=new CameraEventsDialog(this,camera,(day,channel)->openArchiveFromEvent(day,channel));events.show();});
+        Button zones=new Button(this);zones.setAllCaps(false);zones.setText(R.string.zone_title);buttons.addView(zones);
+        zones.setOnClickListener(v->{
+            if(!resumed||!started||camera==null||isInPictureInPictureMode()||pipRequested)return;
+            closeControls();setAudio(false);
+            zoneDialog=new CameraZoneDialog(this,camera,activeLens.getIndex());zoneDialog.show();
+        });
         Button settings=new Button(this);settings.setText(R.string.diag_title);buttons.addView(settings);
         settings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();diagnostics=new CameraDiagnosticsDialog(this,camera);diagnostics.show();});
         LinearLayout sound=new LinearLayout(this);sound.setOrientation(LinearLayout.HORIZONTAL);buttons.addView(sound);
@@ -542,6 +549,7 @@ public final class CameraPreviewActivity extends Activity {
         archive=new DvripArchiveDialog(this,camera,day,channel);archive.show();
     }
     private void closeControls(){
+        if(zoneDialog!=null){zoneDialog.close();zoneDialog=null;}
         if(qualityDialog!=null){qualityDialog.close();qualityDialog=null;}
         if(talkConsent!=null){talkConsent.dismiss();talkConsent=null;}
         stopTalk();
