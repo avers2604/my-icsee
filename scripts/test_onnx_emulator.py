@@ -32,6 +32,27 @@ class BootTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify_report(bad)
 
+    def test_detector_report(self):
+        good = '\n'.join(REQUIRED + (
+            'INSTRUMENTATION_RESULT: detector=PASS',
+            'INSTRUMENTATION_RESULT: blank=100,0,0',
+            'INSTRUMENTATION_RESULT: gradient=100,10,2',
+        ))
+        verify_report(good, detector=True)
+        for bad in (good.replace('100,0,0', '0,0,0'),
+                    good.replace('100,10,2', '100,101,2'),
+                    good.replace('100,10,2', '100,10,11'),
+                    good.replace('100,10,2', '4097,10,2'),
+                    good.replace('100,10,2', '100,NaN,0'),
+                    good + '\nINSTRUMENTATION_RESULT: blank=1,0,0',
+                    good.replace('detector=PASS', 'detector=FAIL')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_report(bad, detector=True)
+        with self.assertRaises(ValueError):
+            verify_report(good)
+        with self.assertRaises(ValueError):
+            verify_report('\n'.join(REQUIRED), detector=True)
+
 
 if __name__ == '__main__':
     unittest.main()

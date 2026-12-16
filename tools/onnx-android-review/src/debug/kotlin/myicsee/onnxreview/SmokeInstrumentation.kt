@@ -16,8 +16,11 @@ import java.security.MessageDigest
 
 /** Debug-only, isolated instrumentation. No external model, camera, or network. */
 class SmokeInstrumentation : Instrumentation() {
+    private var detector = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        detector = arguments?.getString("detector") == "true"
         start()
     }
 
@@ -60,6 +63,7 @@ class SmokeInstrumentation : Instrumentation() {
                     }
                 }
             }
+            if (detector) DetectorProbe.run(targetContext, env, report)
             report.putString("permissions", "NONE")
             report.putString("components", "NONE")
             report.putString("telemetry", "DISABLED")

@@ -1,6 +1,7 @@
 """Run the permissionless synthetic ONNX smoke on one disposable API30 emulator."""
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -35,14 +36,29 @@ def wait_for_boot(poll, read_boot, timeout_s=360, clock=time.monotonic, pause=ti
     raise TimeoutError('Android emulator boot deadline exceeded')
 
 
-def verify_report(report):
+def verify_report(report, detector=False):
     lines = [line for line in report.splitlines()
              if line.startswith(('INSTRUMENTATION_RESULT:', 'INSTRUMENTATION_CODE:'))]
-    if sorted(lines) != sorted(REQUIRED):
+    expected = list(REQUIRED)
+    if detector:
+        expected.append('INSTRUMENTATION_RESULT: detector=PASS')
+        for case in ('blank', 'gradient'):
+            prefix = 'INSTRUMENTATION_RESULT: ' + case + '='
+            matches = [line for line in lines if line.startswith(prefix)]
+            if len(matches) != 1:
+                raise ValueError('Missing or duplicate detector case')
+            match = re.fullmatch(r'([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,4})', matches[0][len(prefix):])
+            if not match:
+                raise ValueError('Invalid detector case')
+            capacity, count, invalid = map(int, match.groups())
+            if not 1 <= capacity <= 4096 or not 0 <= invalid <= count <= capacity:
+                raise ValueError('Detector case outside diagnostic limits')
+            expected.append(matches[0])
+    if sorted(lines) != sorted(expected):
         raise ValueError('Unexpected instrumentation result')
 
 
-def run_smoke(apk, reports):
+def run_smoke(apk, reports, detector=False):
     reports.mkdir(parents=True, exist_ok=True)
     sdk = Path(os.environ['ANDROID_HOME'])
     emulator = sdk / 'emulator/emulator'
@@ -72,14 +88,15 @@ def run_smoke(apk, reports):
             if api != '30':
                 raise RuntimeError('Unexpected emulator API')
             subprocess.run(device + ['install', str(apk)], check=True, timeout=90)
-            report = reports / 'synthetic-smoke.txt'
+            report = reports / ('detector-smoke.txt' if detector else 'synthetic-smoke.txt')
             with report.open('w') as output:
                 subprocess.run(device + ['shell', 'am', 'instrument', '-w', '-r',
+                                          '-e', 'detector', 'true' if detector else 'false',
                                           'myicsee.onnxreview/myicsee.onnxreview.SmokeInstrumentation'],
-                               stdout=output, stderr=subprocess.STDOUT, check=True, timeout=90)
+                               stdout=output, stderr=subprocess.STDOUT, check=True, timeout=240 if detector else 90)
             result = report.read_text()
             print(result, end='')
-            verify_report(result)
+            verify_report(result, detector)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -97,8 +114,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('apk', type=Path)
     parser.add_argument('reports', type=Path)
+    parser.add_argument('--detector', action='store_true')
     args = parser.parse_args()
-    run_smoke(args.apk, args.reports)
+    run_smoke(args.apk, args.reports, args.detector)
 
 
 if __name__ == '__main__':

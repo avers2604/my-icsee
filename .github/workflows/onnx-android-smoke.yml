@@ -1,4 +1,4 @@
-name: ONNX Runtime Android 11 synthetic smoke
+name: ONNX Runtime Android 11 synthetic and detector smoke
 on:
   workflow_dispatch:
   push:
@@ -16,6 +16,7 @@ on:
       - 'scripts/audit_runtime_deps.py'
       - 'tools/onnx-model-review/smoke_fixture.py'
       - 'tools/onnx-model-review/test_smoke_fixture.py'
+      - 'tools/onnx-model-review/inspect_onnx.py'
       - '.github/workflows/onnx-android-smoke.yml'
 permissions:
   contents: read
@@ -61,9 +62,15 @@ jobs:
           bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review copyRuntimeAarForReview
           echo '8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628  tools/onnx-android-review/build/candidate/onnxruntime.aar' | sha256sum -c
       - name: Build temporary isolated debug test APK only
+        env:
+          MODEL_URL: https://media.githubusercontent.com/media/onnx/models/c5cae0f1942c8d7727372c7b1f6b485aa39e4421/validated/vision/object_detection_segmentation/ssd-mobilenetv1/model/ssd_mobilenet_v1_12-int8.onnx
         run: |
           set -euo pipefail
           python3 tools/onnx-model-review/smoke_fixture.py tools/onnx-android-review/src/debug/assets/smoke.onnx
+          curl --disable --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --location --max-redirs 3 --connect-timeout 10 --max-time 90 --max-filesize 9540809 \
+            --output tools/onnx-android-review/src/debug/assets/detector.onnx "$MODEL_URL"
+          python3 tools/onnx-model-review/inspect_onnx.py tools/onnx-android-review/src/debug/assets/detector.onnx "$RUNNER_TEMP/detector-static.json"
           bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review assembleDebug
           apk=tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
           test -f "$apk"
@@ -95,8 +102,11 @@ jobs:
                   raise SystemExit('Packaged native bytes differ from pinned AAR')
               if hashlib.sha256(apk.read('assets/smoke.onnx')).hexdigest() != '1aa1ac6facf7d1cdc06bb9ebf4469b623f20c7913d394de71a38eb18f7042ccc':
                   raise SystemExit('Packaged fixture changed')
+              model = apk.getinfo('assets/detector.onnx')
+              if model.file_size != 9540809 or hashlib.sha256(apk.read(model)).hexdigest() != '2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954':
+                  raise SystemExit('Packaged detector changed')
           PY
-      - name: Execute only the synthetic model in API 30 AOSP emulator
+      - name: Execute synthetic fixture and pinned detector on synthetic RGB in API 30 AOSP emulator
         run: |
           set -euo pipefail
           test -e /dev/kvm
@@ -113,12 +123,12 @@ jobs:
           grep -Fx onnx-smoke "$reports/emulator-avds.txt"
           python3 scripts/onnx_emulator.py \
             tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk \
-            tools/onnx-android-review/build/reports/onnx-review
+            tools/onnx-android-review/build/reports/onnx-review --detector
       - name: Upload text evidence only (no APK)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: onnx-api30-synthetic-smoke
+          name: onnx-api30-detector-smoke
           path: tools/onnx-android-review/build/reports/onnx-review/
           if-no-files-found: warn
           retention-days: 30
