@@ -1,0 +1,55 @@
+name: LiteRT 2.4.2 isolated Android variant review
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/kotlin-first]
+    paths:
+      - 'tools/litert-android-review/**'
+      - 'tools/litert-review/inspect_aar.py'
+      - 'tools/litert-review/test_inspect_aar.py'
+      - '.github/workflows/litert-android-review.yml'
+      - 'scripts/audit_runtime_deps.py'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Resolve actual AGP release runtime variant
+        run: gradle --no-daemon -p tools/litert-android-review writeCandidateInventory
+      - name: Audit resolved coordinates
+        run: python3 scripts/audit_runtime_deps.py tools/litert-android-review/build/reports/litert-review/tool-maven.txt
+      - name: Test static AAR inspector
+        working-directory: tools/litert-review
+        run: python3 -m unittest -v test_inspect_aar
+      - name: Resolve exact AAR for read-only inspection
+        run: gradle --no-daemon -p tools/litert-android-review copyRuntimeAarForReview
+      - name: Inspect exact candidate without native execution
+        run: |
+          set -euo pipefail
+          python3 tools/litert-review/inspect_aar.py tools/litert-android-review/build/candidate/litert.aar tools/litert-android-review/build/reports/litert-review/aar.json --candidate-version 2.4.2
+          rm -f tools/litert-android-review/build/candidate/litert.aar
+      - name: Check Android AAR metadata requirements against SDK 35
+        run: gradle --no-daemon -p tools/litert-android-review checkReleaseAarMetadata
+      - name: Upload review reports only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: litert-2.4.2-android-review
+          path: tools/litert-android-review/build/reports/litert-review/
+          if-no-files-found: warn
+          retention-days: 30

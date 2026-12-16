@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        candidate: ['1.4.2', '2.4.2']
+        candidate: ['1.4.2']
     env:
       CANDIDATE_VERSION: ${{ matrix.candidate }}
     runs-on: ubuntu-latest

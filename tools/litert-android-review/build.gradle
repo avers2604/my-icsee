@@ -1,0 +1,85 @@
+// Standalone metadata/byte review. Never included by the production build.
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+android {
+    namespace 'myicsee.litertreview'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'myicsee.litertreview'
+        minSdk 30
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-review'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+def coordinate = 'com.google.ai.edge.litert:litert:2.4.2'
+dependencies {
+    implementation(coordinate) { version { strictly '2.4.2' } }
+    constraints {
+        implementation('com.google.guava:guava:33.7.2-android') {
+            version { strictly '33.7.2-android' }
+            because 'Match the production patched Guava constraint; no vulnerability exceptions'
+        }
+    }
+}
+
+def reportDir = layout.buildDirectory.dir('reports/litert-review')
+tasks.register('writeCandidateInventory') {
+    group = 'verification'
+    doLast {
+        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def graph = runtime.incoming.resolutionResult
+        def unresolved = graph.allDependencies.findAll {
+            it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult
+        }
+        if (!unresolved.isEmpty()) {
+            def details = unresolved.collect {
+                def causes = []
+                Throwable cause = it.failure
+                while (cause != null && causes.size() < 5) {
+                    causes.add((cause.message ?: cause.class.simpleName).take(2000))
+                    cause = cause.cause
+                }
+                it.attempted.displayName + ': ' + causes.join(' | ')
+            }.unique().sort()
+            throw new GradleException('Unresolved Android runtime dependencies:\n' + details.join('\n'))
+        }
+        def rows = graph.allComponents.collect { it.id }
+            .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .collect { it.group + ':' + it.module + ':' + it.version }
+            .unique().sort()
+        if (!rows.contains(coordinate)) throw new GradleException('Unexpected runtime version')
+        def output = reportDir.get().asFile
+        output.mkdirs()
+        new File(output, 'tool-maven.txt').text = rows.join('\n') + '\n'
+        if (rows.any { it.startsWith('com.google.android.gms:') || it.startsWith('com.google.firebase:') }) {
+            throw new GradleException('Unexpected Google Play Services or Firebase dependency')
+        }
+        println('Resolved Android candidate Maven components: ' + rows.size())
+    }
+}
+tasks.register('copyRuntimeAarForReview') {
+    group = 'verification'
+    doLast {
+        // Workflow invokes after successful inventory and OSV audit. Exact binary lookup, no transitive artifacts.
+        def artifact = configurations.detachedConfiguration(dependencies.create(coordinate + '@aar'))
+        artifact.transitive = false
+        def files = artifact.files
+        if (files.size() != 1 || files.first().name != 'litert-2.4.2.aar') {
+            throw new GradleException('Unexpected runtime artifact identity')
+        }
+        def input = files.first()
+        if (input.length() < 1 || input.length() > 128L * 1024 * 1024) throw new GradleException('AAR outside review limit')
+        def target = layout.buildDirectory.file('candidate/litert.aar').get().asFile
+        target.parentFile.mkdirs()
+        java.nio.file.Files.copy(input.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
