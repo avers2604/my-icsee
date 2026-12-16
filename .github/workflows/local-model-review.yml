@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Test bounded tensor inspector
         working-directory: tools/local-model-review
-        run: python3 -m unittest -v test_inspect_model test_candidate_contract
+        run: python3 -m unittest -v test_inspect_model test_candidate_contract test_model_metadata
       - name: Fetch fixed publisher candidate without executing it
         env:
           MODEL_URL: https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
@@ -88,11 +88,12 @@ jobs:
             --connect-timeout 10 --max-time 60 --max-filesize 16777216 \
             --output "$RUNNER_TEMP/alternative.tflite" "$MODEL_URL"
           python3 tools/local-model-review/candidate_contract.py "$RUNNER_TEMP/alternative.tflite" "$RUNNER_TEMP/alternative-model-review/candidate.json" --source "$MODEL_URL"
+          python3 tools/local-model-review/model_metadata.py "$RUNNER_TEMP/alternative.tflite" "$RUNNER_TEMP/alternative-model-review/metadata.json"
           rm -f "$RUNNER_TEMP/alternative.tflite"
       - name: Upload evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: local-model-alternative-review
-          path: ${{ runner.temp }}/alternative-model-review/candidate.json
+          path: ${{ runner.temp }}/alternative-model-review/*.json
           if-no-files-found: error
           retention-days: 30
