@@ -1,4 +1,4 @@
-// Metadata-only review, no Android build, native library loading or model execution.
+// Review-only dependency metadata and AAR bytes; no Android build, native library loading or model execution.
 plugins { id 'base' }
 
 def runtimeCandidate = configurations.create('runtimeCandidate') {
@@ -40,5 +40,28 @@ tasks.register('writeCandidateInventory') {
             throw new GradleException('Unexpected Play Services or Firebase dependency')
         }
         println('Resolved candidate Maven components: ' + rows.size())
+    }
+}
+
+tasks.register('copyRuntimeAarForReview') {
+    group = 'verification'
+    doLast {
+        // Called only after the workflow's separate successful OSV gate.
+        def artifacts = runtimeCandidate.incoming.artifactView {
+            componentFilter { id ->
+                id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                    id.group == 'com.google.ai.edge.litert' && id.module == 'litert' && id.version == '1.4.2'
+            }
+        }.files.files
+        if (artifacts.size() != 1 || artifacts.first().name != 'litert-1.4.2.aar') {
+            throw new GradleException('Unexpected runtime artifact identity')
+        }
+        def input = artifacts.first()
+        if (input.length() < 1 || input.length() > 128L * 1024 * 1024) {
+            throw new GradleException('Runtime AAR exceeds review bounds')
+        }
+        def target = layout.buildDirectory.file('candidate/litert.aar').get().asFile
+        target.parentFile.mkdirs()
+        java.nio.file.Files.copy(input.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }

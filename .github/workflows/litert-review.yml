@@ -28,6 +28,16 @@ jobs:
         run: gradle --no-daemon -p tools/litert-review writeCandidateInventory
       - name: Audit candidate Maven components
         run: python3 scripts/audit_runtime_deps.py tools/litert-review/build/reports/litert-review/tool-maven.txt
+      - name: Test AAR inventory parser
+        working-directory: tools/litert-review
+        run: python3 -m unittest -v test_inspect_aar
+      - name: Resolve runtime AAR for read-only inspection
+        run: gradle --no-daemon -p tools/litert-review copyRuntimeAarForReview
+      - name: Inspect ARM64 ELF segments without loading JNI
+        run: |
+          set -euo pipefail
+          python3 tools/litert-review/inspect_aar.py tools/litert-review/build/candidate/litert.aar tools/litert-review/build/reports/litert-review/aar.json
+          rm -f tools/litert-review/build/candidate/litert.aar
       - name: Upload candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
