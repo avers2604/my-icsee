@@ -1,5 +1,7 @@
 package myicsee.core
 
+import java.nio.ByteBuffer
+
 /** Immutable rectangular zones in original normalized frame coordinates. Exclusions win. */
 class DetectionZones(
     inclusions: List<NormalizedBox> = emptyList(),
@@ -29,4 +31,35 @@ class DetectionZones(
 
     private fun contains(box: NormalizedBox, x: Float, y: Float) =
         x in box.left..box.right && y in box.top..box.bottom
+
+    /** Versioned, fixed-width binary geometry only; no camera identifier or activation flag. */
+    fun encode(): ByteArray {
+        val buffer = ByteBuffer.allocate(3 + 16 * (included.size + excluded.size))
+        buffer.put(1).put(included.size.toByte()).put(excluded.size.toByte())
+        for (box in included + excluded) {
+            buffer.putFloat(box.left).putFloat(box.top).putFloat(box.right).putFloat(box.bottom)
+        }
+        return buffer.array()
+    }
+
+    companion object {
+        const val MAX_ENCODED_BYTES = 259
+
+        fun decode(bytes: ByteArray): DetectionZones? {
+            if (bytes.size !in 3..MAX_ENCODED_BYTES) return null
+            val buffer = ByteBuffer.wrap(bytes)
+            if (buffer.get().toInt() != 1) return null
+            val includedCount = buffer.get().toInt()
+            val excludedCount = buffer.get().toInt()
+            if (includedCount !in 0..8 || excludedCount !in 0..8 ||
+                buffer.remaining() != 16 * (includedCount + excludedCount)) return null
+            fun boxes(count: Int) = List(count) {
+                NormalizedBox(buffer.float, buffer.float, buffer.float, buffer.float)
+            }
+            val included = boxes(includedCount)
+            val excluded = boxes(excludedCount)
+            if (included.any { !it.valid() } || excluded.any { !it.valid() }) return null
+            return DetectionZones(included, excluded)
+        }
+    }
 }
