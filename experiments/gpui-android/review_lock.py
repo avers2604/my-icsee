@@ -11,6 +11,7 @@ import tomllib
 import urllib.error
 import urllib.request
 import zipfile
+from dependency_routes import dependency_routes
 
 ARCHIVE_SHA = '029da4ceea8f38784e781ef41014f687b06917b61a05c00509a8e7a74a93633d'
 LOCK_SHA = '3ace250b010247c386e80e8655f9a486eb3043456745646f3017354b23e28e3c'
@@ -109,7 +110,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--osv', action='store_true')
     args = parser.parse_args()
-    report, queries = validate_archive(args.archive.read_bytes())
+    data = args.archive.read_bytes()
+    report, queries = validate_archive(data)
     report['osv_status'] = 'NOT_RUN'
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2)+'\n')
@@ -117,6 +119,9 @@ def main():
         hits = osv_query(queries + [{'commit': source.rsplit('#', 1)[1]} for source in report['git_sources']])
         report['osv_status'] = 'MATCHES' if hits else 'NO_MATCHES'
         report['osv_matches'] = hits
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            metadata = json.loads(archive.read('metadata.json'))
+        report['dependency_routes'] = dependency_routes(metadata, hits)
         args.output.write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps(report, indent=2))
 
