@@ -1,0 +1,26 @@
+{
+  "repository": "microsoft/onnxruntime",
+  "commit": "fab30a46491a40f5e4c968b80e8a59acbbb91b53",
+  "version": "1.32.0",
+  "vcpkg_baseline": "84297877a7c1a155661ea562462f1b72fab080d1",
+  "blobs": {
+    ".gitmodules": "2864085bf85bf78272a82dcd81a28e57842534a8",
+    "LICENSE": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+    "ThirdPartyNotices.txt": "cbbf4cef81e49e7270e2bd86dbd141f559274106",
+    "cmake/CMakeLists.txt": "8ce83cc5aeaf7939845f001de78abf61333d9049",
+    "cmake/deps.txt": "8f68b32dba322a5fbc540e3bfbe6f7d33e9bd7ed",
+    "cmake/vcpkg-configuration.json": "49e57e677ac297c29df3d3de39e70b29971386d5",
+    "cmake/vcpkg.json": "8e4d56b7783b584984c3a501c27c64f3cbdc802b",
+    "java/build-android.gradle": "c10369ca057db3d522bbcf74f5ec76370f58d5b9",
+    "java/src/main/AndroidManifest.xml": "94cbbcfc396aca20240417158bac4d52ba4e1a14",
+    "java/src/main/android-telemetry/AndroidManifest.xml": "ec79a78f9526805d44fc8eec3987ec0406ae70ac",
+    "tools/ci_build/build.py": "751a0887b08f8c2efacf855c692099bd08515abc",
+    "tools/ci_build/build_args.py": "481afc09209894af4e8a22c6938edacb7c54264f",
+    "tools/ci_build/github/android/build_aar_package.py": "4211a41adbb91e39f10324513e3e408095de10bb"
+  },
+  "gitlinks": {
+    "cmake/external/emsdk": "c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56",
+    "cmake/external/libprotobuf-mutator": "4373c81cd7d50a65f7fbd8dc3779c0c3b1dc9d72",
+    "cmake/external/onnx": "e1ac8e74b620bbdc7ba07f0440806bd93f651a28"
+  }
+}
