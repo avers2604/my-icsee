@@ -2,7 +2,7 @@ import io
 import struct
 import unittest
 import zipfile
-from inspect_aar import inspect_aar, elf64_arm64
+from inspect_aar import inspect_aar, elf64_arm64, candidate_report
 
 
 def elf(align=16384, machine=183, offset=0, address=0):
@@ -38,6 +38,17 @@ class InspectionTest(unittest.TestCase):
         self.assertEqual(elf64_arm64(library(4096, 4096))['relro_status'], 'NO_WRITABLE_TAIL')
         self.assertEqual(elf64_arm64(library(4096, 8192))['relro_status'], 'WRITABLE_TAIL')
         self.assertEqual(elf64_arm64(library(8192, 4096))['relro_status'], 'UNRESOLVED')
+
+    def test_candidate_identity_policy(self):
+        data = aar([('AndroidManifest.xml', b'<manifest/>')])
+        result = candidate_report(data, '2.4.2')
+        self.assertEqual(result['candidate_version'], '2.4.2')
+        self.assertEqual(result['identity_status'], 'OBSERVED_ONLY')
+        self.assertFalse(result['runtime_authorized'])
+        with self.assertRaises(ValueError):
+            candidate_report(data, '1.4.2')
+        with self.assertRaises(ValueError):
+            candidate_report(data, 'latest')
 
     def test_invalid_elf(self):
         for data in [elf()[:64], elf(machine=62), elf(offset=1), elf(align=17000), b'bad']:

@@ -1,6 +1,10 @@
 // Review-only dependency metadata and AAR bytes; no Android build, native library loading or model execution.
 plugins { id 'base' }
 
+def candidateVersion = providers.gradleProperty('candidateVersion').getOrElse('1.4.2')
+if (!(candidateVersion in ['1.4.2', '2.4.2'])) throw new GradleException('Unlisted LiteRT candidate')
+def coordinate = 'com.google.ai.edge.litert:litert:' + candidateVersion
+
 def runtimeCandidate = configurations.create('runtimeCandidate') {
     canBeConsumed = false
     canBeResolved = true
@@ -11,8 +15,8 @@ def runtimeCandidate = configurations.create('runtimeCandidate') {
     resolutionStrategy.failOnDynamicVersions()
     resolutionStrategy.failOnChangingVersions()
 }
-dependencies.add(runtimeCandidate.name, 'com.google.ai.edge.litert:litert:1.4.2') {
-    version { strictly '1.4.2' }
+dependencies.add(runtimeCandidate.name, coordinate) {
+    version { strictly candidateVersion }
 }
 
 tasks.register('writeCandidateInventory') {
@@ -31,7 +35,7 @@ tasks.register('writeCandidateInventory') {
             .findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
             .collect { it.group + ':' + it.module + ':' + it.version }
             .unique().sort()
-        if (!rows.contains('com.google.ai.edge.litert:litert:1.4.2')) {
+        if (!rows.contains(coordinate)) {
             throw new GradleException('Unexpected LiteRT runtime selection')
         }
         reportDir.mkdirs()
@@ -50,10 +54,10 @@ tasks.register('copyRuntimeAarForReview') {
         def artifacts = runtimeCandidate.incoming.artifactView {
             componentFilter { id ->
                 id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                    id.group == 'com.google.ai.edge.litert' && id.module == 'litert' && id.version == '1.4.2'
+                    id.group == 'com.google.ai.edge.litert' && id.module == 'litert' && id.version == candidateVersion
             }
         }.files.files
-        if (artifacts.size() != 1 || artifacts.first().name != 'litert-1.4.2.aar') {
+        if (artifacts.size() != 1 || artifacts.first().name != ('litert-' + candidateVersion + '.aar')) {
             throw new GradleException('Unexpected runtime artifact identity')
         }
         def input = artifacts.first()

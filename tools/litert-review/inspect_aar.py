@@ -98,16 +98,25 @@ def inspect_aar(data):
                 'status': 'REVIEW_REQUIRED', 'runtime_authorized': False}
 
 
+def candidate_report(data, version):
+    if version not in ('1.4.2', '2.4.2'):
+        raise ValueError('Unlisted runtime candidate')
+    if version == '1.4.2' and (len(data) != EXPECTED_BYTES or hashlib.sha256(data).hexdigest() != EXPECTED_SHA):
+        raise ValueError('LiteRT AAR differs from recorded identity')
+    report = inspect_aar(data)
+    report.update(candidate_version=version, identity_status='PINNED_MATCH' if version == '1.4.2' else 'OBSERVED_ONLY')
+    return report
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('aar', type=Path)
     p.add_argument('report', type=Path)
+    p.add_argument('--candidate-version', choices=('1.4.2', '2.4.2'), default='1.4.2')
     args = p.parse_args()
     with args.aar.open('rb') as stream:
         data = stream.read(MAX_BYTES+1)
-    if len(data) != EXPECTED_BYTES or hashlib.sha256(data).hexdigest() != EXPECTED_SHA:
-        raise SystemExit('LiteRT AAR differs from recorded identity')
-    report = inspect_aar(data)
+    report = candidate_report(data, args.candidate_version)
     output = json.dumps(report, indent=2)+'\n'
     args.report.write_text(output)
     print(output)
