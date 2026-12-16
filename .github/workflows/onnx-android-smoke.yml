@@ -101,7 +101,16 @@ jobs:
           set -euo pipefail
           test -e /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
-          avdmanager create avd --force -n onnx-smoke -k 'system-images;android-30;default;x86_64' <<<no
+          export ANDROID_USER_HOME="$RUNNER_TEMP/onnx-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force -n onnx-smoke -p "$ANDROID_AVD_HOME/onnx-smoke.avd" -k 'system-images;android-30;default;x86_64' <<<no
+          test -f "$ANDROID_AVD_HOME/onnx-smoke.ini"
+          test -f "$ANDROID_AVD_HOME/onnx-smoke.avd/config.ini"
+          reports=tools/onnx-android-review/build/reports/onnx-review
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$reports/emulator-avds.txt"
+          grep -Fx onnx-smoke "$reports/emulator-avds.txt"
           python3 scripts/onnx_emulator.py \
             tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk \
             tools/onnx-android-review/build/reports/onnx-review
