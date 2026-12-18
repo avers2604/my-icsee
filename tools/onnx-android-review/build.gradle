@@ -32,7 +32,8 @@ def syncDebugCore = tasks.register('syncDebugCore', Sync) {
                 'myicsee/core/LocalYuvInference.kt', 'myicsee/core/LocalInferenceBudget.kt',
                 'myicsee/core/LocalDetectionSession.kt', 'myicsee/core/DetectionZones.kt', 'myicsee/core/ZoneEditorDraft.kt',
                 'myicsee/core/Yuv420Rgb.kt', 'myicsee/core/DecodedYuvLayout.kt',
-                'myicsee/core/DecoderFrameLedger.kt'
+                'myicsee/core/DecoderFrameLedger.kt', 'myicsee/core/LocalYuvWorker.kt',
+                'myicsee/core/LocalObservationMailbox.kt'
     }
     from('../../app/src/main/kotlin') {
         include 'myicsee/app/camera/DecoderYuvFrame.kt'

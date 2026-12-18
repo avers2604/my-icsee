@@ -17,6 +17,8 @@ on:
       - 'core/src/main/kotlin/myicsee/core/Yuv420Rgb.kt'
       - 'core/src/main/kotlin/myicsee/core/DecodedYuvLayout.kt'
       - 'core/src/main/kotlin/myicsee/core/DecoderFrameLedger.kt'
+      - 'core/src/main/kotlin/myicsee/core/LocalYuvWorker.kt'
+      - 'core/src/main/kotlin/myicsee/core/LocalObservationMailbox.kt'
       - 'app/src/main/kotlin/myicsee/app/camera/DecoderYuvFrame.kt'
       - 'tools/onnx-model-review/decoder_fixture.b64'
       - 'scripts/test_decoder_report.py'

@@ -7,6 +7,7 @@ import myicsee.core.DecodedPlaneLayout
 import myicsee.core.DecodedYuvLayout
 import myicsee.core.InferenceFrameTransform
 import myicsee.core.LocalYuvInference
+import myicsee.core.LocalYuvWorker
 import myicsee.core.PersonObservation
 import myicsee.core.Yuv420Plane
 import myicsee.core.YuvColor
@@ -25,6 +26,10 @@ internal class DecoderYuvFrame private constructor(
 ) {
     fun process(inference: LocalYuvInference, epoch: Long, capturedMs: Long): PersonObservation? =
         inference.process(epoch, capturedMs, transform, y, u, v, color)
+
+    /** Copies model RGB before returning; the decoder may release Image immediately. */
+    fun submit(worker: LocalYuvWorker, epoch: Long, capturedMs: Long): Boolean =
+        worker.submit(epoch, capturedMs, transform, y, u, v, color)
 
     companion object {
         fun borrow(image: Image, format: MediaFormat, rotation: Int, modelWidth: Int,
