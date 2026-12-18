@@ -1,10 +1,10 @@
 package myicsee.app.camera
 
+import okio.Buffer
+import okio.source
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
-import okio.Buffer
-import okio.source
 
 /** Exact bounded reads from the existing caller-owned socket stream; no read-ahead. */
 internal object DvripPacketInput {
@@ -12,7 +12,10 @@ internal object DvripPacketInput {
 
     @JvmStatic
     @Throws(IOException::class)
-    fun readExact(raw: InputStream, count: Int): ByteArray {
+    fun readExact(
+        raw: InputStream,
+        count: Int,
+    ): ByteArray {
         if (count !in 0..MAX_BYTES) throw IOException("DVRIP read length")
         // Do not call buffer() on the source: a temporary BufferedSource could
         // consume bytes of the next frame. The socket owner closes the stream.
@@ -27,6 +30,8 @@ internal object DvripPacketInput {
                 remaining -= n
             }
             return buffer.readByteArray(count.toLong())
-        } finally { buffer.clear() }
+        } finally {
+            buffer.clear()
+        }
     }
 }

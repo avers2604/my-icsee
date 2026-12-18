@@ -7,6 +7,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import myicsee.app.camera.DecoderYuvFrame
+import myicsee.core.DecoderTarget
+import myicsee.core.DetectorSpec
+import myicsee.core.FrameReceipt
+import myicsee.core.FrameSize
 import myicsee.core.LocalAnalysisSession
 import myicsee.core.LocalObservationEnvelope
 import myicsee.core.OnnxFloatTensor
@@ -16,14 +20,18 @@ import java.util.concurrent.TimeUnit
 
 /** Exact self-authored three-frame black AVC fixture, no real camera or network. */
 internal object DecoderProbe {
-    fun run(context: Context, labels: Map<Int, String>,
-            runModel: (ByteArray) -> Map<String, OnnxFloatTensor>): String {
+    fun run(
+        context: Context,
+        labels: Map<Int, String>,
+        runModel: (ByteArray) -> Map<String, OnnxFloatTensor>,
+    ): String {
         // Local sample receipt time, independent of media PTS; not remote capture time.
         val results = ArrayBlockingQueue<LocalObservationEnvelope>(1)
-        val analysis = LocalAnalysisSession(320, 320, 100, labels, SystemClock::elapsedRealtime, { rgb ->
-            check(rgb.all { it == 0.toByte() })
-            runModel(rgb)
-        }, { results.offer(it) })
+        val analysis =
+            LocalAnalysisSession(DetectorSpec(320, 320, 100, labels), SystemClock::elapsedRealtime, { rgb ->
+                check(rgb.all { it == 0.toByte() })
+                runModel(rgb)
+            }, { results.offer(it) })
         val extractor = MediaExtractor()
         try {
             context.assets.openFd("decoder.mp4").use { asset ->
@@ -81,14 +89,21 @@ internal object DecoderProbe {
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             check(times.size < 3 && info.presentationTimeUs == times.size * 500000L)
                             before = SystemClock.elapsedRealtimeNanos()
-                            check(analysis.output(1, info.presentationTimeUs) { worker, receivedMs ->
-                                checkNotNull(codec.getOutputImage(index)).use { image ->
-                                    check(image.width == 64 && image.height == 64)
-                                    receipt = receivedMs
-                                    DecoderYuvFrame.submitOrReject(worker, 1, receivedMs,
-                                        image, codec.getOutputFormat(index), 0, 320, 320)
-                                }
-                            })
+                            check(
+                                analysis.output(1, info.presentationTimeUs) { worker, receivedMs ->
+                                    checkNotNull(codec.getOutputImage(index)).use { image ->
+                                        check(image.width == 64 && image.height == 64)
+                                        receipt = receivedMs
+                                        DecoderYuvFrame.submitOrReject(
+                                            worker,
+                                            FrameReceipt(1, receivedMs),
+                                            image,
+                                            codec.getOutputFormat(index),
+                                            DecoderTarget(0, FrameSize(320, 320)),
+                                        )
+                                    }
+                                },
+                            )
                         }
                     } finally {
                         codec.releaseOutputBuffer(index, false)
@@ -106,9 +121,17 @@ internal object DecoderProbe {
                 // Independently exercise known-receipt missing image failure, not a fourth decoded frame.
                 val missingAt = SystemClock.elapsedRealtime()
                 check(analysis.input(1, 1500000L, missingAt))
-                check(!analysis.output(1, 1500000L) { worker, receivedMs ->
-                    DecoderYuvFrame.submitOrReject(worker, 1, receivedMs, null, null, 0, 320, 320)
-                })
+                check(
+                    !analysis.output(1, 1500000L) { worker, receivedMs ->
+                        DecoderYuvFrame.submitOrReject(
+                            worker,
+                            FrameReceipt(1, receivedMs),
+                            null,
+                            null,
+                            DecoderTarget(0, FrameSize(320, 320)),
+                        )
+                    },
+                )
                 val missing = checkNotNull(results.poll(2, TimeUnit.SECONDS))
                 check(missing.epoch == 1L && missing.capturedMs == missingAt)
                 check(missing.result.state == PersonState.UNAVAILABLE && missing.result.box == null)

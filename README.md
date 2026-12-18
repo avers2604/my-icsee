@@ -22,9 +22,9 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 1
+## Android 0.2.0 beta 2
 
-The Kotlin development branch includes camera cards, manual ONVIF and RTSP setup, a combined local event log, and direct navigation to an event day in the SD archive. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
+The Kotlin development branch includes Material 3 camera cards and appearance settings, manual ONVIF and RTSP setup, and a local event log linked to the SD archive. Compatible cameras handle human detection and motor tracking. The app reads back each confirmed change, groups camera-reported human events locally, and limits duplicate alerts. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
 
 The optional preview APK has a separate application ID and test signing key. Hardware compatibility, physical acceptance and production signing are pending. On-device inference stays isolated from the shipping player.
 

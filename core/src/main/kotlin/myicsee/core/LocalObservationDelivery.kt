@@ -26,23 +26,29 @@ class LocalObservationDelivery {
     }
 
     /** Null means ignored delivery; it must not overwrite the current view. */
-    fun accept(frameEpoch: Long, capturedMs: Long, nowMs: Long, result: PersonObservation): PersonObservation? {
+    fun accept(
+        frameEpoch: Long,
+        capturedMs: Long,
+        nowMs: Long,
+        result: PersonObservation,
+    ): PersonObservation? {
         if (!running || frameEpoch != epoch) return null
         if (!advanceClock(nowMs)) return clear()
         if (capturedMs < 0 || capturedMs > nowMs) return clear()
         if (capturedMs <= lastCapture) return null
         lastCapture = capturedMs
-        if (nowMs - capturedMs > MAX_AGE_MS) return clear()
-        if (result.state == PersonState.PRESENT) {
-            if (result.box?.valid() != true) return clear()
-        } else if (result.box != null) return clear()
-        observation = result
-        return observation
+        val valid = if (result.state == PersonState.PRESENT) result.box?.valid() == true else result.box == null
+        return if (valid && nowMs - capturedMs <= MAX_AGE_MS) {
+            observation = result
+            observation
+        } else {
+            clear()
+        }
     }
 
     fun current(nowMs: Long): PersonObservation {
-        if (!running || !advanceClock(nowMs) || lastCapture < 0 || nowMs - lastCapture > MAX_AGE_MS) return clear()
-        return observation
+        if (!running || !advanceClock(nowMs)) return clear()
+        return if (lastCapture < 0 || nowMs - lastCapture > MAX_AGE_MS) clear() else observation
     }
 
     private fun advanceClock(nowMs: Long): Boolean {
@@ -56,5 +62,7 @@ class LocalObservationDelivery {
         return observation
     }
 
-    private companion object { const val MAX_AGE_MS = 500L }
+    private companion object {
+        const val MAX_AGE_MS = 500L
+    }
 }

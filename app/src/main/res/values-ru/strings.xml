@@ -5,7 +5,7 @@
     <string name="empty">Камеры не найдены. Проверьте, что телефон и камеры подключены к одной сети Wi-Fi.</string>
     <string name="error">Ошибка поиска. Проверьте Wi-Fi и повторите попытку.</string>
     <string name="found">Найденные устройства (без авторизации)</string>
-    <string name="not_ready">Голосовая связь, архив и расширенное управление пока недоступны.</string>
+
     <string name="saved_cameras">Мои камеры</string>
     <string name="unreadable">Не удалось прочитать зашифрованную запись</string>
     <string name="remove">Удалить</string>
@@ -47,13 +47,13 @@
     <string name="camera_ptz_uncertain">Команда не выполнена или ответ потерян. Повтора не будет.</string>
     <string name="camera_pip">Картинка в картинке</string>
     <string name="camera_pip_unavailable">Не удалось открыть PiP на этом устройстве.</string>
-    <string name="camera_grid_open">Сетка камер (один видеопоток)</string>
+
     <string name="camera_grid_mode">Ячеек: %1$d</string>
     <string name="camera_grid_prev">Назад</string>
     <string name="camera_grid_next">Далее</string>
     <string name="camera_grid_inactive">%1$s\nНеактивна · нажмите для просмотра</string>
     <string name="camera_grid_empty">Пусто</string>
-    <string name="camera_grid_no_profiles">Сначала добавьте профиль камеры.</string>
+
     <string name="camera_user">Логин камеры</string>
     <string name="camera_password">Пароль камеры</string>
     <string name="camera_invalid">Укажите название и корректный локальный IPv4 RTSP-адрес без реквизитов.</string>
@@ -82,7 +82,7 @@
     <string name="smart_result">Автослежение: %1$s\nВремя возврата (с): %2$s\nОбнаружение человека: %3$s\nРамка обнаружения: %4$s\nДетекция движения: %5$s\nЧувствительность: %6$s\nЗвуковая тревога: %7$s\nСветовая тревога: %8$s</string>
     <string name="smart_track_on">Включить автослежение</string>
     <string name="smart_track_off">Выключить автослежение</string>
-    <string name="smart_confirm">Изменить текущую настройку автослежения? При включении камера может двигаться автоматически. Остальные настройки намеренно не изменяются.</string>
+
     <string name="smart_verified">Камера сообщила новое значение настройки. Фактическое слежение не проверено.</string>
     <string name="smart_not_sent">Настройка изменилась или недоступна. Запись не отправлена.</string>
     <string name="smart_uncertain">Не удалось подтвердить запись. Автоматического повтора не будет.</string>
@@ -129,12 +129,12 @@
     <string name="archive_count">Найдено записей: %1$d</string>
     <string name="archive_partial">Неполный результат: часть запросов не выполнена или камера ограничила выдачу. Некоторые записи могут отсутствовать.</string>
     <string name="archive_bounded">Ограниченный поиск завершён. Прошивка всё ещё может пропускать записи.</string>
-    <string name="archive_no_playback">Воспроизведение и экспорт в этой версии пока недоступны.</string>
+
     <string name="archive_failed">Не удалось подключиться к каталогу записей.</string>
     <string name="dual_lens">Два объектива</string>
     <string name="single_lens">Один объектив</string>
     <string name="second_lens_optional">Второй видеоисточник (необязательно)</string>
-    <string name="primary_lens_controls">Основной объектив · управление и звук</string>
+
     <string name="second_lens_live">Второй объектив · прямой эфир</string>
     <string name="second_lens_failed">Второй объектив: %1$s. Для повтора переключите режим просмотра.</string>
     <string name="lens_select_first">Объектив 1</string>
@@ -142,7 +142,7 @@
     <string name="lens_first_active">Объектив 1 · выбран</string>
     <string name="lens_second_active">Объектив 2 · выбран</string>
     <string name="lens_first_label">Первый видеоисточник</string>
-    <string name="lens_device_archive">Архив SD · канал 0</string>
+
     <string name="channels_detect">Определить каналы устройства</string>
     <string name="channels_loading">Чтение сведений об устройстве…</string>
     <string name="channels_reported">Устройство сообщает число логических каналов: %1$d. Выберите канал; соответствие физическому объективу не подтверждено.</string>
@@ -296,8 +296,8 @@
     <string name="home_theme_note">Во время просмотра видео всегда используется тёмная тема.</string>
     <string name="home_privacy">Локальное подключение</string>
     <string name="home_privacy_note">Данные камер хранятся на устройстве. Для локального просмотра не нужны облачный сервер или учётная запись приложения. Доступность сохранённых камер автоматически не проверяется.</string>
-    <string name="preview_focus">Только видео</string>
-    <string name="preview_show_controls">Управление</string>
+
+
     <string name="home_preview_refresh">Обновить кадр</string>
     <string name="home_preview_frame">Кадр с камеры</string>
     <string name="home_preview_failed">Предпросмотр недоступен. Проверьте локальное подключение или откройте проигрыватель.</string>
@@ -355,7 +355,7 @@
     <string name="appearance_io_error">Не удалось прочитать или сохранить настройки. Повторите выбор или перезапустите приложение.</string>
     <string name="zone_title">Зоны локального обнаружения</string>
     <string name="zone_title_lens">Зоны обнаружения · объектив %1$d</string>
-    <string name="zone_note">Редактируется схема исходного кадра, а не живое видео. Сохранение зон не включает ИИ. Если зон обнаружения нет, учитывается весь кадр. Исключения имеют приоритет.</string>
+    <string name="zone_note">Редактируется схема исходного кадра, а не живое видео. Зоны относятся только к экспериментальному анализу на телефоне. Если зон обнаружения нет, учитывается весь кадр. Исключения имеют приоритет.</string>
     <string name="zone_loading">Загрузка зон…</string>
     <string name="zone_mode">Тип зоны</string>
     <string name="zone_include">Обнаружение (зелёный)</string>
@@ -374,6 +374,12 @@
     <string name="zone_read_failed">Не удалось прочитать зоны. Редактирование отключено; закройте окно и повторите.</string>
     <string name="zone_counts">Обнаружение: %1$d / 8 · Исключения: %2$d / 8</string>
     <string name="zone_saving">Сохранение…</string>
-    <string name="zone_saved">Зоны сохранены. ИИ не включён.</string>
+    <string name="zone_saved">Зоны сохранены на телефоне. Настройки камеры не изменились.</string>
     <string name="zone_save_failed">Не удалось сохранить зоны. Повторите или отмените.</string>
+    <string name="device_number">%1$d</string>
+    <string name="diag_property">%1$s: %2$s</string>
+    <string name="smart_property">%1$s · %2$s</string>
+    <string name="event_channel_note">%1$s\n%2$s</string>
+    <string name="archive_summary">%1$s · %2$s\n%3$s\n%4$s\n%5$s</string>
+    <string name="archive_entry_details">%1$s – %2$s\n%3$s · %4$s · %5$s</string>
 </resources>

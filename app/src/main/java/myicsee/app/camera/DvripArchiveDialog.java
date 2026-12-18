@@ -46,8 +46,8 @@ final class DvripArchiveDialog implements AutoCloseable {
     void show(){showForm(camera.user,camera.password,false,null,false,0);}
     private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked,int preferredChannel){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
-        if(fromEvent){TextView hint=new TextView(activity);hint.setText(activity.getString(R.string.events_archive_note)+
-            (eventChannel==null?"": "\n"+activity.getString(R.string.channel_number,eventChannel)));form.addView(hint);}
+        if(fromEvent){TextView hint=new TextView(activity);hint.setText(eventChannel==null?activity.getString(R.string.events_archive_note):
+            activity.getString(R.string.event_channel_note,activity.getString(R.string.events_archive_note),activity.getString(R.string.channel_number,eventChannel)));form.addView(hint);}
         user=field(form,R.string.camera_user,false,initialUser);password=field(form,R.string.camera_password,true,initialPassword);
         LinearLayout dateRow=new LinearLayout(activity);dateRow.setOrientation(LinearLayout.HORIZONTAL);form.addView(dateRow);
         Button earlier=new Button(activity);earlier.setText("‹");earlier.setContentDescription(activity.getString(R.string.archive_previous_day));
@@ -118,8 +118,9 @@ final class DvripArchiveDialog implements AutoCloseable {
     }
     private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result,String u,String p,boolean compat,Integer count){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
-        TextView summary=new TextView(activity);summary.setText(chosen+" · "+activity.getString(R.string.channel_number,channel)+"\n"+activity.getString(R.string.archive_count,result.entries().size())+"\n"+
-            activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded)+"\n"+activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint));
+        TextView summary=new TextView(activity);summary.setText(activity.getString(R.string.archive_summary,
+            chosen,activity.getString(R.string.channel_number,channel),activity.getString(R.string.archive_count,result.entries().size()),
+            activity.getString(result.partial()?R.string.archive_partial:R.string.archive_bounded),activity.getString(compat?R.string.archive_play_classic_only:R.string.archive_play_hint)));
         form.addView(summary);
         Button changeDay=new Button(activity);changeDay.setAllCaps(false);changeDay.setText(R.string.archive_change_day);form.addView(changeDay);
         changeDay.setOnClickListener(v->{if(closed)return;clearThumbnails();date=chosen;showForm(u,p,compat,count,count!=null,channel);});
@@ -168,7 +169,8 @@ final class DvripArchiveDialog implements AutoCloseable {
             LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,-2);cardParams.bottomMargin=pad;rows.addView(card,cardParams);
             TextView row=new TextView(activity);
             String size=entry.bytes==null?activity.getString(R.string.camera_dvrip_unknown):android.text.format.Formatter.formatFileSize(activity,entry.bytes);
-            row.setText(entry.begin.format(format)+" – "+entry.end.format(format)+"\n"+entry.codec.toUpperCase(Locale.ROOT)+" · "+size+" · "+activity.getString(R.string.archive_duration,java.time.Duration.between(entry.begin,entry.end).getSeconds()));
+            row.setText(activity.getString(R.string.archive_entry_details,entry.begin.format(format),entry.end.format(format),
+                entry.codec.toUpperCase(Locale.ROOT),size,activity.getString(R.string.archive_duration,java.time.Duration.between(entry.begin,entry.end).getSeconds())));
             row.setPadding(0,0,0,pad);row.setTextColor(0xffe2e9f2);card.addView(row);
             if(!compat){
                 ImageView thumb=new ImageView(activity);thumb.setAdjustViewBounds(true);thumb.setMaxHeight(Math.round(180*activity.getResources().getDisplayMetrics().density));thumb.setVisibility(android.view.View.GONE);
@@ -198,10 +200,10 @@ final class DvripArchiveDialog implements AutoCloseable {
         if(closed||activity.isFinishing())return;
         segment=new ArchiveSegmentDialog(activity,day,entry,initial,(offset,speed)->{
             if(closed||activity.isFinishing())return;
-            playback=new ArchivePlaybackDialog(activity,camera,u,p,channel,day,entry,offset,speed,next->openSegment(day,channel,entry,next,u,p));playback.show();
+            playback=new ArchivePlaybackDialog(activity,new ArchiveSource(camera,u,p,channel,day,entry),offset,speed,next->openSegment(day,channel,entry,next,u,p));playback.show();
         },offset->{
             if(closed||activity.isFinishing())return;
-            exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,offset);exporter.show();
+            exporter=new ArchiveExportDialog(activity,new ArchiveSource(camera,u,p,channel,day,entry),offset);exporter.show();
         });segment.show();
     }
     private void requestThumbnail(LocalDate day,int channel,DvripArchiveCatalog.Entry entry,String u,String p,ImageView view){
@@ -212,7 +214,7 @@ final class DvripArchiveDialog implements AutoCloseable {
         thumbnailRequests.invalidate();
         if(playback!=null)playback.close();if(segment!=null)segment.close();if(exporter!=null)exporter.close();
         ThumbnailRequestGate.Ticket ticket=thumbnailRequests.begin();
-        exporter=new ArchiveExportDialog(activity,camera,u,p,channel,day,entry,0,bitmap->{
+        exporter=new ArchiveExportDialog(activity,new ArchiveSource(camera,u,p,channel,day,entry),0,bitmap->{
             if(!thumbnailRequests.complete(ticket)||closed||activity.isFinishing()||
                 bitmap.getAllocationByteCount()>ArchiveBrowse.THUMBNAIL_ALLOCATION_BYTES||
                 (!thumbnails.containsKey(view)&&thumbnails.size()>=ArchiveBrowse.THUMBNAIL_COUNT)){

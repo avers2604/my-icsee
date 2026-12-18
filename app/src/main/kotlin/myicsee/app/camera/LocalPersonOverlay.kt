@@ -12,34 +12,42 @@ import myicsee.core.LocalObservationMailbox
 import myicsee.core.LocalPreviewPolicy
 import myicsee.core.PersonObservation
 
+private const val REFRESH_MS = 50
+
 /** Non-interactive overlay. Owner must provide actual measured video geometry and stop on
  * background, lens change or playback loss. No surface readback or camera command path.
  * Capture timestamps MUST be verified elapsedRealtime milliseconds.
  */
-internal class LocalPersonOverlay(context: Context) : View(context) {
+internal class LocalPersonOverlay(
+    context: Context,
+) : View(context) {
     private val policy = LocalPreviewPolicy()
     private val mailbox = LocalObservationMailbox()
     private val main = Handler(Looper.getMainLooper())
     private val handoffLock = Any()
     private var scheduled = false
-    private val drain = Runnable {
-        val latest = synchronized(handoffLock) {
-            scheduled = false
-            mailbox.take()
+    private val drain =
+        Runnable {
+            val latest =
+                synchronized(handoffLock) {
+                    scheduled = false
+                    mailbox.take()
+                }
+            if (latest != null) {
+                deliver(latest.epoch, latest.capturedMs, latest.result)
+            }
         }
-        if (latest != null) {
-            deliver(latest.epoch, latest.capturedMs, latest.result)
+    private val outline =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xff39d98a.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * resources.displayMetrics.density
         }
-    }
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xff39d98a.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * resources.displayMetrics.density
-    }
-    private val shadow = Paint(outline).apply {
-        color = 0xcc000000.toInt()
-        strokeWidth = outline.strokeWidth * 2f
-    }
+    private val shadow =
+        Paint(outline).apply {
+            color = 0xcc000000.toInt()
+            strokeWidth = outline.strokeWidth * 2f
+        }
 
     init {
         isClickable = false
@@ -67,7 +75,11 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
     /** Worker entry point. Coalesce pending metadata; at most one queued drain per view.
      * A true return is admission to the mailbox, not actual rendering.
      */
-    fun submit(epoch: Long, capturedMs: Long, result: PersonObservation): Boolean =
+    fun submit(
+        epoch: Long,
+        capturedMs: Long,
+        result: PersonObservation,
+    ): Boolean =
         synchronized(handoffLock) {
             if (!mailbox.offer(epoch, capturedMs, result)) return@synchronized false
             if (!scheduled) {
@@ -80,7 +92,11 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
             true
         }
 
-    private fun deliver(epoch: Long, capturedMs: Long, result: PersonObservation) {
+    private fun deliver(
+        epoch: Long,
+        capturedMs: Long,
+        result: PersonObservation,
+    ) {
         mainThread()
         if (policy.accept(epoch, capturedMs, SystemClock.elapsedRealtime(), result) != null) invalidate()
     }
@@ -96,7 +112,12 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    override fun onSizeChanged(
+        w: Int,
+        h: Int,
+        oldw: Int,
+        oldh: Int,
+    ) {
         super.onSizeChanged(w, h, oldw, oldh)
         policy.geometry(null)
     }
@@ -116,7 +137,7 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
         canvas.drawRect(left, top, right, bottom, shadow)
         canvas.drawRect(left, top, right, bottom, outline)
         // Redraw even when the worker goes silent; do not keep a stale rectangle.
-        postInvalidateDelayed(50)
+        postInvalidateDelayed(REFRESH_MS.toLong())
     }
 
     private fun mainThread() = check(Looper.myLooper() == Looper.getMainLooper())

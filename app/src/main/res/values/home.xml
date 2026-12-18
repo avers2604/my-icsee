@@ -14,7 +14,7 @@
     <string name="card_lens">Lens %1$d</string>
     <string name="card_jpeg">ONVIF snapshot · JPEG</string>
     <string name="card_short">30 sec</string>
-    <string name="feed_info">Last 7 days on this device</string>
+
     <string name="feed_none">No events yet</string>
     <string name="feed_hint">Open a camera and choose Events to start monitoring. The log stays on this device.</string>
     <string name="feed_failed">Some entries could not be read.</string>
@@ -45,7 +45,7 @@
     <string name="player_quality">Quality</string>
     <string name="player_ptz">Pan and tilt</string>
     <string name="player_light">Lighting</string>
-    <string name="player_ai">Camera AI · β</string>
+    <string name="player_ai">Camera AI</string>
     <string name="player_settings">Diagnostics</string>
     <string name="player_zones">Detection zones</string>
     <string name="player_archive">Archive</string>

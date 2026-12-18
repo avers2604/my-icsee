@@ -18,36 +18,48 @@ import java.io.IOException
 
 // Single process-wide instance. Never migrate the encrypted camera vault or other preferences.
 private val Context.appearanceDataStore by preferencesDataStore(
-    name="appearance_v2",
-    produceMigrations={context->
-        listOf(SharedPreferencesMigration(context,"appearance_v1",keysToMigrate=setOf("home_theme")))
-    }
+    name = "appearance_v2",
+    produceMigrations = { context ->
+        listOf(SharedPreferencesMigration(context, "appearance_v1", keysToMigrate = setOf("home_theme")))
+    },
 )
 
 internal sealed interface AppearanceRead {
-    data object Loading:AppearanceRead
-    data object Failed:AppearanceRead
-    data class Ready(val settings:AppearanceSettings):AppearanceRead
+    data object Loading : AppearanceRead
+
+    data object Failed : AppearanceRead
+
+    data class Ready(
+        val settings: AppearanceSettings,
+    ) : AppearanceRead
 }
 
-internal class AppearanceStore(private val store:DataStore<Preferences>) {
-    constructor(context:Context):this(context.applicationContext.appearanceDataStore)
-    val state:Flow<AppearanceRead> = store.data.map<Preferences,AppearanceRead>{prefs->
-        val values=prefs.asMap()
-        AppearanceRead.Ready(AppearanceSettings.fromRaw(values[THEME],values[REFRESH]))
-    }.catch{error->
-        // Do not overwrite or silently clear the file on a failed read.
-        if(error is IOException)emit(AppearanceRead.Failed) else throw error
+internal class AppearanceStore(
+    private val store: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.appearanceDataStore)
+
+    val state: Flow<AppearanceRead> =
+        store.data
+            .map<Preferences, AppearanceRead> { prefs ->
+                val values = prefs.asMap()
+                AppearanceRead.Ready(AppearanceSettings.fromRaw(values[THEME], values[REFRESH]))
+            }.catch { error ->
+                // Do not overwrite or silently clear the file on a failed read.
+                if (error is IOException) emit(AppearanceRead.Failed) else throw error
+            }
+
+    suspend fun setTheme(value: HomeTheme) {
+        store.edit { it[THEME] = value.name }
     }
-    suspend fun setTheme(value:HomeTheme){
-        store.edit{it[THEME]=value.name}
+
+    suspend fun setRefresh(seconds: Int) {
+        require(PreviewRefresh.interval(seconds) == seconds)
+        store.edit { it[REFRESH] = seconds }
     }
-    suspend fun setRefresh(seconds:Int){
-        require(PreviewRefresh.interval(seconds)==seconds)
-        store.edit{it[REFRESH]=seconds}
-    }
+
     private companion object {
-        val THEME=stringPreferencesKey("home_theme")
-        val REFRESH=intPreferencesKey("preview_refresh_seconds")
+        val THEME = stringPreferencesKey("home_theme")
+        val REFRESH = intPreferencesKey("preview_refresh_seconds")
     }
 }

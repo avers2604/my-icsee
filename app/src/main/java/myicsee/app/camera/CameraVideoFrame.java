@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Looper;
 import myicsee.core.DetectionOverlayTransform;
-import java.util.Arrays;
 import android.view.*;
 import android.widget.FrameLayout;
 
@@ -16,7 +15,8 @@ final class CameraVideoFrame extends FrameLayout {
     private LocalPersonOverlay analysisOverlay;
     private int analysisRotation;
     private boolean analysisMirror;
-    private int[] lastBounds;
+    private myicsee.core.PixelBounds lastBounds;
+    private int overlayWidth,overlayHeight;
     private Runnable analysisRetired;
     CameraVideoFrame(Context context){
         super(context);setBackgroundColor(0xff000000);
@@ -56,7 +56,7 @@ final class CameraVideoFrame extends FrameLayout {
         clearAnalysisOverlay();
         analysisOverlay=overlay;analysisRotation=rotation;analysisMirror=mirror;lastBounds=null;
         analysisRetired=onRetired;
-        try{addView(overlay,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));}
+        try{addView(overlay,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.START));}
         catch(RuntimeException failure){clearAnalysisOverlay();throw failure;}
         requestLayout();
         return true;
@@ -92,13 +92,20 @@ final class CameraVideoFrame extends FrameLayout {
         if(overlay==null)return;
         // Both children share this FrameLayout's coordinate space. Do not infer the
         // displayed rectangle from coded frame size or the nominal 16:9 default.
-        int[] bounds={overlay.getWidth(),overlay.getHeight(),
-            surface.getLeft()-overlay.getLeft(),surface.getTop()-overlay.getTop(),
-            surface.getRight()-overlay.getLeft(),surface.getBottom()-overlay.getTop()};
-        if(Arrays.equals(lastBounds,bounds))return;
-        lastBounds=bounds;
-        overlay.geometry(DetectionOverlayTransform.fromMeasuredBounds(bounds[0],bounds[1],
-            bounds[2],bounds[3],bounds[4],bounds[5],analysisRotation,analysisMirror));
+        int width=overlay.getWidth(),height=overlay.getHeight();
+        int x0=surface.getLeft()-overlay.getLeft(),y0=surface.getTop()-overlay.getTop();
+        int x1=surface.getRight()-overlay.getLeft(),y1=surface.getBottom()-overlay.getTop();
+        if(lastBounds!=null && width==overlayWidth && height==overlayHeight
+            && x0==lastBounds.getLeft() && y0==lastBounds.getTop()
+            && x1==lastBounds.getRight() && y1==lastBounds.getBottom())return;
+        overlayWidth=width;overlayHeight=height;
+        updateGeometry(x0,y0,x1,y1);
+    }
+
+    private void updateGeometry(int x0,int y0,int x1,int y1){
+        lastBounds=new myicsee.core.PixelBounds(x0,y0,x1,y1);
+        analysisOverlay.geometry(DetectionOverlayTransform.fromMeasuredBounds(
+            overlayWidth,overlayHeight,lastBounds,analysisRotation,analysisMirror));
     }
 
     @Override protected void onDetachedFromWindow(){

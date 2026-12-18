@@ -12,11 +12,12 @@ import org.junit.runner.RunWith
 class HomeProfileGenerator {
     @get:Rule val rule = BaselineProfileRule()
 
-    @Test fun homeStartup() = rule.collect(
-        packageName = TARGET,
-        includeInStartupProfile = true
-    ) {
-        pressHome()
-        startActivityAndWait()
-    }
+    @Test fun homeStartup() =
+        rule.collect(
+            packageName = TARGET,
+            includeInStartupProfile = true,
+        ) {
+            pressHome()
+            startActivityAndWait()
+        }
 }

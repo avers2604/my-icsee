@@ -2,7 +2,10 @@ package myicsee.core
 
 /** One worker lease across lens/session switches; no queue, image retention or worker ownership. */
 class LocalInferenceBudget {
-    class Ticket internal constructor(val epoch: Long, val capturedMs: Long)
+    class Ticket internal constructor(
+        val epoch: Long,
+        val capturedMs: Long,
+    )
 
     private var epoch = 0L
     private var running = false
@@ -25,7 +28,11 @@ class LocalInferenceBudget {
     }
 
     @Synchronized
-    fun tryAcquire(frameEpoch: Long, capturedMs: Long, nowMs: Long): Ticket? {
+    fun tryAcquire(
+        frameEpoch: Long,
+        capturedMs: Long,
+        nowMs: Long,
+    ): Ticket? {
         if (!running || frameEpoch != epoch || !advanceClock(nowMs)) return null
         if (occupied != null || capturedMs < 0 || capturedMs > nowMs) return null
         if (nowMs - capturedMs > MAX_AGE_MS || capturedMs <= lastCapture) return null
@@ -39,21 +46,34 @@ class LocalInferenceBudget {
 
     /** Retire an unsupported frame without releasing the occupied worker slot. */
     @Synchronized
-    internal fun rejectFrame(frameEpoch: Long, capturedMs: Long, nowMs: Long): Boolean {
+    internal fun rejectFrame(
+        frameEpoch: Long,
+        capturedMs: Long,
+        nowMs: Long,
+    ): Boolean {
         if (!running || frameEpoch != epoch || !advanceClock(nowMs)) return false
-        if (capturedMs < 0 || capturedMs > nowMs || nowMs - capturedMs > MAX_AGE_MS ||
-            capturedMs <= lastCapture) return false
+        val invalidTimestamp = capturedMs < 0 || capturedMs > nowMs
+        val staleFrame = nowMs - capturedMs > MAX_AGE_MS || capturedMs <= lastCapture
+        if (invalidTimestamp || staleFrame) {
+            return false
+        }
         lastCapture = capturedMs
         return true
     }
 
     /** Call only when the worker actually exits. Returns whether its result may be delivered. */
     @Synchronized
-    fun finish(ticket: Ticket, nowMs: Long): Boolean {
+    fun finish(
+        ticket: Ticket,
+        nowMs: Long,
+    ): Boolean {
         if (occupied !== ticket) return false
         occupied = null
         val validClock = advanceClock(nowMs)
-        return validClock && running && ticket.epoch == epoch && nowMs >= ticket.capturedMs &&
+        return validClock &&
+            running &&
+            ticket.epoch == epoch &&
+            nowMs >= ticket.capturedMs &&
             nowMs - ticket.capturedMs <= MAX_AGE_MS
     }
 

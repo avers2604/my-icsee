@@ -17,15 +17,16 @@ internal const val TARGET = "myicsee.app.benchmark"
 class HomeBenchmark {
     @get:Rule val rule = MacrobenchmarkRule()
 
-    @Test fun coldStartup() = rule.measureRepeated(
-        packageName = TARGET,
-        metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
-        compilationMode = CompilationMode.None(),
-        startupMode = StartupMode.COLD,
-        iterations = 10,
-        setupBlock = { pressHome() }
-    ) {
-        // Empty-vault launcher only. No camera selection, discovery, permissions or recordings.
-        startActivityAndWait()
-    }
+    @Test fun coldStartup() =
+        rule.measureRepeated(
+            packageName = TARGET,
+            metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
+            compilationMode = CompilationMode.None(),
+            startupMode = StartupMode.COLD,
+            iterations = 10,
+            setupBlock = { pressHome() },
+        ) {
+            // Empty-vault launcher only. No camera selection, discovery, permissions or recordings.
+            startActivityAndWait()
+        }
 }

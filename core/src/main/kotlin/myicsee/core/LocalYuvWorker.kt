@@ -10,23 +10,28 @@ import java.util.concurrent.TimeUnit
  * After close, the runtime owner must await termination off the UI thread before freeing JNI.
  */
 class LocalYuvWorker(
-    width: Int,
-    height: Int,
-    capacity: Int,
-    labels: Map<Int, String>,
+    spec: DetectorSpec,
     clockMs: () -> Long,
     runModel: (ByteArray) -> Map<String, OnnxFloatTensor>?,
     private val deliver: (LocalObservationEnvelope) -> Unit,
 ) : AutoCloseable {
-    private val inference = LocalYuvInference(width, height, capacity, labels, clockMs, runModel)
-    private val executor = ThreadPoolExecutor(
-        1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1),
-        { runnable -> Thread(runnable, "myicsee-local-inference") },
-        ThreadPoolExecutor.AbortPolicy(),
-    )
+    private val inference = LocalYuvInference(spec.width, spec.height, spec.capacity, spec.labels, clockMs, runModel)
+    private val executor =
+        ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(1),
+            { runnable -> Thread(runnable, "myicsee-local-inference") },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
 
     @Synchronized
-    fun start(epoch: Long, zones: DetectionZones = DetectionZones()) {
+    fun start(
+        epoch: Long,
+        zones: DetectionZones = DetectionZones(),
+    ) {
         check(!executor.isShutdown)
         inference.start(epoch, zones)
     }
@@ -38,12 +43,16 @@ class LocalYuvWorker(
      * Plane storage is borrowed only until this method returns. No frame queue is retained.
      */
     fun submit(
-        epoch: Long, capturedMs: Long, transform: InferenceFrameTransform,
-        y: Yuv420Plane, u: Yuv420Plane, v: Yuv420Plane, color: YuvColor,
-    ): Boolean = inference.submit(epoch, capturedMs, transform, y, u, v, color, executor, deliver)
+        epoch: Long,
+        capturedMs: Long,
+        input: YuvInput,
+    ): Boolean = inference.submit(epoch, capturedMs, input, executor, deliver)
 
     /** Unsupported image/format at a known receipt time. Ordinary busy drops do not use this. */
-    fun rejectFrame(epoch: Long, capturedMs: Long): Boolean {
+    fun rejectFrame(
+        epoch: Long,
+        capturedMs: Long,
+    ): Boolean {
         val result = inference.rejectFrame(epoch, capturedMs) ?: return false
         deliver(result)
         return true

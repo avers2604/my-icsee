@@ -8,9 +8,22 @@ fun main() {
     repeat(160) { i ->
         val width = random.nextInt(1, 120)
         val height = random.nextInt(1, 120)
-        val t = checkNotNull(InferenceFrameTransform.create(width, height, (i % 4) * 90,
-            random.nextInt(1, 100), random.nextInt(1, 100)))
-        fun plane(w: Int, h: Int, stride: Int): Yuv420Plane {
+        val t =
+            checkNotNull(
+                InferenceFrameTransform.create(
+                    width,
+                    height,
+                    (i % 4) * 90,
+                    random.nextInt(1, 100),
+                    random.nextInt(1, 100),
+                ),
+            )
+
+        fun plane(
+            w: Int,
+            h: Int,
+            stride: Int,
+        ): Yuv420Plane {
             val row = w * stride + 3
             return Yuv420Plane(ByteBuffer.wrap(random.nextBytes(row * h)), row, stride)
         }
@@ -21,7 +34,7 @@ fun main() {
         val expected = ByteArray(t.modelWidth * t.modelHeight * 3)
         val actual = ByteArray(expected.size)
         check(ScalarYuvReference.write(t, y, u, v, color, expected, 17))
-        check(Yuv420Rgb.write(t, y, u, v, color, actual, 17))
+        check(Yuv420Rgb.write(YuvInput(t, y, u, v, color), actual, 17))
         check(expected.contentEquals(actual)) { "YUV parity case $i" }
     }
     println("160 YUV parity cases passed")
@@ -30,15 +43,25 @@ fun main() {
 // Frozen pre-optimization implementation, test oracle only.
 private object ScalarYuvReference {
     fun write(
-        transform: InferenceFrameTransform, y: Yuv420Plane, u: Yuv420Plane, v: Yuv420Plane,
-        color: YuvColor, output: ByteArray, padding: Byte = 0
+        transform: InferenceFrameTransform,
+        y: Yuv420Plane,
+        u: Yuv420Plane,
+        v: Yuv420Plane,
+        color: YuvColor,
+        output: ByteArray,
+        padding: Byte = 0,
     ): Boolean {
         val width = transform.sourceWidth
         val height = transform.sourceHeight
         val cw = (width + 1) / 2
         val ch = (height + 1) / 2
         if (output.size != transform.modelWidth * transform.modelHeight * 3 ||
-            !y.fits(width, height, output) || !u.fits(cw, ch, output) || !v.fits(cw, ch, output)) return false
+            !y.fits(width, height, output) ||
+            !u.fits(cw, ch, output) ||
+            !v.fits(cw, ch, output)
+        ) {
+            return false
+        }
         val rw = if (transform.rotation % 180 == 0) width else height
         val rh = if (transform.rotation % 180 == 0) height else width
         output.fill(padding)
@@ -49,10 +72,22 @@ private object ScalarYuvReference {
                 val sx: Int
                 val sy: Int
                 when (transform.rotation) {
-                    0 -> { sx = rx; sy = ry }
-                    90 -> { sx = ry; sy = height - 1 - rx }
-                    180 -> { sx = width - 1 - rx; sy = height - 1 - ry }
-                    else -> { sx = width - 1 - ry; sy = rx }
+                    0 -> {
+                        sx = rx
+                        sy = ry
+                    }
+                    90 -> {
+                        sx = ry
+                        sy = height - 1 - rx
+                    }
+                    180 -> {
+                        sx = width - 1 - rx
+                        sy = height - 1 - ry
+                    }
+                    else -> {
+                        sx = width - 1 - ry
+                        sy = rx
+                    }
                 }
                 val luma = (y.sample(sx, sy) - color.offset) * color.luma
                 val cb = u.sample(sx / 2, sy / 2) - 128

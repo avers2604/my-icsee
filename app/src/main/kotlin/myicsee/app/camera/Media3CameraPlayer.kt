@@ -19,58 +19,74 @@ internal class Media3CameraPlayer(
     private val context: Context,
     private val network: Network,
     private val profile: CameraProfile,
-    private val texture: TextureView
+    private val texture: TextureView,
 ) : CameraPlayer {
     private var player: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
     private var used = false
     private var closed = false
     private val session = VideoSessionMetrics(SystemClock.elapsedRealtime())
+
     override fun metrics() = session.snapshot()
+
     override fun start(listener: CameraPlayer.Listener) {
         check(!used && !closed)
         used = true
+        var configured = false
         try {
             requireNotNull(CameraStreamPolicy.playbackUri(profile))
-            val current = Media3LiveFactory.player(context,1,true)
+            val current = Media3LiveFactory.player(context, 1, true)
             player = current
             current.setVideoTextureView(texture)
             current.volume = 0f
-            current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-            val events = object : Player.Listener {
-                override fun onVideoSizeChanged(videoSize: VideoSize) {
-                    if (player === current) listener.onSize(videoSize.width, videoSize.height)
-                }
-                override fun onRenderedFirstFrame() {
-                    if (player !== current) return
-                    session.firstFrame(SystemClock.elapsedRealtime())
-                    listener.onFirstFrame()
-                }
-                override fun onPlayerError(error: PlaybackException) {
-                    if (player !== current) return
-                    session.fail()
-                    listener.onFailure()
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (player !== current) return
-                    when (state) {
-                        Player.STATE_BUFFERING -> session.buffering()
-                        Player.STATE_READY -> session.ready()
-                        Player.STATE_ENDED -> { session.end(); listener.onEnded() }
+            current.trackSelectionParameters =
+                current.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+            val events =
+                object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (player === current) listener.onSize(videoSize.width, videoSize.height)
+                    }
+
+                    override fun onRenderedFirstFrame() {
+                        if (player !== current) return
+                        session.firstFrame(SystemClock.elapsedRealtime())
+                        listener.onFirstFrame()
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (player !== current) return
+                        session.fail()
+                        listener.onFailure()
+                    }
+
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (player !== current) return
+                        when (state) {
+                            Player.STATE_IDLE -> Unit // Startup, stop and errors are reported by their own callbacks.
+                            Player.STATE_BUFFERING -> session.buffering()
+                            Player.STATE_READY -> session.ready()
+                            Player.STATE_ENDED -> {
+                                session.end()
+                                listener.onEnded()
+                            }
+                        }
                     }
                 }
-            }
             playerListener = events
             current.addListener(events)
-            current.setMediaSource(Media3LiveFactory.source(context,network,profile))
+            current.setMediaSource(Media3LiveFactory.source(context, network, profile))
             if (player === current) current.prepare()
             if (player === current) current.play()
-        } catch (error: Exception) {
-            close()
-            throw error
+            configured = true
+        } finally {
+            if (!configured) close()
         }
     }
+
     override fun close() {
         if (closed) return
         closed = true

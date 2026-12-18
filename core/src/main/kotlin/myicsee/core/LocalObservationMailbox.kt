@@ -33,7 +33,11 @@ class LocalObservationMailbox {
     }
 
     @Synchronized
-    fun offer(frameEpoch: Long, capturedMs: Long, result: PersonObservation): Boolean {
+    fun offer(
+        frameEpoch: Long,
+        capturedMs: Long,
+        result: PersonObservation,
+    ): Boolean {
         if (!running || frameEpoch != epoch || capturedMs <= newestCapture) return false
         newestCapture = capturedMs
         pending = LocalObservationEnvelope(frameEpoch, capturedMs, result)

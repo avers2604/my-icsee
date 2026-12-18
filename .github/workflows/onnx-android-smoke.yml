@@ -18,6 +18,7 @@ on:
       - 'core/src/main/kotlin/myicsee/core/DecodedYuvLayout.kt'
       - 'core/src/main/kotlin/myicsee/core/DecoderFrameLedger.kt'
       - 'core/src/main/kotlin/myicsee/core/LocalAnalysisSession.kt'
+      - 'core/src/main/kotlin/myicsee/core/FrameGeometry.kt'
       - 'core/src/main/kotlin/myicsee/core/LocalYuvWorker.kt'
       - 'core/src/main/kotlin/myicsee/core/LocalObservationMailbox.kt'
       - 'app/src/main/kotlin/myicsee/app/camera/DecoderYuvFrame.kt'

@@ -2,6 +2,7 @@ package myicsee.app
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -10,17 +11,48 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,13 +60,58 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import myicsee.app.camera.*
-import myicsee.core.*
+import kotlinx.coroutines.withContext
+import myicsee.app.camera.CameraPreviewActivity
+import myicsee.app.camera.CameraProfile
+import myicsee.app.camera.CardPreviewView
+import myicsee.app.camera.HevcDiagnosticActivity
+import myicsee.app.camera.SavedCamera
+import myicsee.app.camera.TrackingSheet
+import myicsee.app.camera.trackingProfile
+import myicsee.core.AppearanceSettings
+import myicsee.core.FrameRetention
+import myicsee.core.HomeOperationGate
+import myicsee.core.HomePolicy
+import myicsee.core.HomeTheme
+import myicsee.core.PreviewMode
+import myicsee.core.PreviewRefresh
 import java.io.IOException
 
+private const val CAMERA_NAME_LIMIT = 40
+private const val FRAME_BUDGET_MIB = 4L
+private const val KIBIBYTE = 1024
+private const val MAX_CACHED_FRAMES = 8
+
 class MainActivity : ComponentActivity() {
+    private var trackingSheet: TrackingSheet? = null
+
+    internal fun tracking(
+        id: String,
+        dark: Boolean,
+    ) {
+        if (!previewAllowed || isFinishing) return
+        val ticket = model.beginOperation() ?: return
+        val epochAtClick = previewEpoch
+        lifecycleScope.launch {
+            try {
+                val profile = withContext(Dispatchers.IO) { trackingProfile(this@MainActivity, id) }
+                if (!acceptsPreview(epochAtClick) || isFinishing) return@launch
+                if (profile == null) {
+                    model.report(ticket, R.string.setup_error)
+                    return@launch
+                }
+                trackingSheet?.close()
+                trackingSheet = TrackingSheet(this@MainActivity, profile, dark).also { it.show() }
+            } finally {
+                model.finishOperation(ticket)
+            }
+        }
+    }
+
     private lateinit var model: HomeViewModel
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
@@ -68,15 +145,17 @@ class MainActivity : ComponentActivity() {
                     key(epoch) {
                         CameraScreen(
                             model,
-                            settings.theme,
                             this@MainActivity,
                             previewAllowed,
                             previewEpoch,
-                            settings.refreshSeconds,
-                            read is AppearanceRead.Ready && !settingsSaving,
-                            read is AppearanceRead.Failed || settingsWriteError,
-                            onRefresh = { next -> saveAppearance { appearance.setRefresh(next) } },
-                            onTheme = { next -> saveAppearance { appearance.setTheme(next) } },
+                            HomeOptions(
+                                settings.theme,
+                                settings.refreshSeconds,
+                                read is AppearanceRead.Ready && !settingsSaving,
+                                read is AppearanceRead.Failed || settingsWriteError,
+                                onRefresh = { next -> saveAppearance { appearance.setRefresh(next) } },
+                                onTheme = { next -> saveAppearance { appearance.setTheme(next) } },
+                            ),
                         )
                     }
                 }
@@ -110,6 +189,8 @@ class MainActivity : ComponentActivity() {
         foreground = true
     }
 
+    internal fun previewEnabled() = previewAllowed
+
     internal fun acceptsPreview(epoch: Int) = previewAllowed && previewEpoch == epoch
 
     override fun onResume() {
@@ -118,6 +199,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        trackingSheet?.close()
+        trackingSheet = null
         previewAllowed = false
         previewEpoch++
         super.onPause()
@@ -141,46 +224,81 @@ private data class PreviewRequest(
     val mode: PreviewMode,
 )
 
-@Composable
-private fun CameraScreen(
-    model: HomeViewModel,
-    theme: HomeTheme,
-    host: MainActivity,
-    previewAllowed: Boolean,
-    previewEpoch: Int,
-    refreshSeconds: Int,
-    settingsEnabled: Boolean,
-    settingsError: Boolean,
-    onRefresh: (Int) -> Unit,
-    onTheme: (HomeTheme) -> Unit,
+internal class HomeOptions(
+    val theme: HomeTheme,
+    val refreshSeconds: Int,
+    val settingsEnabled: Boolean,
+    val settingsError: Boolean,
+    val onRefresh: (Int) -> Unit,
+    val onTheme: (HomeTheme) -> Unit,
+)
+
+private class CameraEdits {
+    var rename by mutableStateOf<SavedCamera?>(null)
+    var showSearch by mutableStateOf(false)
+    var reload by mutableIntStateOf(0)
+    val lenses = mutableStateMapOf<String, Int>()
+    var remove by mutableStateOf<SavedCamera?>(null)
+}
+
+private class PreviewFrames {
+    val stills = mutableStateMapOf<PreviewKey, PreviewStill>()
+    val retention =
+        FrameRetention<PreviewKey>(
+            MAX_CACHED_FRAMES,
+            FRAME_BUDGET_MIB * KIBIBYTE * KIBIBYTE,
+        )
+    var activePreview by mutableStateOf<PreviewRequest?>(null)
+    val failedPreviews = mutableStateMapOf<PreviewKey, Boolean>()
+    var autoTarget by mutableStateOf<PreviewKey?>(null)
+    var previewSerial by mutableLongStateOf(0L)
+}
+
+private class PageSession(
+    val scope: CoroutineScope,
+    val edits: CameraEdits,
+)
+
+private class CameraPage(
+    val model: HomeViewModel,
+    val host: MainActivity,
+    val session: PageSession,
+    val home: HomeUiState,
+    val frames: PreviewFrames,
+    val listState: LazyListState,
 ) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val home by model.state.collectAsStateWithLifecycle()
-    val saved = home.saved
-    val busy = home.busy
-    val message = home.message
-    val page = home.page
-    val filter = home.filter
-    var rename by remember { mutableStateOf<SavedCamera?>(null) }
-    var showSearch by remember { mutableStateOf(false) }
-    var reload by remember { mutableIntStateOf(0) }
-    val lenses = remember { mutableStateMapOf<String, Int>() }
-    var remove by remember { mutableStateOf<SavedCamera?>(null) }
-    val stills = remember(previewEpoch) { mutableStateMapOf<PreviewKey, PreviewStill>() }
-    val retention = remember(previewEpoch) { FrameRetention<PreviewKey>(8, 4L * 1024 * 1024) }
-    // Do not recycle published Compose bitmaps: a previous draw can still hold them.
-    DisposableEffect(previewEpoch) {
-        onDispose {
-            retention.close()
-            stills.clear()
+    val scope get() = session.scope
+    val edits = session.edits
+    val saved get() = home.saved
+    val busy get() = home.busy
+    val message get() = home.message
+    val page get() = home.page
+    val filter get() = home.filter
+    val hasSpace get() = saved.size < CameraProfile.LIMIT
+    val lenses get() = edits.lenses
+    var rename by edits::rename
+    var remove by edits::remove
+    var showSearch by edits::showSearch
+    var reload by edits::reload
+    val blocked get() = busy || remove != null || rename != null
+    val stills get() = frames.stills
+    val failedPreviews get() = frames.failedPreviews
+    val retention get() = frames.retention
+    var activePreview: PreviewRequest?
+        get() = frames.activePreview
+        set(value) {
+            frames.activePreview = value
         }
-    }
-    var activePreview by remember(previewEpoch) { mutableStateOf<PreviewRequest?>(null) }
-    val failedPreviews = remember(previewEpoch) { mutableStateMapOf<PreviewKey, Boolean>() }
-    var autoTarget by remember(previewEpoch) { mutableStateOf<PreviewKey?>(null) }
-    val listState = key(page) { rememberLazyListState() }
-    var previewSerial by remember(previewEpoch) { mutableLongStateOf(0L) }
+    var autoTarget: PreviewKey?
+        get() = frames.autoTarget
+        set(value) {
+            frames.autoTarget = value
+        }
+    var previewSerial: Long
+        get() = frames.previewSerial
+        set(value) {
+            frames.previewSerial = value
+        }
 
     fun operation(
         error: Int = R.string.setup_error,
@@ -204,9 +322,6 @@ private fun CameraScreen(
         }
     }
 
-    LaunchedEffect(Unit) { operation { ticket -> model.refreshSaved(ticket) } }
-    val filtered = remember(saved, filter) { HomePolicy.filter(saved, filter, SavedCamera::name, SavedCamera::host) }
-
     fun visible(k: PreviewKey) =
         (lenses[k.id] ?: 0) == k.lens &&
             listState.layoutInfo.visibleItemsInfo.any { it.key == "saved-" + k.id }
@@ -216,10 +331,10 @@ private fun CameraScreen(
         mode: PreviewMode = PreviewMode.STILL,
     ) {
         if (!PreviewRefresh.canRefresh(
-                previewAllowed,
+                host.previewEnabled(),
                 page == CAMERAS,
                 visible(k),
-                busy || remove != null || rename != null,
+                blocked,
                 activePreview != null,
             )
         ) {
@@ -228,37 +343,6 @@ private fun CameraScreen(
         failedPreviews.remove(k)
         if (!mode.repeatable) autoTarget = null
         activePreview = PreviewRequest(k, ++previewSerial, mode)
-    }
-    // A single opt-in target. Wait after completion, not at a fixed overlapping cadence.
-    LaunchedEffect(autoTarget, activePreview, refreshSeconds, previewAllowed, page, busy, remove, rename) {
-        val target = autoTarget ?: return@LaunchedEffect
-        if (!previewAllowed || page != CAMERAS || busy || remove != null || rename != null) {
-            autoTarget = null
-            return@LaunchedEffect
-        }
-        if (activePreview != null) return@LaunchedEffect
-        delay(PreviewRefresh.delayMillis(refreshSeconds))
-        if (autoTarget == target) {
-            if (visible(target)) startPreview(target) else autoTarget = null
-        }
-    }
-    LaunchedEffect(autoTarget, listState) {
-        val target = autoTarget ?: return@LaunchedEffect
-        snapshotFlow { visible(target) }.collect { shown ->
-            if (!shown && autoTarget == target) {
-                autoTarget = null
-                if (activePreview?.key == target) activePreview = null
-            }
-        }
-    }
-    LaunchedEffect(activePreview, listState) {
-        val request = activePreview ?: return@LaunchedEffect
-        snapshotFlow { visible(request.key) }.collect { shown ->
-            if (!shown && activePreview == request) {
-                activePreview = null
-                autoTarget = null
-            }
-        }
     }
 
     fun cancelPreview() {
@@ -282,6 +366,117 @@ private fun CameraScreen(
         if (showSearch) model.search("")
         showSearch = !showSearch
     }
+
+    fun receive(
+        request: PreviewRequest,
+        bitmap: Bitmap?,
+        previewEpoch: Int,
+    ) {
+        val k = request.key
+        val stale = retention.isClosed() || activePreview != request
+        if (stale || !host.acceptsPreview(previewEpoch) || !visible(k)) {
+            bitmap?.recycle()
+            if (activePreview == request) cancelPreview()
+        } else {
+            activePreview = null
+            val evicted =
+                bitmap?.let {
+                    retention.admit(
+                        k,
+                        it.allocationByteCount.toLong(),
+                    )
+                }
+            if (bitmap == null || evicted == null) {
+                bitmap?.recycle()
+                failedPreviews[k] = true
+                if (autoTarget == k) autoTarget = null
+            } else {
+                evicted.forEach { stills.remove(it) }
+                stills[k] = PreviewStill(bitmap, System.currentTimeMillis())
+                failedPreviews.remove(k)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraScreen(
+    model: HomeViewModel,
+    host: MainActivity,
+    previewAllowed: Boolean,
+    previewEpoch: Int,
+    options: HomeOptions,
+) {
+    val scope = rememberCoroutineScope()
+    val home by model.state.collectAsStateWithLifecycle()
+    val edits = remember { CameraEdits() }
+    val listState = key(home.page) { rememberLazyListState() }
+    val previews = remember(previewEpoch) { PreviewFrames() }
+    val screen = CameraPage(model, host, PageSession(scope, edits), home, previews, listState)
+    with(screen) {
+// Do not recycle published Compose bitmaps: a previous draw can still hold them.
+        DisposableEffect(previewEpoch) {
+            onDispose {
+                retention.close()
+                stills.clear()
+            }
+        }
+        LaunchedEffect(Unit) { operation { ticket -> model.setup.refreshSaved(ticket) } }
+        PreviewEffects(previewAllowed, options.refreshSeconds)
+        Layout(options, previewAllowed, previewEpoch)
+        CameraDialogs()
+    }
+}
+
+@Composable
+private fun CameraPage.PreviewEffects(
+    previewAllowed: Boolean,
+    refreshSeconds: Int,
+) {
+// A single opt-in target. Wait after completion, not at a fixed overlapping cadence.
+    LaunchedEffect(autoTarget, activePreview, refreshSeconds, previewAllowed, page, busy, remove, rename) {
+        val target = autoTarget ?: return@LaunchedEffect
+        if (!previewAllowed || model.state.value.page != CAMERAS || blocked) {
+            autoTarget = null
+            return@LaunchedEffect
+        }
+        if (activePreview != null) return@LaunchedEffect
+        delay(PreviewRefresh.delayMillis(refreshSeconds))
+        if (autoTarget == target) {
+            if (visible(target)) startPreview(target) else autoTarget = null
+        }
+    }
+    WatchVisibility()
+}
+
+@Composable
+private fun CameraPage.WatchVisibility() {
+    LaunchedEffect(autoTarget, listState) {
+        val target = autoTarget ?: return@LaunchedEffect
+        snapshotFlow { visible(target) }.collect { shown ->
+            if (!shown && autoTarget == target) {
+                autoTarget = null
+                if (activePreview?.key == target) activePreview = null
+            }
+        }
+    }
+    LaunchedEffect(activePreview, listState) {
+        val request = activePreview ?: return@LaunchedEffect
+        snapshotFlow { visible(request.key) }.collect { shown ->
+            if (!shown && activePreview == request) {
+                activePreview = null
+                autoTarget = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraPage.Layout(
+    options: HomeOptions,
+    previewAllowed: Boolean,
+    previewEpoch: Int,
+) {
     BackHandler(enabled = page != CAMERAS || showSearch || activePreview != null) {
         if (!busy) {
             when {
@@ -291,8 +486,6 @@ private fun CameraScreen(
             }
         }
     }
-    val hasSpace = saved.size < CameraProfile.LIMIT
-    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     Scaffold(
         bottomBar = { if (page != ADD) HomeBar(page, !busy, ::navigate) },
     ) { padding ->
@@ -310,160 +503,191 @@ private fun CameraScreen(
                     !busy,
                     hasSpace && saved.isNotEmpty(),
                     saved.isNotEmpty(),
-                    ::navigate,
-                    ::searchToggle,
-                    { reload++ },
+                    HeaderActions(::navigate, ::searchToggle) { reload++ },
                 )
                 when (page) {
                     EVENTS -> EventScreen(saved, reload) { navigate(CAMERAS) }
                     ADD -> SetupScreen(model, busy, message, ::operation)
                     SETTINGS ->
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                            item { SettingsPanels(theme, refreshSeconds, settingsEnabled, settingsError, onTheme, onRefresh) }
-                        }
-                    CAMERAS -> {
-                        if (showSearch) {
-                            val focus = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { focus.requestFocus() }
-                            OutlinedTextField(
-                                filter,
-                                model::search,
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
-                                placeholder = { Text(stringResource(R.string.home_search)) },
-                                trailingIcon = {
-                                    IconButton(onClick = ::searchToggle) { Glyph(R.drawable.ic_close, stringResource(R.string.cancel)) }
-                                },
-                            )
-                        }
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            if (message != 0) {
-                                item {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            stringResource(message),
-                                            Modifier.weight(1f),
-                                            color =
-                                                if (message ==
-                                                    R.string.saved_ok
-                                                ) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.error
-                                                },
-                                        )
-                                        IconButton(
-                                            onClick = model::clearMessage,
-                                        ) { Glyph(R.drawable.ic_close, stringResource(R.string.cancel)) }
-                                    }
-                                }
+                            item {
+                                SettingsPanels(options)
                             }
-                            if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }
-                            if (saved.isNotEmpty() && filtered.isEmpty()) item { Detail(R.string.home_no_matches) }
-                            items(filtered, key = { "saved-" + it.id }) { record ->
-                                val lens = lenses[record.id] ?: 0
-                                val k = PreviewKey(record.id, lens)
-                                val request = activePreview?.takeIf { it.key == k && previewAllowed }
-
-                                fun launch(activity: Class<*>) {
-                                    cancelPreview()
-                                    context.startActivity(Intent(context, activity).putExtra(CameraPreviewActivity.EXTRA_ID, record.id))
-                                }
-                                CameraCard(
-                                    record = record,
-                                    lens = lens,
-                                    still = if (previewAllowed) stills[k] else null,
-                                    failed = failedPreviews[k] == true,
-                                    request = request?.mode,
-                                    interval = refreshSeconds.takeIf { autoTarget == k },
-                                    enabled =
-                                        previewAllowed && !busy && activePreview == null,
-                                    debug = debug,
-                                    switch = {
-                                        cancelPreview()
-                                        lenses[record.id] = it
-                                    },
-                                    preview = { mode ->
-                                        if (autoTarget != k) autoTarget = null
-                                        startPreview(k, mode)
-                                    },
-                                    toggleAuto = {
-                                        if (autoTarget == k) {
-                                            cancelPreview()
-                                        } else if (visible(k)) {
-                                            autoTarget = k
-                                            startPreview(k)
-                                        }
-                                    },
-                                    cancel = ::cancelPreview,
-                                    open = { launch(CameraPreviewActivity::class.java) },
-                                    diagnose = { launch(HevcDiagnosticActivity::class.java) },
-                                    rename = {
-                                        cancelPreview()
-                                        rename = record
-                                    },
-                                    remove = {
-                                        cancelPreview()
-                                        remove = record
-                                    },
-                                ) {
-                                    if (request != null) {
-                                        key(request.serial) {
-                                            AndroidView(factory = {
-                                                CardPreviewView(host, record.id, lens, request.mode) { bitmap ->
-                                                    if (retention.isClosed() ||
-                                                        activePreview != request ||
-                                                        !host.acceptsPreview(previewEpoch) ||
-                                                        !visible(k)
-                                                    ) {
-                                                        bitmap?.recycle()
-                                                        if (activePreview == request) cancelPreview()
-                                                    } else {
-                                                        activePreview = null
-                                                        val evicted = bitmap?.let { retention.admit(k, it.allocationByteCount.toLong()) }
-                                                        if (bitmap == null || evicted == null) {
-                                                            bitmap?.recycle()
-                                                            failedPreviews[k] = true
-                                                            if (autoTarget == k) autoTarget = null
-                                                        } else {
-                                                            evicted.forEach { stills.remove(it) }
-                                                            stills[k] = PreviewStill(bitmap, System.currentTimeMillis())
-                                                            failedPreviews.remove(k)
-                                                        }
-                                                    }
-                                                }
-                                            }, modifier = Modifier.fillMaxSize())
-                                        }
-                                    }
-                                }
-                            }
-                            if (!hasSpace) item { Detail(R.string.at_capacity) }
                         }
-                    }
+                    CAMERAS -> CameraList(previewAllowed, previewEpoch, options.refreshSeconds)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CameraPage.CameraList(
+    previewAllowed: Boolean,
+    previewEpoch: Int,
+    refreshSeconds: Int,
+) {
+    val filtered = remember(saved, filter) { HomePolicy.filter(saved, filter, SavedCamera::name, SavedCamera::host) }
+    if (showSearch) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        OutlinedTextField(
+            filter,
+            model::search,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
+            placeholder = { Text(stringResource(R.string.home_search)) },
+            trailingIcon = {
+                IconButton(
+                    onClick = ::searchToggle,
+                ) { Glyph(R.drawable.ic_close, stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (message != 0) item { Message() }
+        if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }
+        if (saved.isNotEmpty() && filtered.isEmpty()) item { Detail(R.string.home_no_matches) }
+        items(filtered, key = { "saved-" + it.id }) { record ->
+            Record(record, previewAllowed, previewEpoch, refreshSeconds)
+        }
+        if (!hasSpace) item { Detail(R.string.at_capacity) }
+    }
+}
+
+@Composable
+private fun CameraPage.Message() {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(message),
+            Modifier.weight(1f),
+            color =
+                if (message ==
+                    R.string.saved_ok
+                ) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+        )
+        IconButton(
+            onClick = model::clearMessage,
+        ) { Glyph(R.drawable.ic_close, stringResource(R.string.cancel)) }
+    }
+}
+
+@Composable
+private fun CameraPage.Record(
+    record: SavedCamera,
+    previewAllowed: Boolean,
+    previewEpoch: Int,
+    refreshSeconds: Int,
+) {
+    val context = host
+    val dark = MaterialTheme.colorScheme.background.luminance() < MaterialTheme.colorScheme.onBackground.luminance()
+    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val lens = lenses[record.id] ?: 0
+    val k = PreviewKey(record.id, lens)
+    val request = activePreview?.takeIf { it.key == k && previewAllowed }
+
+    CameraCard(
+        CardState(
+            record = record,
+            lens = lens,
+            still = if (previewAllowed) stills[k] else null,
+            failed = failedPreviews[k] == true,
+            request = request?.mode,
+            interval = refreshSeconds.takeIf { autoTarget == k },
+            enabled =
+                previewAllowed && !busy && activePreview == null,
+            debug = debug,
+        ),
+        actions(record, k, dark),
+    ) {
+        if (request != null) {
+            key(request.serial) {
+                AndroidView(factory = {
+                    CardPreviewView(host, record.id, lens, request.mode) { bitmap ->
+                        receive(request, bitmap, previewEpoch)
+                    }.view
+                }, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+private fun CameraPage.actions(
+    record: SavedCamera,
+    k: PreviewKey,
+    dark: Boolean,
+): CardActions {
+    val context = host
+
+    fun launch(activity: Class<*>) {
+        cancelPreview()
+        context.startActivity(
+            Intent(context, activity).putExtra(CameraPreviewActivity.EXTRA_ID, record.id),
+        )
+    }
+    return CardActions(
+        tracking = {
+            cancelPreview()
+            host.tracking(record.id, dark)
+        },
+        switch = {
+            cancelPreview()
+            lenses[record.id] = it
+        },
+        preview = { mode ->
+            if (autoTarget != k) autoTarget = null
+            startPreview(k, mode)
+        },
+        toggleAuto = {
+            if (autoTarget == k) {
+                cancelPreview()
+            } else if (visible(k)) {
+                autoTarget = k
+                startPreview(k)
+            }
+        },
+        cancel = ::cancelPreview,
+        open = { launch(CameraPreviewActivity::class.java) },
+        diagnose = { launch(HevcDiagnosticActivity::class.java) },
+        rename = {
+            cancelPreview()
+            rename = record
+        },
+        remove = {
+            cancelPreview()
+            remove = record
+        },
+    )
+}
+
+@Composable
+private fun CameraPage.CameraDialogs() {
     rename?.let { record ->
         var name by remember(record.id) { mutableStateOf(record.name.orEmpty()) }
         AlertDialog(
             onDismissRequest = { rename = null },
             title = { Text(stringResource(R.string.rename_camera)) },
             text = {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text(stringResource(R.string.camera_name)) }, singleLine = true)
+                OutlinedTextField(name, {
+                    name = it.take(CAMERA_NAME_LIMIT)
+                }, label = { Text(stringResource(R.string.camera_name)) }, singleLine = true)
             },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank() && name.trim() != record.name, onClick = {
                     rename = null
                     operation(R.string.save_error) { ticket ->
-                        if (model.rename(ticket, record.id, name)) {
-                            model.refreshSaved(ticket)
+                        if (model.setup.rename(ticket, record.id, name)) {
+                            model.setup.refreshSaved(ticket)
                         } else {
                             model.report(ticket, R.string.save_error)
                         }
@@ -482,14 +706,14 @@ private fun CameraScreen(
                 TextButton(onClick = {
                     remove = null
                     operation(R.string.save_error) { ticket ->
-                        if (model.delete(ticket, record.id)) {
+                        if (model.setup.delete(ticket, record.id)) {
                             stills.keys.filter { it.id == record.id }.forEach {
                                 stills.remove(it)
                                 retention.remove(it)
                             }
                             failedPreviews.keys.filter { it.id == record.id }.forEach { failedPreviews.remove(it) }
                             lenses.remove(record.id)
-                            model.refreshSaved(ticket)
+                            model.setup.refreshSaved(ticket)
                             if (model.state.value.saved
                                     .isEmpty()
                             ) {

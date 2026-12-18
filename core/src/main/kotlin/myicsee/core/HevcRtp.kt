@@ -1,5 +1,8 @@
 package myicsee.core
 
+private const val SSRC_OFFSET = 8
+private const val TIMESTAMP_OFFSET = 4
+
 private const val RTP_HEADER_BYTES = 12
 private const val RTP_VERSION = 2
 private const val RTP_VERSION_SHIFT = 6
@@ -46,7 +49,11 @@ class HevcRtpPacket(
     val payload: ByteArray,
 ) {
     companion object {
-        fun parse(bytes: ByteArray, payloadType: Int, ssrc: Long): HevcRtpPacket? {
+        fun parse(
+            bytes: ByteArray,
+            payloadType: Int,
+            ssrc: Long,
+        ): HevcRtpPacket? {
             if (!validHeader(bytes, payloadType, ssrc)) return null
             val start = payloadStart(bytes) ?: return null
             val end = payloadEnd(bytes) ?: return null
@@ -55,31 +62,34 @@ class HevcRtpPacket(
             } else {
                 HevcRtpPacket(
                     bytes.readU16(2),
-                    bytes.readU32(4),
+                    bytes.readU32(TIMESTAMP_OFFSET),
                     bytes.unsigned(1) and RTP_MARKER != 0,
                     bytes.copyOfRange(start, end),
                 )
             }
         }
 
-        private fun validHeader(bytes: ByteArray, payloadType: Int, ssrc: Long): Boolean {
+        private fun validHeader(
+            bytes: ByteArray,
+            payloadType: Int,
+            ssrc: Long,
+        ): Boolean {
             val validSize = bytes.size in (RTP_HEADER_BYTES + NAL_HEADER_BYTES)..RTP_MAX_PACKET
             val validIdentity = payloadType in 0..RTP_PAYLOAD_MASK && ssrc in 0..RTP_MAX_TIMESTAMP
             if (!validSize || !validIdentity) return false
             return bytes.unsigned(0) ushr RTP_VERSION_SHIFT == RTP_VERSION &&
                 bytes.unsigned(1) and RTP_PAYLOAD_MASK == payloadType &&
-                bytes.readU32(8) == ssrc
+                bytes.readU32(SSRC_OFFSET) == ssrc
         }
 
         private fun payloadStart(bytes: ByteArray): Int? {
             val flags = bytes.unsigned(0)
             val start = RTP_HEADER_BYTES + RTP_WORD_BYTES * (flags and RTP_CSRC_MASK)
-            if (start > bytes.size) return null
-            if (flags and RTP_EXTENSION == 0) return start
-            return if (start + RTP_WORD_BYTES > bytes.size) {
-                null
-            } else {
-                start + RTP_WORD_BYTES + RTP_WORD_BYTES * bytes.readU16(start + 2)
+            return when {
+                start > bytes.size -> null
+                flags and RTP_EXTENSION == 0 -> start
+                start + RTP_WORD_BYTES > bytes.size -> null
+                else -> start + RTP_WORD_BYTES + RTP_WORD_BYTES * bytes.readU16(start + 2)
             }
         }
 
@@ -91,7 +101,11 @@ class HevcRtpPacket(
     }
 }
 
-class HevcAccessUnit(val timestamp: Long, val nals: List<ByteArray>, val discontinuity: Boolean)
+class HevcAccessUnit(
+    val timestamp: Long,
+    val nals: List<ByteArray>,
+    val discontinuity: Boolean,
+)
 
 /** RFC 7798 single-layer, DONL disabled, ordered RTP over TCP. One assembler per SSRC. */
 class HevcRtpAssembler {
@@ -131,15 +145,23 @@ class HevcRtpAssembler {
             private set
         val capacity get() = bytes.size
 
-        fun reset() { size = 0 }
+        fun reset() {
+            size = 0
+        }
 
-        fun start(first: Int, second: Int) {
+        fun start(
+            first: Int,
+            second: Int,
+        ) {
             bytes[0] = first.toByte()
             bytes[1] = second.toByte()
             size = NAL_HEADER_BYTES
         }
 
-        fun append(source: ByteArray, offset: Int) {
+        fun append(
+            source: ByteArray,
+            offset: Int,
+        ) {
             val length = source.size - offset
             require(length <= LIMIT - size)
             val needed = size + length
@@ -159,12 +181,6 @@ class HevcRtpAssembler {
         discontinuity = true
         return null
     }
-
-    private fun valid(nal: ByteArray): Boolean =
-        nal.size >= NAL_MIN_BYTES && nal.unsigned(0) and NAL_FORBIDDEN_LAYER_MASK == 0 &&
-            nal.unsigned(1) and NAL_LAYER_MASK == 0 && nal.unsigned(1) and NAL_TEMPORAL_MASK != 0
-
-    private fun type(nal: ByteArray): Int = (nal.unsigned(0) ushr 1) and NAL_TYPE_MASK
 
     private fun add(nal: ByteArray) {
         require(valid(nal) && type(nal) <= NAL_MAX_TYPE)
@@ -186,22 +202,6 @@ class HevcRtpAssembler {
         }
         dropped = null
         timestamp = ts
-    }
-
-    private fun aggregate(nal: ByteArray) {
-        require(fragment == null)
-        var index = NAL_HEADER_BYTES
-        var count = 0
-        while (index < nal.size) {
-            require(index + NAL_HEADER_BYTES <= nal.size)
-            val length = nal.readU16(index)
-            index += NAL_HEADER_BYTES
-            require(length >= NAL_MIN_BYTES && length <= nal.size - index)
-            add(nal.copyOfRange(index, index + length))
-            index += length
-            count++
-        }
-        require(count >= 2)
     }
 
     private fun appendFragment(nal: ByteArray) {
@@ -235,7 +235,10 @@ class HevcRtpAssembler {
                 require(fragment == null)
                 add(nal.copyOf())
             }
-            NAL_AGGREGATION -> aggregate(nal)
+            NAL_AGGREGATION -> {
+                require(fragment == null)
+                aggregate(nal, ::add)
+            }
             NAL_FRAGMENT -> appendFragment(nal)
             else -> throw IllegalArgumentException("Unsupported NAL type $kind")
         }
@@ -268,4 +271,30 @@ class HevcRtpAssembler {
     companion object {
         const val LIMIT = 2 * 1024 * 1024
     }
+}
+
+private fun valid(nal: ByteArray): Boolean =
+    nal.size >= NAL_MIN_BYTES &&
+        nal.unsigned(0) and NAL_FORBIDDEN_LAYER_MASK == 0 &&
+        nal.unsigned(1) and NAL_LAYER_MASK == 0 &&
+        nal.unsigned(1) and NAL_TEMPORAL_MASK != 0
+
+private fun type(nal: ByteArray): Int = (nal.unsigned(0) ushr 1) and NAL_TYPE_MASK
+
+private inline fun aggregate(
+    nal: ByteArray,
+    add: (ByteArray) -> Unit,
+) {
+    var index = NAL_HEADER_BYTES
+    var count = 0
+    while (index < nal.size) {
+        require(index + NAL_HEADER_BYTES <= nal.size)
+        val length = nal.readU16(index)
+        index += NAL_HEADER_BYTES
+        require(length >= NAL_MIN_BYTES && length <= nal.size - index)
+        add(nal.copyOfRange(index, index + length))
+        index += length
+        count++
+    }
+    require(count >= 2)
 }

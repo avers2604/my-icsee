@@ -5,21 +5,21 @@ package myicsee.core
  * independently fence delivery by epoch and freshness. No camera or codec is owned.
  */
 class LocalAnalysisSession(
-    width: Int,
-    height: Int,
-    capacity: Int,
-    labels: Map<Int, String>,
+    spec: DetectorSpec,
     private val clockMs: () -> Long,
     runModel: (ByteArray) -> Map<String, OnnxFloatTensor>?,
     deliver: (LocalObservationEnvelope) -> Unit,
 ) : AutoCloseable {
     private val ledger = DecoderFrameLedger()
-    private val worker = LocalYuvWorker(width, height, capacity, labels, clockMs, runModel, deliver)
+    private val worker = LocalYuvWorker(spec, clockMs, runModel, deliver)
     private var epoch = 0L
     private var closed = false
 
     @Synchronized
-    fun start(newEpoch: Long, zones: DetectionZones = DetectionZones()) {
+    fun start(
+        newEpoch: Long,
+        zones: DetectionZones = DetectionZones(),
+    ) {
         check(!closed)
         require(newEpoch > epoch)
         worker.start(newEpoch, zones)
@@ -35,17 +35,25 @@ class LocalAnalysisSession(
 
     /** Record a unique input tag immediately before codec submission. */
     @Synchronized
-    fun input(frameEpoch: Long, ptsUs: Long, receivedMs: Long): Boolean =
-        !closed && ledger.record(frameEpoch, ptsUs, receivedMs, clockMs())
+    fun input(
+        frameEpoch: Long,
+        ptsUs: Long,
+        receivedMs: Long,
+    ): Boolean = !closed && ledger.record(frameEpoch, ptsUs, receivedMs, clockMs())
 
     /** Consume metadata exactly once, even if inference is busy. The callback is synchronous
      * and must not retain the worker or any image. No lock is held during pixel conversion.
      * If retired concurrently, the worker's own epoch fence rejects the old frame.
      */
-    fun output(frameEpoch: Long, ptsUs: Long, submit: (LocalYuvWorker, Long) -> Boolean): Boolean {
-        val receipt = synchronized(this) {
-            if (closed) null else ledger.consume(frameEpoch, ptsUs, clockMs())
-        } ?: return false
+    fun output(
+        frameEpoch: Long,
+        ptsUs: Long,
+        submit: (LocalYuvWorker, Long) -> Boolean,
+    ): Boolean {
+        val receipt =
+            synchronized(this) {
+                if (closed) null else ledger.consume(frameEpoch, ptsUs, clockMs())
+            } ?: return false
         return submit(worker, receipt)
     }
 

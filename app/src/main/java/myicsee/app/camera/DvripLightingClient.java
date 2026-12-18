@@ -102,7 +102,7 @@ final class DvripLightingClient implements AutoCloseable {
         check(network);
         JSONObject query=new JSONObject().put("Name",section.key).put(section.key,new JSONObject()).put("SessionID",session);
         JSONObject reply=checkedReply(exchange(s,sid,seq,DvripLightingWire.READ,DvripLightingWire.READ_REPLY,query),sid,section);
-        return reply.optInt("Ret",-1)==100?reply.opt(section.key):null;
+        return Integer.valueOf(100).equals(reply.opt("Ret")) ? reply.opt(section.key) : null;
     }
     DvripLightingStatus inspect(String username,String password)throws Exception{
         return session(username,password,(s,network,sid,session)->{
@@ -133,6 +133,23 @@ final class DvripLightingClient implements AutoCloseable {
                 return target.equals(DvripWhiteLight.mode(observed))?Change.VERIFIED:Change.UNCERTAIN;
             }catch(Exception uncertain){return Change.UNCERTAIN;}
         });
+    }
+    PersonTracking.State personTracking(String user, String password, PersonTracking.State expected,
+                                        PersonTracking.Action action) throws Exception {
+        return session(user, password, (socket, network, sid, session) -> PersonTracking.run(new PersonTracking.Port() {
+            @Override public Object read(int seq, DvripSmartField field) throws Exception {
+                Object value = readConfig(socket, network, sid, session, seq, field.section);
+                check(network);
+                return value;
+            }
+            @Override public boolean write(int seq, DvripSmartField field, Object original, int before, int target) throws Exception {
+                byte[] packet = DvripLightingWire.encodeSmartWrite(sid, seq, field, original, before, target);
+                check(network);
+                sendPacket(socket, packet);
+                JSONObject reply = checkedReply(readPacket(socket, DvripLightingWire.WRITE_REPLY, seq),sid,field.section);
+                return Integer.valueOf(100).equals(reply.opt("Ret"));
+            }
+        }, expected, action));
     }
     DvripSmartStatus inspectSmart(String username,String password)throws Exception{
         return session(username,password,(s,network,sid,session)->{
@@ -168,14 +185,17 @@ final class DvripLightingClient implements AutoCloseable {
             }catch(Exception uncertain){return SirenResult.UNCERTAIN;}
         });
     }
-    Change setTracking(String username,String password,int expected,int target)throws Exception{
-        return setSmart(username,password,DvripSmartField.TRACKING,expected,target);
-    }
     Change setSmart(String username,String password,DvripSmartField field,int expected,int target)throws Exception{
+        if(field==DvripSmartField.TRACKING)return Change.NOT_SENT;
         if(field==null||!field.valid(expected)||!field.valid(target)||expected==target)return Change.NOT_SENT;
         return session(username,password,(s,network,sid,session)->{
             DvripLightingWire.Section section=field.section;
             int readSeq=1;
+            if(field==DvripSmartField.HUMAN && target==0){
+                Object track=readConfig(s,network,sid,session,1,DvripLightingWire.Section.TRACK);
+                if(!Integer.valueOf(0).equals(DvripSmartField.TRACKING.read(track)))return Change.NOT_SENT;
+                readSeq=2;
+            }
             if(field.requiresAbility()){
                 if(!field.allowedBy(new DvripAlarmAbilities(readAbilities(s,network,sid,1))))return Change.NOT_SENT;
                 readSeq=2;
@@ -302,7 +322,7 @@ final class DvripLightingClient implements AutoCloseable {
     PlaybackEnd playArchive(String username,String password,DvripArchiveCatalog.Entry entry,int channel,
         java.time.LocalDateTime from,java.time.LocalDateTime until,ArchiveConsumer consumer)throws Exception{
         if(compatibilityMode||closed||entry==null||from==null||until==null||consumer==null||
-            !ArchivePlaybackWire.validInterval(entry.name,channel,entry.begin,entry.end,from,until))
+            !ArchivePlaybackWire.validInterval(entry.name,channel,entry.begin,entry.end,new myicsee.core.ArchiveNavigation.Interval(from,until)))
             throw new IOException("Invalid or unsupported playback request");
         playbackMode=true;
         return session(username,password,(s,network,sid,session)->{

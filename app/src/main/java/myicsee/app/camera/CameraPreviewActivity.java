@@ -59,7 +59,7 @@ public final class CameraPreviewActivity extends Activity {
     private CameraProfile primaryQuality,secondaryQuality;
     private Button quality;
     private DvripLightingDialog lighting;
-    private DvripSmartDialog smart;
+    private TrackingSheet smart;
     private DvripArchiveDialog archive;
     private CameraEventsDialog events;
     private CameraZoneDialog zoneDialog;
@@ -197,7 +197,7 @@ public final class CameraPreviewActivity extends Activity {
         light=new Button(this);light.setText(R.string.camera_dvrip);
         light.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();lighting=new DvripLightingDialog(this,camera);lighting.show();});
         ai=new Button(this);ai.setText(R.string.smart_title);
-        ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();smart=new DvripSmartDialog(this,camera);smart.show();});
+        ai.setOnClickListener(v->{if(!resumed||!started||camera==null||!activeLens.allowsDeviceCommands(dual)||isInPictureInPictureMode())return;closeControls();setAudio(false);smart=new TrackingSheet(this,camera,true);smart.show();});
         recordings=new Button(this);recordings.setText(R.string.player_archive);
         recordings.setOnClickListener(v->{if(!resumed||!started||camera==null||isInPictureInPictureMode())return;closeControls();release();status.setText(R.string.archive_live_paused);retry.setEnabled(true);archive=new DvripArchiveDialog(this,camera);archive.show();});
         Button eventButton=new Button(this);eventButton.setText(R.string.events_title);
@@ -218,12 +218,13 @@ public final class CameraPreviewActivity extends Activity {
         if(getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             pip=new Button(this);pip.setText(R.string.camera_pip);pip.setEnabled(false);pip.setOnClickListener(v->enterPip());
         }
+        pairControls(ai,light);
         pairControls(audio,talkButton);
-        pairControls(control,light);
+        pairControls(control,quality);
         pairControls(recordings,eventButton);
-        pairControls(retry,quality);
+        pairControls(retry,settings);
         PlayerControls.heading(buttons,R.string.player_extra);
-        pairControls(ai,settings);
+
         pairControls(zones,pip);
         controlPanel.addView(gridControls);
         PlayerControls.tile(audio,R.drawable.ic_audio,R.string.audio_enable);

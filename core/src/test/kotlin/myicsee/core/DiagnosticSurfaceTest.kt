@@ -9,7 +9,7 @@ fun main() {
     val first = gate.begin()!!
     check(gate.accepts(first) && gate.begin() == null)
     gate.surfaceLost()
-    check(!gate.accepts(first) && gate.busy())
+    check(!gate.accepts(first) && gate.busy)
     gate.surfaceReady()
     check(gate.begin() == null)
     check(gate.finish(first))
@@ -21,7 +21,7 @@ fun main() {
     check(gate.finish(second))
     val third = gate.begin()!!
     gate.cancel()
-    check(!gate.accepts(third) && gate.busy())
+    check(!gate.accepts(third) && gate.busy)
     check(gate.finish(third))
     gate.dispose()
     gate.resume()

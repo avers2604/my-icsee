@@ -42,7 +42,7 @@ final class CameraQualityDialog implements AutoCloseable {
                     throw new IOException("Unknown or changed video source");
                 List<OnvifMediaCodec.Profile> choices=new ArrayList<>();
                 for(OnvifMediaCodec.Profile p:profiles)
-                    if(QualityProfiles.eligible(original.sourceToken,p.sourceToken,p.token,p.encoding,p.width,p.height))choices.add(p);
+                    if(QualityProfiles.eligible(original.sourceToken,p.sourceToken,p.token,p.encoding,new myicsee.core.FrameSize(p.width,p.height)))choices.add(p);
                 choices.sort(Comparator.comparingLong(OnvifMediaCodec.Profile::pixels).thenComparing(p->p.encoding).thenComparing(p->p.name));
                 activity.runOnUiThread(()->{
                     if(closed||activity.isFinishing())return;

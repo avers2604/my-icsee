@@ -5,8 +5,14 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
+private const val MAX_PACKET = 4096
+private const val MAX_POLLS = 3
+
 /** Owns the read side of one talk socket. Start/close belong to the talk worker, not UI. */
-class TalkDrain(private val socket: Socket, private val onFailure: Runnable) : AutoCloseable {
+class TalkDrain(
+    private val socket: Socket,
+    private val onFailure: Runnable,
+) : AutoCloseable {
     @Volatile private var stopping = false
     private val worker = Thread(::drain, "MyICSee-talk-drain").apply { isDaemon = true }
 
@@ -16,21 +22,28 @@ class TalkDrain(private val socket: Socket, private val onFailure: Runnable) : A
     }
 
     private fun drain() {
-        val discard = ByteArray(4096)
+        val discard = ByteArray(MAX_PACKET)
         try {
             val input = socket.getInputStream()
-            while (!stopping) {
-                try {
-                    if (input.read(discard) <= 0) break
-                } catch (_: SocketTimeoutException) {
-                    // The owner enforces the session deadline and closes the socket on cancel.
-                }
-            }
+            consume(input, discard)
         } catch (_: IOException) {
             // EOF or read failure is terminal for this talk session.
         } finally {
             discard.fill(0)
             if (!stopping) onFailure.run()
+        }
+    }
+
+    private fun consume(
+        input: java.io.InputStream,
+        discard: ByteArray,
+    ) {
+        while (!stopping) {
+            try {
+                if (input.read(discard) <= 0) break
+            } catch (_: SocketTimeoutException) {
+                // The owner enforces the session deadline and closes the socket on cancel.
+            }
         }
     }
 
@@ -46,7 +59,7 @@ class TalkDrain(private val socket: Socket, private val onFailure: Runnable) : A
     }
 
     private fun awaitStop() {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(MAX_POLLS.toLong())
         var interrupted = false
         try {
             while (worker.isAlive) {

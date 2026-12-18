@@ -4,8 +4,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 fun main() {
     val now = AtomicLong(100)
@@ -18,22 +18,43 @@ fun main() {
     val y = ByteArray(4) { 235.toByte() }
     val uv = ByteArray(1) { 128.toByte() }
     val transform = checkNotNull(InferenceFrameTransform.create(2, 2, 0, 2, 2))
-    val worker = LocalYuvWorker(2, 2, 1, mapOf(1 to "person"), now::get, { rgb ->
-        when (calls.incrementAndGet()) {
-            1 -> { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
-            3 -> { retiredEntered.countDown(); check(retiredRelease.await(5, TimeUnit.SECONDS)) }
-        }
-        check(rgb.all { it == 255.toByte() })
-        mapOf(
-            "detection_boxes" to OnnxFloatTensor(longArrayOf(1, 1, 4), FloatArray(4)),
-            "detection_classes" to OnnxFloatTensor(longArrayOf(1, 1), FloatArray(1)),
-            "detection_scores" to OnnxFloatTensor(longArrayOf(1, 1), FloatArray(1)),
-            "num_detections" to OnnxFloatTensor(longArrayOf(1), FloatArray(1)),
+    val worker =
+        LocalYuvWorker(DetectorSpec(2, 2, 1, mapOf(1 to "person")), now::get, { rgb ->
+            when (calls.incrementAndGet()) {
+                1 -> {
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                3 -> {
+                    retiredEntered.countDown()
+                    check(retiredRelease.await(5, TimeUnit.SECONDS))
+                }
+            }
+            check(rgb.all { it == 255.toByte() })
+            mapOf(
+                "detection_boxes" to OnnxFloatTensor(longArrayOf(1, 1, 4), FloatArray(4)),
+                "detection_classes" to OnnxFloatTensor(longArrayOf(1, 1), FloatArray(1)),
+                "detection_scores" to OnnxFloatTensor(longArrayOf(1, 1), FloatArray(1)),
+                "num_detections" to OnnxFloatTensor(longArrayOf(1), FloatArray(1)),
+            )
+        }, { results.add(it) })
+
+    fun submit(
+        epoch: Long,
+        valid: Boolean = true,
+    ): Boolean =
+        worker.submit(
+            epoch,
+            now.get(),
+            YuvInput(
+                transform,
+                Yuv420Plane(ByteBuffer.wrap(if (valid) y else ByteArray(1)), 2, 1),
+                Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
+                Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
+                YuvColor.BT601_LIMITED,
+            ),
         )
-    }, { results.add(it) })
-    fun submit(epoch: Long, valid: Boolean = true): Boolean = worker.submit(epoch, now.get(), transform,
-        Yuv420Plane(ByteBuffer.wrap(if (valid) y else ByteArray(1)), 2, 1),
-        Yuv420Plane(ByteBuffer.wrap(uv), 1, 1), Yuv420Plane(ByteBuffer.wrap(uv), 1, 1), YuvColor.BT601_LIMITED)
+
     fun result() = checkNotNull(results.poll(5, TimeUnit.SECONDS))
     try {
         check(!submit(1))
@@ -78,16 +99,27 @@ fun main() {
     }
     val closeEntered = CountDownLatch(1)
     val closeRelease = CountDownLatch(1)
-    val closing = LocalYuvWorker(2, 2, 1, mapOf(1 to "person"), now::get, {
-        closeEntered.countDown()
-        check(closeRelease.await(5, TimeUnit.SECONDS))
-        null
-    }, { results.add(it) })
+    val closing =
+        LocalYuvWorker(DetectorSpec(2, 2, 1, mapOf(1 to "person")), now::get, {
+            closeEntered.countDown()
+            check(closeRelease.await(5, TimeUnit.SECONDS))
+            null
+        }, { results.add(it) })
     try {
         closing.start(1)
-        check(closing.submit(1, now.get(), transform,
-            Yuv420Plane(ByteBuffer.wrap(y), 2, 1), Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
-            Yuv420Plane(ByteBuffer.wrap(uv), 1, 1), YuvColor.BT601_LIMITED))
+        check(
+            closing.submit(
+                1,
+                now.get(),
+                YuvInput(
+                    transform,
+                    Yuv420Plane(ByteBuffer.wrap(y), 2, 1),
+                    Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
+                    Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
+                    YuvColor.BT601_LIMITED,
+                ),
+            ),
+        )
         check(closeEntered.await(5, TimeUnit.SECONDS))
         closing.close()
         check(!closing.awaitTermination(10)) // native model still holds its resources

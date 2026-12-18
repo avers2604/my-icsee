@@ -4,11 +4,19 @@ package myicsee.core
 class ActiveLens {
     var index: Int = 0
         private set
-    fun select(next: Int, dualVisible: Boolean): Boolean {
-        if (next !in 0..1 || (next == 1 && !dualVisible) || next == index) return false
+
+    fun select(
+        next: Int,
+        dualVisible: Boolean,
+    ): Boolean {
+        if (!CardPreviewPolicy.validLens(next, dualVisible) || next == index) return false
         index = next
         return true
     }
-    fun reset() { index = 0 }
+
+    fun reset() {
+        index = 0
+    }
+
     fun allowsDeviceCommands(dualVisible: Boolean): Boolean = !dualVisible || index == 0
 }

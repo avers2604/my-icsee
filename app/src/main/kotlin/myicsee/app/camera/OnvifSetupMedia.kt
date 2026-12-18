@@ -7,13 +7,22 @@ import android.content.Context
  */
 internal interface OnvifSetupMedia : AutoCloseable {
     fun profiles(): List<OnvifMediaCodec.Profile>
+
     fun stream(profile: OnvifMediaCodec.Profile): String
 }
+
 internal class LegacyOnvifSetupMedia(
-    context: Context, candidate: Candidate, user: String, password: String
+    context: Context,
+    candidate: Candidate,
+    user: String,
+    password: String,
 ) : OnvifSetupMedia {
-    private val delegate = OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
+    private val delegate =
+        OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
+
     override fun profiles() = delegate.profiles()
+
     override fun stream(profile: OnvifMediaCodec.Profile) = delegate.stream(profile)
+
     override fun close() = delegate.close()
 }

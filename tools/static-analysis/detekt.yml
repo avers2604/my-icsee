@@ -1,0 +1,10 @@
+# Kotlin composables that emit UI are named like types. Other functions keep camelCase.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: [Composable]
+# Keep precondition checks separate from the main body. The limit within the body stays two.
+style:
+  ReturnCount:
+    excludeGuardClauses: true
+  ThrowsCount:
+    excludeGuardClauses: true

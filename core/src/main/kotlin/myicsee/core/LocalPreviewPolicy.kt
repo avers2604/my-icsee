@@ -1,5 +1,8 @@
 package myicsee.core
 
+private const val LEFT_EDGE = .35f
+private const val RIGHT_EDGE = .65f
+
 enum class PanHint { NONE, LEFT, RIGHT }
 
 /** Display-space hints only. These are never camera commands or a physical light state. */
@@ -7,7 +10,7 @@ data class LocalPreviewPresentation(
     val state: PersonState,
     val box: NormalizedBox? = null,
     val pan: PanHint = PanHint.NONE,
-    val light: Boolean = false
+    val light: Boolean = false,
 )
 
 /** Single UI owner. No image, worker, camera, command queue or persisted opt-in.
@@ -42,7 +45,10 @@ class LocalPreviewPolicy {
     }
 
     /** Explicit foreground opt-in; callers must separately verify actuator capabilities. */
-    fun configure(track: Boolean, illuminate: Boolean) {
+    fun configure(
+        track: Boolean,
+        illuminate: Boolean,
+    ) {
         tracking = running && track
         lighting = running && illuminate
     }
@@ -53,7 +59,12 @@ class LocalPreviewPolicy {
         lighting = false
     }
 
-    fun accept(epoch: Long, capturedMs: Long, nowMs: Long, observation: PersonObservation): LocalPreviewPresentation? {
+    fun accept(
+        epoch: Long,
+        capturedMs: Long,
+        nowMs: Long,
+        observation: PersonObservation,
+    ): LocalPreviewPresentation? {
         val accepted = delivery.accept(epoch, capturedMs, nowMs, observation) ?: return null
         geometryFresh = transform != null
         return present(accepted)
@@ -68,12 +79,13 @@ class LocalPreviewPolicy {
         val box = observation.box?.let(mapping::toView) ?: return unavailable()
         val video = mapping.toView(NormalizedBox(0f, 0f, 1f, 1f)) ?: return unavailable()
         val x = ((box.left + box.right) / 2f - video.left) / (video.right - video.left)
-        val pan = when {
-            !tracking -> PanHint.NONE
-            x < .35f -> PanHint.LEFT
-            x > .65f -> PanHint.RIGHT
-            else -> PanHint.NONE
-        }
+        val pan =
+            when {
+                !tracking -> PanHint.NONE
+                x < LEFT_EDGE -> PanHint.LEFT
+                x > RIGHT_EDGE -> PanHint.RIGHT
+                else -> PanHint.NONE
+            }
         return LocalPreviewPresentation(PersonState.PRESENT, box, pan, lighting)
     }
 

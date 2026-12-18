@@ -1,0 +1,24 @@
+<resources>
+    <string name="appliance_ai">Camera AI</string>
+    <string name="ai_explain">Detection and tracking run on the camera. Your phone groups repeated events and filters notifications.</string>
+    <string name="ai_advanced">Detection box, return time and more</string>
+    <string name="ai_access">Use your own camera %1$s on a trusted network. DVRIP sends a reusable password derivative over unencrypted TCP 34567. The first step only reads settings.</string>
+    <string name="ai_saved">The camera confirmed its setting. Check actual behavior in live view.</string>
+    <string name="ai_observed">These settings were reported by the camera.</string>
+    <string name="ai_unknown">Unknown</string>
+    <string name="ai_unavailable">The camera did not report both settings. Check firmware support. No tracking change was sent.</string>
+    <string name="ai_detect_confirm">Enable human detection on the camera? Tracking requires a separate confirmation.</string>
+    <string name="ai_start_confirm">The camera may move automatically even after you close the app. Firmware may also follow other moving objects.</string>
+    <string name="ai_stop_confirm">Turn off tracking and leave human detection unchanged?</string>
+    <string name="ai_apply">Confirm change</string>
+    <string name="ai_refresh">Read again</string>
+    <string name="ai_enable_human">Enable human detection</string>
+    <string name="ai_signals">Reports in this episode — %1$d</string>
+    <string name="ai_episodes">Person episodes</string>
+    <string name="ai_local">Phone processing</string>
+    <string name="ai_processing">The People tab groups repeated signals by camera, channel and time. All shows the original log.</string>
+    <string name="ai_notice">Camera alerts · 7 days</string>
+    <string name="ai_event_summary">Episodes from camera reports over 7 days</string>
+    <string name="ai_no_end">No end reported</string>
+    <string name="ai_summary_day">%1$s · %2$d</string>
+</resources>

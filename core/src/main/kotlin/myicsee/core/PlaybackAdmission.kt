@@ -9,13 +9,24 @@ enum class PlaybackKind { CARD, FULLSCREEN, ARCHIVE, HEVC_DIAGNOSTIC }
  */
 class PlaybackAdmission {
     private val active = AtomicReference<Lease?>(null)
-    class Lease internal constructor(private val gate: PlaybackAdmission, val kind: PlaybackKind) : AutoCloseable {
-        override fun close() { gate.active.compareAndSet(this, null) }
+
+    class Lease internal constructor(
+        private val gate: PlaybackAdmission,
+        val kind: PlaybackKind,
+    ) : AutoCloseable {
+        override fun close() {
+            gate.active.compareAndSet(this, null)
+        }
     }
+
     fun tryAcquire(kind: PlaybackKind): Lease? {
         val next = Lease(this, kind)
         return if (active.compareAndSet(null, next)) next else null
     }
+
     fun current(): PlaybackKind? = active.get()?.kind
-    companion object { @JvmField val shared = PlaybackAdmission() }
+
+    companion object {
+        @JvmField val shared = PlaybackAdmission()
+    }
 }

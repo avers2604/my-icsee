@@ -6,7 +6,9 @@ import java.util.concurrent.atomic.AtomicReference
 class TalkAdmission {
     private val active = AtomicReference<Lease?>(null)
 
-    class Lease internal constructor(private val owner: TalkAdmission) : AutoCloseable {
+    class Lease internal constructor(
+        private val owner: TalkAdmission,
+    ) : AutoCloseable {
         override fun close() {
             owner.active.compareAndSet(this, null)
         }

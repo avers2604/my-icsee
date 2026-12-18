@@ -14,7 +14,7 @@
     <string name="card_lens">Объектив %1$d</string>
     <string name="card_jpeg">Снимок ONVIF · JPEG</string>
     <string name="card_short">30 сек.</string>
-    <string name="feed_info">Записи за последние 7 дней на этом устройстве</string>
+
     <string name="feed_none">Здесь пока нет событий</string>
     <string name="feed_hint">Откройте камеру и выберите «События», чтобы включить наблюдение. Журнал хранится на этом устройстве.</string>
     <string name="feed_failed">Не удалось прочитать часть журнала.</string>
@@ -45,7 +45,7 @@
     <string name="player_quality">Качество</string>
     <string name="player_ptz">Поворот</string>
     <string name="player_light">Подсветка</string>
-    <string name="player_ai">ИИ камеры · β</string>
+    <string name="player_ai">ИИ камеры</string>
     <string name="player_settings">Диагностика</string>
     <string name="player_zones">Зоны обнаружения</string>
     <string name="player_archive">Архив</string>

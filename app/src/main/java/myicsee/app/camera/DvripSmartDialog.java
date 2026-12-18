@@ -58,9 +58,11 @@ final class DvripSmartDialog implements AutoCloseable {
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         TextView summary=new TextView(activity);summary.setText(text);form.addView(summary);
         for(DvripSmartField field:DvripSmartField.values()){
+            if(field==DvripSmartField.TRACKING)continue; // Managed by the verified person tracking screen.
             Integer value=s.value(field);if(value==null)continue;
+            if(field==DvripSmartField.HUMAN && value==1 && !Integer.valueOf(0).equals(s.tracking))continue;
             Button edit=new Button(activity);edit.setAllCaps(false);
-            edit.setText(activity.getString(label(field))+" · "+(display(field,value)));
+            edit.setText(activity.getString(R.string.smart_property,activity.getString(label(field)),display(field,value)));
             form.addView(edit);edit.setOnClickListener(v->editValue(u,p,field,value));
         }
         if(s.abilities.siren){
@@ -101,7 +103,7 @@ final class DvripSmartDialog implements AutoCloseable {
         EditText value=new EditText(activity);value.setInputType(InputType.TYPE_CLASS_NUMBER);
         value.setSingleLine(true);value.setSaveEnabled(false);
         value.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
-        value.setText(Integer.toString(expected));
+        value.setText(activity.getString(R.string.device_number,expected));
         replace(builder().setMessage(activity.getString(R.string.smart_range,field.min,field.max)).setView(value)
             .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;

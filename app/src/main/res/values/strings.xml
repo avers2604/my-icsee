@@ -5,7 +5,7 @@
     <string name="empty">No cameras found. Check that the phone and cameras share Wi-Fi.</string>
     <string name="error">Discovery failed. Check Wi-Fi and try again.</string>
     <string name="found">Discovered endpoints (not authenticated)</string>
-    <string name="not_ready">Talk, archive and advanced controls are not yet available.</string>
+
     <string name="saved_cameras">My cameras</string>
     <string name="unreadable">Unreadable encrypted record</string>
     <string name="remove">Remove</string>
@@ -47,13 +47,13 @@
     <string name="camera_ptz_uncertain">Camera command failed or response was lost. It will not be repeated.</string>
     <string name="camera_pip">Picture-in-picture</string>
     <string name="camera_pip_unavailable">Picture-in-picture could not start on this device.</string>
-    <string name="camera_grid_open">Camera grid (one live stream)</string>
+
     <string name="camera_grid_mode">Cells: %1$d</string>
     <string name="camera_grid_prev">Previous</string>
     <string name="camera_grid_next">Next</string>
     <string name="camera_grid_inactive">%1$s\nInactive · select to watch</string>
     <string name="camera_grid_empty">Empty</string>
-    <string name="camera_grid_no_profiles">Add a camera profile first.</string>
+
     <string name="camera_user">Camera username</string>
     <string name="camera_password">Camera password</string>
     <string name="camera_invalid">Enter a name and a valid private IPv4 RTSP address without credentials.</string>
@@ -82,7 +82,7 @@
     <string name="smart_result">Tracking: %1$s\nReturn time (s): %2$s\nHuman detection: %3$s\nDetection box: %4$s\nMotion detection: %5$s\nSensitivity: %6$s\nAlarm sound: %7$s\nAlarm light: %8$s</string>
     <string name="smart_track_on">Enable tracking</string>
     <string name="smart_track_off">Disable tracking</string>
-    <string name="smart_confirm">Change the observed tracking setting? The camera may move automatically when tracking is enabled. Other settings will not intentionally be changed.</string>
+
     <string name="smart_verified">Camera reported the new tracking setting. Physical tracking is not verified.</string>
     <string name="smart_not_sent">Setting changed or is no longer supported. No write sent.</string>
     <string name="smart_uncertain">Write could not be verified. No automatic retry.</string>
@@ -129,12 +129,12 @@
     <string name="archive_count">Records found: %1$d</string>
     <string name="archive_partial">Partial results: some requests failed or the camera returned a limited page. Missing records are possible.</string>
     <string name="archive_bounded">Bounded catalog scan finished. Firmware may still omit recordings.</string>
-    <string name="archive_no_playback">Playback and export are not available in this version.</string>
+
     <string name="archive_failed">Could not connect to the recording catalog.</string>
     <string name="dual_lens">Two video sources</string>
     <string name="single_lens">One video source</string>
     <string name="second_lens_optional">Second video source (optional)</string>
-    <string name="primary_lens_controls">Primary source · controls and audio</string>
+
     <string name="second_lens_live">Second source · live</string>
     <string name="second_lens_failed">Second source: %1$s. Toggle the two-source view to retry.</string>
     <string name="lens_select_first">Source 1</string>
@@ -142,7 +142,7 @@
     <string name="lens_first_active">Source 1 · selected</string>
     <string name="lens_second_active">Source 2 · selected</string>
     <string name="lens_first_label">First video source</string>
-    <string name="lens_device_archive">SD archive · channel 0</string>
+
     <string name="channels_detect">Detect device channels</string>
     <string name="channels_loading">Reading device information…</string>
     <string name="channels_reported">Reported logical channels: %1$d. Select a channel; its physical lens is not verified.</string>
@@ -204,7 +204,7 @@
     <string name="events_other">Other camera alarm</string>
     <string name="events_begin">Started</string>
     <string name="events_end">Ended</string>
-    <string name="events_duration">Observation: %1$d seconds</string>
+    <string name="events_duration">Observation: %1$d s</string>
     <string name="events_system_alerts">Use system notifications while observing</string>
     <string name="events_permission">Notification permission / settings</string>
     <string name="events_notification_generic">New camera event. Open My iCSee to view the journal.</string>
@@ -296,8 +296,8 @@
     <string name="home_theme_note">The video player always uses the dark theme.</string>
     <string name="home_privacy">Local connection</string>
     <string name="home_privacy_note">Camera records are stored on this device. No account or cloud server is needed for local viewing. Saved devices are not automatically tested for availability.</string>
-    <string name="preview_focus">Video only</string>
-    <string name="preview_show_controls">Show controls</string>
+
+
     <string name="home_preview_refresh">Refresh preview</string>
     <string name="home_preview_frame">Captured camera still</string>
     <string name="home_preview_failed">Preview unavailable. Check the local connection or open the player.</string>
@@ -374,6 +374,12 @@
     <string name="zone_read_failed">Could not read zones. Editing is disabled; close and retry.</string>
     <string name="zone_counts">Inclusion: %1$d / 8 · Exclusion: %2$d / 8</string>
     <string name="zone_saving">Saving…</string>
-    <string name="zone_saved">Zones saved. AI remains off.</string>
+    <string name="zone_saved">Zones saved on the phone. Camera settings are unchanged.</string>
     <string name="zone_save_failed">Could not save zones. Retry or cancel.</string>
+    <string name="device_number">%1$d</string>
+    <string name="diag_property">%1$s: %2$s</string>
+    <string name="smart_property">%1$s · %2$s</string>
+    <string name="event_channel_note">%1$s\n%2$s</string>
+    <string name="archive_summary">%1$s · %2$s\n%3$s\n%4$s\n%5$s</string>
+    <string name="archive_entry_details">%1$s – %2$s\n%3$s · %4$s · %5$s</string>
 </resources>

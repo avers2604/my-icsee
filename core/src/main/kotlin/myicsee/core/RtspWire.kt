@@ -5,16 +5,34 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 
+private const val ASCII_SPACE = 32
+private const val BITS_PER_BYTE = 8
+private const val BYTE_MASK = 255
+private const val LAST_VISIBLE = 126
+private const val MAX_CHANNELS = 4
+private const val OK = 200
+
 sealed class RtspWire {
-    class Response(val status: Int, val cseq: Int, val headers: Map<String, String>, val body: ByteArray) : RtspWire() {
-        fun accepts(expected: Int) = status == 200 && expected > 0 && cseq == expected
+    class Response(
+        val status: Int,
+        val cseq: Int,
+        val headers: Map<String, String>,
+        val body: ByteArray,
+    ) : RtspWire() {
+        fun accepts(expected: Int) = status == OK && expected > 0 && cseq == expected
     }
 
-    class Packet(val channel: Int, val bytes: ByteArray) : RtspWire()
+    class Packet(
+        val channel: Int,
+        val bytes: ByteArray,
+    ) : RtspWire()
 }
 
 /** RTSP/1.0 response and interleaved RTP/RTCP framing. Owner closes socket on ANY error. */
-class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
+class RtspWireReader(
+    private val input: InputStream,
+    channels: Set<Int>,
+) {
     private companion object {
         const val MAX_LINE = 2048
         const val MAX_HEADER_BYTES = 16384
@@ -25,26 +43,32 @@ class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
         val DECIMAL = Regex("[0-9]{1,10}")
     }
 
-    private val allowed = channels.toSet().also { require(it.size <= 4 && it.all { c -> c in 0..255 }) }
+    private val allowed =
+        channels.toSet().also {
+            require(
+                it.size <= MAX_CHANNELS && it.all { c -> c in 0..BYTE_MASK },
+            )
+        }
 
     private fun bad(): Nothing = throw IOException("Invalid RTSP framing")
 
     private fun octet(): Int = input.read().also { if (it < 0) bad() }
 
-    private fun exact(size: Int): ByteArray = ByteArray(size).also { out ->
-        var offset = 0
-        while (offset < size) {
-            val count = input.read(out, offset, size - offset)
-            if (count <= 0) bad()
-            offset += count
+    private fun exact(size: Int): ByteArray =
+        ByteArray(size).also { out ->
+            var offset = 0
+            while (offset < size) {
+                val count = input.read(out, offset, size - offset)
+                if (count <= 0) bad()
+                offset += count
+            }
         }
-    }
 
     private fun line(first: Int = octet()): String {
         val out = ByteArrayOutputStream()
         var ch = first
         while (ch != '\r'.code) {
-            if (ch !in 32..126 || out.size() >= MAX_LINE) bad()
+            if (ch !in ASCII_SPACE..LAST_VISIBLE || out.size() >= MAX_LINE) bad()
             out.write(ch)
             ch = octet()
         }
@@ -60,7 +84,7 @@ class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
 
     private fun readPacket(): RtspWire.Packet {
         val channel = octet()
-        val size = (octet() shl 8) or octet()
+        val size = (octet() shl BITS_PER_BYTE) or octet()
         if (channel !in allowed || size == 0) bad()
         return RtspWire.Packet(channel, exact(size))
     }
@@ -87,7 +111,12 @@ class RtspWireReader(private val input: InputStream, channels: Set<Int>) {
     private fun decimal(value: String): Int = value.takeIf(DECIMAL::matches)?.toIntOrNull() ?: bad()
 
     private fun readResponse(first: Int): RtspWire.Response {
-        val status = STATUS.matchEntire(line(first))?.groupValues?.get(1)?.toInt() ?: bad()
+        val status =
+            STATUS
+                .matchEntire(line(first))
+                ?.groupValues
+                ?.get(1)
+                ?.toInt() ?: bad()
         val headers = readHeaders()
         val cseq = decimal(headers["cseq"] ?: bad())
         if (cseq <= 0) bad()

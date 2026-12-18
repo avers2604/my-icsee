@@ -8,12 +8,21 @@ import myicsee.core.VideoMetrics
  */
 internal interface CameraPlayer : AutoCloseable {
     interface Listener {
-        fun onSize(width: Int, height: Int)
+        fun onSize(
+            width: Int,
+            height: Int,
+        )
+
         fun onFirstFrame()
+
         fun onFailure()
+
         fun onEnded()
     }
+
     fun start(listener: Listener)
+
     fun metrics(): VideoMetrics
+
     override fun close()
 }

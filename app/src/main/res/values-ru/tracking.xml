@@ -1,0 +1,24 @@
+<resources>
+    <string name="appliance_ai">ИИ камеры</string>
+    <string name="ai_explain">На совместимых моделях камера сама распознаёт людей и поворачивается за ними. Телефон объединяет повторные события и отсеивает лишние уведомления.</string>
+    <string name="ai_advanced">Рамка, время возврата и другие настройки</string>
+    <string name="ai_access">Подключайтесь только к своей камере %1$s в доверенной сети. При входе DVRIP передаёт производное пароля без шифрования по TCP 34567. Первое действие только читает настройки.</string>
+    <string name="ai_saved">Камера подтвердила настройку. Проверьте реакцию камеры в прямом эфире.</string>
+    <string name="ai_observed">Показаны настройки, полученные от камеры.</string>
+    <string name="ai_unknown">Нет данных</string>
+    <string name="ai_unavailable">Камера не сообщила обе настройки. Проверьте поддержку в прошивке. Слежение не включено приложением.</string>
+    <string name="ai_detect_confirm">Включить обнаружение людей на камере? Автослежение включается отдельно.</string>
+    <string name="ai_start_confirm">Камера начнёт поворачиваться автоматически, в том числе после закрытия приложения. Прошивка может реагировать и на другие движущиеся объекты.</string>
+    <string name="ai_stop_confirm">Отключить автослежение? Обнаружение людей останется без изменений.</string>
+    <string name="ai_apply">Подтвердить изменение</string>
+    <string name="ai_refresh">Проверить ещё раз</string>
+    <string name="ai_enable_human">Включить обнаружение людей</string>
+    <string name="ai_signals">Сигналов за эпизод — %1$d</string>
+    <string name="ai_episodes">Эпизоды с людьми</string>
+    <string name="ai_local">Обработка на телефоне</string>
+    <string name="ai_processing">В разделе «Люди» повторные сигналы одной камеры объединяются по каналу и времени. В разделе «Все» доступен исходный журнал.</string>
+    <string name="ai_notice">Сигналы от камеры · 7 дней</string>
+    <string name="ai_event_summary">Эпизоды по данным камеры за 7 дней</string>
+    <string name="ai_no_end">Окончание не получено</string>
+    <string name="ai_summary_day">%1$s · %2$d</string>
+</resources>

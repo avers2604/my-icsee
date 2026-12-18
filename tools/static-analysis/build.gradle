@@ -81,7 +81,8 @@ tasks.register('scan', JavaExec) {
         reportDir.mkdirs()
     }
     if (selected == 'detekt') {
-        args '--input', sourceDirs.join(','), '--base-path', sourceRoot.absolutePath,
+        args '--build-upon-default-config', '--config', new File(rootDir, 'detekt.yml').absolutePath,
+            '--input', sourceDirs.join(','), '--base-path', sourceRoot.absolutePath,
             '--jvm-target', '17', '--language-version', '2.0',
             '--report', 'sarif:' + new File(reportDir, 'detekt.sarif').absolutePath,
             '--report', 'html:' + new File(reportDir, 'detekt.html').absolutePath

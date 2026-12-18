@@ -8,12 +8,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import myicsee.app.camera.CameraSetupRepository
 import myicsee.app.camera.CameraSetupPort
+import myicsee.app.camera.CameraSetupRepository
 import myicsee.app.camera.Candidate
+import myicsee.app.camera.ProfileSelection
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.StreamChoice
 import myicsee.core.HomeOperationGate
+
+private const val QUERY_LIMIT = 80
 
 /** Session-only UI state. No credentials, bitmaps, camera objects or SavedStateHandle. */
 internal data class HomeUiState(
@@ -21,11 +24,13 @@ internal data class HomeUiState(
     val busy: Boolean = false,
     val page: Int = 0,
     val filter: String = "",
-    val message: Int = 0
+    val message: Int = 0,
 )
 
 /** All state/operation gate calls are confined to the Activity main thread. */
-internal class HomeViewModel(application: Application) : AndroidViewModel(application) {
+internal class HomeViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
     private val repository: CameraSetupPort = CameraSetupRepository(application)
     private val gate = HomeOperationGate()
     private val mutableState = MutableStateFlow(HomeUiState())
@@ -44,93 +49,136 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun navigate(page: Int) {
-        if (gate.isRunning() && !mutableState.value.busy && page in 0..3) {
-            mutableState.value = mutableState.value.copy(page=page,message=0)
+        if (gate.isRunning() && !mutableState.value.busy && page in 0..EVENTS) {
+            mutableState.value = mutableState.value.copy(page = page, message = 0)
         }
     }
 
     fun search(query: String) {
-        if (gate.isRunning()) mutableState.value = mutableState.value.copy(filter=query.take(80))
+        if (gate.isRunning()) mutableState.value = mutableState.value.copy(filter = query.take(QUERY_LIMIT))
     }
 
     fun clearMessage() {
-        if (gate.isRunning() && !mutableState.value.busy) mutableState.value = mutableState.value.copy(message=0)
+        if (gate.isRunning() && !mutableState.value.busy) mutableState.value = mutableState.value.copy(message = 0)
     }
 
     fun beginOperation(): HomeOperationGate.Ticket? {
         val ticket = gate.begin() ?: return null
-        mutableState.value = mutableState.value.copy(busy=true,message=0)
+        mutableState.value = mutableState.value.copy(busy = true, message = 0)
         return ticket
     }
 
     fun finishOperation(ticket: HomeOperationGate.Ticket) {
-        if (gate.finish(ticket)) mutableState.value = mutableState.value.copy(busy=false)
+        if (gate.finish(ticket)) mutableState.value = mutableState.value.copy(busy = false)
     }
 
-    fun report(ticket: HomeOperationGate.Ticket, message: Int) {
-        if (gate.accepts(ticket)) mutableState.value = mutableState.value.copy(message=message)
+    fun report(
+        ticket: HomeOperationGate.Ticket,
+        message: Int,
+    ) {
+        if (gate.accepts(ticket)) mutableState.value = mutableState.value.copy(message = message)
     }
 
     fun savedSuccessfully(ticket: HomeOperationGate.Ticket) {
-        if (gate.accepts(ticket)) mutableState.value = mutableState.value.copy(page=0,filter="",message=R.string.saved_ok)
+        if (gate.accepts(ticket)) {
+            mutableState.value =
+                mutableState.value.copy(page = 0, filter = "", message = R.string.saved_ok)
+        }
     }
 
-    private suspend fun ensureCurrent(ticket: HomeOperationGate.Ticket) {
-        currentCoroutineContext().ensureActive()
-        if (!gate.accepts(ticket)) throw CancellationException("Home session ended")
-    }
-
-    suspend fun refreshSaved(ticket: HomeOperationGate.Ticket) {
-        ensureCurrent(ticket)
-        val records=repository.saved()
-        ensureCurrent(ticket)
-        mutableState.value = mutableState.value.copy(saved=records.toList())
-    }
-
-    suspend fun discover(ticket: HomeOperationGate.Ticket): List<Candidate> {
-        ensureCurrent(ticket)
-        val result=repository.discover()
-        ensureCurrent(ticket)
-        return result
-    }
-
-    suspend fun inspect(ticket: HomeOperationGate.Ticket,candidate: Candidate,user: String,password: String): List<StreamChoice> {
-        ensureCurrent(ticket)
-        val result=repository.inspect(candidate,user,password)
-        ensureCurrent(ticket)
-        return result
-    }
-
-    suspend fun save(ticket: HomeOperationGate.Ticket,candidate: Candidate,name: String,user: String,password: String,token: String,second: String?): Boolean {
-        ensureCurrent(ticket)
-        val result=repository.save(candidate,name,user,password,token,second)
-        ensureCurrent(ticket)
-        return result
-    }
-
-    suspend fun saveStream(ticket: HomeOperationGate.Ticket, address: String, name: String, user: String, password: String): Boolean {
-        ensureCurrent(ticket)
-        val result = repository.saveStream(address, name, user, password)
-        ensureCurrent(ticket)
-        return result
-    }
-
-    suspend fun rename(ticket: HomeOperationGate.Ticket, id: String, name: String): Boolean {
-        ensureCurrent(ticket)
-        val result = repository.rename(id, name)
-        ensureCurrent(ticket)
-        return result
-    }
-
-    suspend fun delete(ticket: HomeOperationGate.Ticket,id: String): Boolean {
-        ensureCurrent(ticket)
-        val result=repository.delete(id)
-        ensureCurrent(ticket)
-        return result
-    }
+    val setup = SetupOperations(gate, repository, mutableState)
 
     override fun onCleared() {
         stopSession()
         super.onCleared()
     }
 }
+
+internal class SetupOperations(
+    private val gate: HomeOperationGate,
+    private val repository: CameraSetupPort,
+    private val mutableState: MutableStateFlow<HomeUiState>,
+) {
+    suspend fun refreshSaved(ticket: HomeOperationGate.Ticket) {
+        ensureCurrent(ticket)
+        val records = repository.saved()
+        ensureCurrent(ticket)
+        mutableState.value = mutableState.value.copy(saved = records.toList())
+    }
+
+    suspend fun rename(
+        ticket: HomeOperationGate.Ticket,
+        id: String,
+        name: String,
+    ): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.rename(id, name)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun delete(
+        ticket: HomeOperationGate.Ticket,
+        id: String,
+    ): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.delete(id)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun ensureCurrent(ticket: HomeOperationGate.Ticket) {
+        currentCoroutineContext().ensureActive()
+        if (!gate.accepts(ticket)) throw CancellationException("Home session ended")
+    }
+
+    suspend fun discover(ticket: HomeOperationGate.Ticket): List<Candidate> {
+        ensureCurrent(ticket)
+        val result = repository.discover()
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun inspect(
+        ticket: HomeOperationGate.Ticket,
+        candidate: Candidate,
+        user: String,
+        password: String,
+    ): List<StreamChoice> {
+        ensureCurrent(ticket)
+        val result = repository.inspect(candidate, user, password)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun save(
+        ticket: HomeOperationGate.Ticket,
+        candidate: Candidate,
+        login: CameraLoginData,
+        selection: ProfileSelection,
+    ): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.save(candidate, login.name, login.user, login.password, selection)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun saveStream(
+        ticket: HomeOperationGate.Ticket,
+        address: String,
+        name: String,
+        user: String,
+        password: String,
+    ): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.saveStream(address, name, user, password)
+        ensureCurrent(ticket)
+        return result
+    }
+}
+
+internal class CameraLoginData(
+    val name: String,
+    val user: String,
+    val password: String,
+)

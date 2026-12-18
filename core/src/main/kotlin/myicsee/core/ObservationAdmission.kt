@@ -6,17 +6,31 @@ import java.util.concurrent.atomic.AtomicReference
  * Ordinary live playback remains governed by PlaybackAdmission separately.
  */
 class ObservationAdmission {
-    private val active=AtomicReference<Lease?>(null)
-    class Lease internal constructor(private val gate:ObservationAdmission,val cameraId:String?):AutoCloseable {
-        override fun close(){gate.active.compareAndSet(this,null)}
+    private val active = AtomicReference<Lease?>(null)
+
+    class Lease internal constructor(
+        private val gate: ObservationAdmission,
+        val cameraId: String?,
+    ) : AutoCloseable {
+        override fun close() {
+            gate.active.compareAndSet(this, null)
+        }
     }
-    private fun acquire(cameraId:String?):Lease? {
-        val next=Lease(this,cameraId)
-        return if(active.compareAndSet(null,next))next else null
+
+    private fun acquire(cameraId: String?): Lease? {
+        val next = Lease(this, cameraId)
+        return if (active.compareAndSet(null, next)) next else null
     }
-    fun tryObserve(cameraId:String):Lease? = if(ObservationPolicy.validCamera(cameraId))acquire(cameraId) else null
-    fun tryDiagnostic():Lease? = acquire(null)
-    fun activeCameraId():String? = active.get()?.cameraId
-    fun isBusy():Boolean = active.get()!=null
-    companion object { val shared=ObservationAdmission() }
+
+    fun tryObserve(cameraId: String): Lease? = if (ObservationPolicy.validCamera(cameraId)) acquire(cameraId) else null
+
+    fun tryDiagnostic(): Lease? = acquire(null)
+
+    fun activeCameraId(): String? = active.get()?.cameraId
+
+    fun isBusy(): Boolean = active.get() != null
+
+    companion object {
+        val shared = ObservationAdmission()
+    }
 }
