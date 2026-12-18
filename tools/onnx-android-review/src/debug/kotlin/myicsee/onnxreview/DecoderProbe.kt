@@ -88,9 +88,8 @@ internal object DecoderProbe {
                             checkNotNull(codec.getOutputImage(index)).use { image ->
                                 check(image.width == 64 && image.height == 64)
                                 before = SystemClock.elapsedRealtimeNanos()
-                                val frame = checkNotNull(DecoderYuvFrame.borrow(
+                                check(DecoderYuvFrame.submitOrReject(worker, 1, receivedMs,
                                     image, codec.getOutputFormat(index), 0, 320, 320))
-                                check(frame.submit(worker, 1, receivedMs))
                                 receipt = receivedMs
                             }
                         }
@@ -107,6 +106,12 @@ internal object DecoderProbe {
                     }
                 }
                 check(inputEnded && outputEnded && times.size == 3)
+                // Independently exercise known-receipt missing image failure, not a fourth decoded frame.
+                val missingAt = SystemClock.elapsedRealtime()
+                check(!DecoderYuvFrame.submitOrReject(worker, 1, missingAt, null, null, 0, 320, 320))
+                val missing = checkNotNull(results.poll(2, TimeUnit.SECONDS))
+                check(missing.epoch == 1L && missing.capturedMs == missingAt)
+                check(missing.result.state == PersonState.UNAVAILABLE && missing.result.box == null)
                 val sorted = times.sorted()
                 return "3,3,${sorted[1]},${sorted[2]}"
             } finally {

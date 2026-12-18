@@ -37,6 +37,16 @@ class LocalInferenceBudget {
         return ticket
     }
 
+    /** Retire an unsupported frame without releasing the occupied worker slot. */
+    @Synchronized
+    internal fun rejectFrame(frameEpoch: Long, capturedMs: Long, nowMs: Long): Boolean {
+        if (!running || frameEpoch != epoch || !advanceClock(nowMs)) return false
+        if (capturedMs < 0 || capturedMs > nowMs || nowMs - capturedMs > MAX_AGE_MS ||
+            capturedMs <= lastCapture) return false
+        lastCapture = capturedMs
+        return true
+    }
+
     /** Call only when the worker actually exits. Returns whether its result may be delivered. */
     @Synchronized
     fun finish(ticket: Ticket, nowMs: Long): Boolean {

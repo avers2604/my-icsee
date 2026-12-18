@@ -8,6 +8,7 @@ class LocalDetectionSession {
     private var running = false
     private var zones = DetectionZones()
     private var active: LocalInferenceBudget.Ticket? = null
+    private var lastRejected = -1L
 
     @Synchronized
     fun start(newEpoch: Long, zones: DetectionZones = DetectionZones()) {
@@ -16,6 +17,7 @@ class LocalDetectionSession {
         gate.start(newEpoch)
         epoch = newEpoch
         this.zones = zones
+        lastRejected = -1L
         running = true
     }
 
@@ -33,6 +35,14 @@ class LocalDetectionSession {
         return ticket
     }
 
+    /** Known fresh frame with unsupported decoder metadata. Invalidates older work, not its lease. */
+    @Synchronized
+    fun rejectFrame(frameEpoch: Long, capturedMs: Long, nowMs: Long): PersonObservation? {
+        if (!running || frameEpoch != epoch || !budget.rejectFrame(frameEpoch, capturedMs, nowMs)) return null
+        lastRejected = capturedMs
+        return gate.invalidate(frameEpoch, nowMs)
+    }
+
     /** Call only after the actual worker exits. Null detections mean failed inference, not absence.
      * Null return means retired or duplicate completion; caller must not publish that result.
      */
@@ -41,7 +51,7 @@ class LocalDetectionSession {
         if (active !== ticket) return null
         active = null
         val allowed = budget.finish(ticket, nowMs)
-        if (!running || ticket.epoch != epoch) return null
+        if (!running || ticket.epoch != epoch || ticket.capturedMs <= lastRejected) return null
         if (!allowed || detections == null) return gate.invalidate(ticket.epoch, nowMs)
         val filtered = zones.filter(detections) ?: return gate.invalidate(ticket.epoch, nowMs)
         return gate.observe(ticket.epoch, ticket.capturedMs, nowMs, filtered)

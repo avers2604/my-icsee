@@ -42,6 +42,13 @@ class LocalYuvWorker(
         y: Yuv420Plane, u: Yuv420Plane, v: Yuv420Plane, color: YuvColor,
     ): Boolean = inference.submit(epoch, capturedMs, transform, y, u, v, color, executor, deliver)
 
+    /** Unsupported image/format at a known receipt time. Ordinary busy drops do not use this. */
+    fun rejectFrame(epoch: Long, capturedMs: Long): Boolean {
+        val result = inference.rejectFrame(epoch, capturedMs) ?: return false
+        deliver(result)
+        return true
+    }
+
     /** Nonblocking retirement. Never interrupts or pretends to finish an in-flight native call. */
     @Synchronized
     override fun close() {

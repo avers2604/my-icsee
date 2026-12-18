@@ -32,6 +32,23 @@ internal class DecoderYuvFrame private constructor(
         worker.submit(epoch, capturedMs, transform, y, u, v, color)
 
     companion object {
+        /** Receipt must already be matched by the decoder ledger. Null or unsupported image
+         * invalidates older observations; ordinary busy drops do not invalidate them.
+         * The caller still owns Image.close and the codec output buffer.
+         */
+        fun submitOrReject(worker: LocalYuvWorker, epoch: Long, receivedMs: Long,
+                           image: Image?, format: MediaFormat?, rotation: Int,
+                           modelWidth: Int, modelHeight: Int): Boolean {
+            val frame = if (image != null && format != null) {
+                borrow(image, format, rotation, modelWidth, modelHeight)
+            } else null
+            if (frame == null) {
+                worker.rejectFrame(epoch, receivedMs)
+                return false
+            }
+            return frame.submit(worker, epoch, receivedMs)
+        }
+
         fun borrow(image: Image, format: MediaFormat, rotation: Int, modelWidth: Int,
                    modelHeight: Int): DecoderYuvFrame? {
             return try {

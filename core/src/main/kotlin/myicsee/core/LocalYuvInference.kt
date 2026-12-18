@@ -46,6 +46,11 @@ class LocalYuvInference(
         return observation
     }
 
+    internal fun rejectFrame(epoch: Long, capturedMs: Long): LocalObservationEnvelope? =
+        session.rejectFrame(epoch, capturedMs, clockMs())?.let {
+            LocalObservationEnvelope(epoch, capturedMs, it)
+        }
+
     /** Only LocalYuvWorker owns this executor; it uses AbortPolicy and never discards queued work. */
     internal fun submit(
         epoch: Long, capturedMs: Long, transform: InferenceFrameTransform,
