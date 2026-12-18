@@ -411,7 +411,7 @@ public final class CameraPreviewActivity extends Activity {
         }catch(RuntimeException failure){failSecond(R.string.camera_preview_failed);}
     }
     private void releaseSecond(){
-        if(secondFrame!=null)secondFrame.clearAnalysisOverlay();
+        if(secondFrame!=null)secondFrame.resetAnalysisVideo();
         main.removeCallbacks(secondTimeout);
         ExoPlayer old=secondPlayer;Player.Listener events=secondListener;
         secondPlayer=null;secondListener=null;
@@ -577,7 +577,7 @@ public final class CameraPreviewActivity extends Activity {
         secondRendered=false;activeLens.reset();refreshLensControls();
     }
     private void releasePrimary(){
-        if(videoFrame!=null)videoFrame.clearAnalysisOverlay();
+        if(videoFrame!=null)videoFrame.resetAnalysisVideo();
         main.removeCallbacks(timeout);rendered=false;
         ExoPlayer old=player;Player.Listener events=primaryListener;
         player=null;primaryListener=null;

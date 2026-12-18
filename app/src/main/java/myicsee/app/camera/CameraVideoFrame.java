@@ -17,6 +17,7 @@ final class CameraVideoFrame extends FrameLayout {
     private int analysisRotation;
     private boolean analysisMirror;
     private int[] lastBounds;
+    private Runnable analysisRetired;
     CameraVideoFrame(Context context){
         super(context);setBackgroundColor(0xff000000);
         surface=new SurfaceView(context);surface.setSecure(true);
@@ -45,26 +46,44 @@ final class CameraVideoFrame extends FrameLayout {
      * source orientation; no inference is started here. Requires a secure Activity window.
      * An orientation/source change must detach and use a new epoch.
      */
-    boolean attachAnalysisOverlay(LocalPersonOverlay overlay,long epoch,int rotation,boolean mirror){
+    boolean attachAnalysisOverlay(LocalPersonOverlay overlay,long epoch,int rotation,boolean mirror,Runnable onRetired){
         requireMain();
         if(!(getContext() instanceof Activity activity)
             ||(activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)==0
-            ||!videoSizeKnown||overlay==null||overlay.getParent()!=null||epoch<=0
+            ||!videoSizeKnown||overlay==null||overlay.getParent()!=null||epoch<=0||onRetired==null
             ||(rotation!=0&&rotation!=90&&rotation!=180&&rotation!=270))return false;
         overlay.start(epoch);
         clearAnalysisOverlay();
         analysisOverlay=overlay;analysisRotation=rotation;analysisMirror=mirror;lastBounds=null;
-        addView(overlay,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));
+        analysisRetired=onRetired;
+        try{addView(overlay,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));}
+        catch(RuntimeException failure){clearAnalysisOverlay();throw failure;}
         requestLayout();
         return true;
     }
 
-    /** Retire display and queued observations; runtime owner separately stops its worker. */
+    /** Retire display and notify its session owner exactly once, without joining the worker. */
     void clearAnalysisOverlay(){
         requireMain();
         LocalPersonOverlay old=analysisOverlay;
-        analysisOverlay=null;lastBounds=null;
-        if(old!=null){old.stop();removeView(old);}
+        Runnable retired=analysisRetired;
+        analysisOverlay=null;analysisRetired=null;lastBounds=null;
+        if(old!=null){
+            try{old.stop();removeView(old);}
+            finally{if(retired!=null)retired.run();}
+        }
+    }
+
+    /** A retired controller cannot detach another controller's overlay. */
+    void clearAnalysisOverlay(LocalPersonOverlay expected){
+        requireMain();
+        if(analysisOverlay==expected)clearAnalysisOverlay();
+    }
+
+    void resetAnalysisVideo(){
+        requireMain();
+        videoSizeKnown=false;
+        clearAnalysisOverlay();
     }
 
     @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
