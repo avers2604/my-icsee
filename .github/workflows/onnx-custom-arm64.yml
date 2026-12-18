@@ -5,6 +5,7 @@ on:
     branches: [migration/kotlin-first]
     paths:
       - 'tools/onnx-custom-review/**'
+      - 'tools/litert-review/inspect_aar.py'
       - '.github/workflows/onnx-custom-arm64.yml'
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Test fail-closed configuration gate
         working-directory: tools/onnx-custom-review
-        run: python3 -m unittest -v test_cache_policy
+        run: python3 -m unittest -v test_cache_policy test_package_policy
       - name: Fetch and verify exact upstream source and public toolchain
         run: |
           set -euo pipefail
@@ -127,6 +128,19 @@ jobs:
             sha256sum "$file" >> "$reports/native-sha256.txt"
             "$bin/llvm-readelf" -h -l -d -W "$file" > "$reports/$name.elf.txt"
           done
+      - name: Inspect actual source-built release AAR without executing
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/onnx-arm64-build"
+          reports="$RUNNER_TEMP/onnx-source-evidence"
+          src="$RUNNER_TEMP/onnx-source"
+          aar="$out/Release/java/build/android/outputs/aar/onnxruntime-release.aar"
+          test -f "$aar"
+          python3 tools/onnx-custom-review/package_policy.py "$aar" "$reports/native-sha256.txt" "$reports/package.json"
+          # Evidence of exact source notices, not legal approval of dependency licenses.
+          git -C "$src" ls-tree HEAD LICENSE ThirdPartyNotices.txt > "$reports/source-license-blobs.txt"
+          test "$(wc -l < "$reports/source-license-blobs.txt")" -eq 2
+          sha256sum "$src/LICENSE" "$src/ThirdPartyNotices.txt" > "$reports/source-license-sha256.txt"
       - name: Upload text evidence only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
