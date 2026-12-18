@@ -106,3 +106,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.DecoderFrameLedgerTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalYuvWorkerTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalFrameRejectTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalAnalysisSessionTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.MeasuredOverlayTestKt

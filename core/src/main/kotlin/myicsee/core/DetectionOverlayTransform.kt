@@ -42,4 +42,18 @@ class DetectionOverlayTransform(
         180 -> NormalizedBox(1f - box.right, 1f - box.bottom, 1f - box.left, 1f - box.top)
         else -> NormalizedBox(box.top, 1f - box.right, box.bottom, 1f - box.left)
     }
+
+    companion object {
+        /** Bounds are in the overlay's pixel coordinate space; clipped or degenerate video is unsupported. */
+        @JvmStatic
+        fun fromMeasuredBounds(width: Int, height: Int, left: Int, top: Int, right: Int,
+                               bottom: Int, rotation: Int, mirror: Boolean): DetectionOverlayTransform? {
+            if (width <= 0 || height <= 0 || left < 0 || top < 0 || right > width || bottom > height ||
+                right <= left || bottom <= top || rotation !in listOf(0, 90, 180, 270)) return null
+            val rect = NormalizedBox(left.toFloat() / width, top.toFloat() / height,
+                right.toFloat() / width, bottom.toFloat() / height)
+            if (!rect.valid()) return null
+            return DetectionOverlayTransform(rect, rotation, mirror)
+        }
+    }
 }

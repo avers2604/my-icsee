@@ -411,6 +411,7 @@ public final class CameraPreviewActivity extends Activity {
         }catch(RuntimeException failure){failSecond(R.string.camera_preview_failed);}
     }
     private void releaseSecond(){
+        if(secondFrame!=null)secondFrame.clearAnalysisOverlay();
         main.removeCallbacks(secondTimeout);
         ExoPlayer old=secondPlayer;Player.Listener events=secondListener;
         secondPlayer=null;secondListener=null;
@@ -470,7 +471,9 @@ public final class CameraPreviewActivity extends Activity {
         if(!started||!resumed||isInPictureInPictureMode()||!dual||mode!=1||next==activeLens.getIndex())return;
         if(next==1&&(!secondRendered||secondPlayer==null))return;
         closeControls();setAudio(false);
-        if(activeLens.select(next,true))refreshLensControls();
+        if(activeLens.select(next,true)){
+            clearAnalysisOverlays();refreshLensControls();
+        }
     }
     private void applyAudio(ExoPlayer current,boolean enabled){
         if(current==null)return;
@@ -574,6 +577,7 @@ public final class CameraPreviewActivity extends Activity {
         secondRendered=false;activeLens.reset();refreshLensControls();
     }
     private void releasePrimary(){
+        if(videoFrame!=null)videoFrame.clearAnalysisOverlay();
         main.removeCallbacks(timeout);rendered=false;
         ExoPlayer old=player;Player.Listener events=primaryListener;
         player=null;primaryListener=null;
@@ -625,7 +629,12 @@ public final class CameraPreviewActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&layout!=null)updateSystemBars();}
     @Override public void onBackPressed(){if(focusMode&&!isInPictureInPictureMode()){focusMode=false;applyFocus();}else super.onBackPressed();}
     @Override protected void onResume(){super.onResume();resumed=true;if(layout!=null)updateSystemBars();}
+    private void clearAnalysisOverlays(){
+        if(videoFrame!=null)videoFrame.clearAnalysisOverlay();
+        if(secondFrame!=null)secondFrame.clearAnalysisOverlay();
+    }
     @Override protected void onPause(){
+        clearAnalysisOverlays();
         resumed=false;closeControls();setAudio(false);
         if(controlScroll!=null){controlScroll.animate().cancel();controlScroll.setAlpha(1f);}
         if(layout!=null)updateSystemBars();
