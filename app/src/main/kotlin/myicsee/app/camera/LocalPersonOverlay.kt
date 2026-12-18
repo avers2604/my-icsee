@@ -3,10 +3,12 @@ package myicsee.app.camera
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import myicsee.core.DetectionOverlayTransform
+import myicsee.core.LocalObservationMailbox
 import myicsee.core.LocalPreviewPolicy
 import myicsee.core.PersonObservation
 
@@ -16,6 +18,19 @@ import myicsee.core.PersonObservation
  */
 internal class LocalPersonOverlay(context: Context) : View(context) {
     private val policy = LocalPreviewPolicy()
+    private val mailbox = LocalObservationMailbox()
+    private val main = Handler(Looper.getMainLooper())
+    private val handoffLock = Any()
+    private var scheduled = false
+    private val drain = Runnable {
+        val latest = synchronized(handoffLock) {
+            scheduled = false
+            mailbox.take()
+        }
+        if (latest != null) {
+            deliver(latest.epoch, latest.capturedMs, latest.result)
+        }
+    }
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xff39d98a.toInt()
         style = Paint.Style.STROKE
@@ -34,7 +49,12 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
 
     fun start(epoch: Long) {
         mainThread()
-        policy.start(epoch)
+        synchronized(handoffLock) {
+            policy.start(epoch)
+            mailbox.start(epoch)
+            main.removeCallbacks(drain)
+            scheduled = false
+        }
         invalidate()
     }
 
@@ -44,14 +64,35 @@ internal class LocalPersonOverlay(context: Context) : View(context) {
         invalidate()
     }
 
-    fun deliver(epoch: Long, capturedMs: Long, result: PersonObservation) {
+    /** Worker entry point. Coalesce pending metadata; at most one queued drain per view.
+     * A true return is admission to the mailbox, not actual rendering.
+     */
+    fun submit(epoch: Long, capturedMs: Long, result: PersonObservation): Boolean =
+        synchronized(handoffLock) {
+            if (!mailbox.offer(epoch, capturedMs, result)) return@synchronized false
+            if (!scheduled) {
+                scheduled = main.post(drain)
+                if (!scheduled) {
+                    mailbox.stop()
+                    return@synchronized false
+                }
+            }
+            true
+        }
+
+    private fun deliver(epoch: Long, capturedMs: Long, result: PersonObservation) {
         mainThread()
         if (policy.accept(epoch, capturedMs, SystemClock.elapsedRealtime(), result) != null) invalidate()
     }
 
     fun stop() {
         mainThread()
-        policy.stop()
+        synchronized(handoffLock) {
+            policy.stop()
+            mailbox.stop()
+            main.removeCallbacks(drain)
+            scheduled = false
+        }
         invalidate()
     }
 
