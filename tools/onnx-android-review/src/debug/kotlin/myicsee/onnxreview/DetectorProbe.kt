@@ -29,7 +29,7 @@ internal object DetectorProbe {
         .associateWith { if (it == 1) "person" else "other" }
     private val outputs = setOf("detection_boxes", "detection_classes", "detection_scores", "num_detections")
 
-    fun run(context: Context, env: OrtEnvironment, report: Bundle) {
+    fun run(context: Context, env: OrtEnvironment, report: Bundle, decoder: Boolean) {
         val model = asset(context, "detector.onnx", MODEL_BYTES,
             "2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954")
         OrtSession.SessionOptions().use { options ->
@@ -84,6 +84,15 @@ internal object DetectorProbe {
                 rgb.put(packed)
                 rgb.rewind()
                 report.putString("positive", evaluate(env, session, rgb, shape, transform))
+                if (decoder) {
+                    asset(context, "decoder.mp4", 1540, "8f4a4257e3b48d4533bbc6040c2ea8c61d7d0685453fd696e4271959e245c4e3")
+                    report.putString("decoder", DecoderProbe.run(context, labels) { packedRgb ->
+                        rgb.clear()
+                        rgb.put(packedRgb)
+                        rgb.rewind()
+                        runTensors(env, session, rgb, shape)
+                    })
+                }
             }
         }
         report.putString("detector", "PASS")
@@ -108,39 +117,42 @@ internal object DetectorProbe {
 
     private fun evaluate(env: OrtEnvironment, session: OrtSession, rgb: ByteBuffer, shape: LongArray,
                          positive: InferenceFrameTransform? = null): String {
+        val output = checkNotNull(OnnxOutputContract.read(runTensors(env, session, rgb, shape)))
+        val transform = positive ?: checkNotNull(InferenceFrameTransform.create(SIDE, SIDE, 0, SIDE, SIDE))
+        val decoded = checkNotNull(LocalDetectionAdapter(SIDE, SIDE, output.capacity, labels)
+            .decode(transform, output.count, output.boxes, output.classes, output.scores))
+        check(output.capacity == MAX_CAPACITY && decoded.size == output.count.toInt())
+        if (positive == null) {
+            check(decoded.isEmpty())
+            return "${output.capacity},${output.count.toInt()},0"
+        }
+        // Broad manually selected torso point on the public fixture, not identity recognition.
+        val matched = decoded.filter { it.kind == DetectionKind.PERSON &&
+            it.box.left <= .45f && it.box.right >= .45f &&
+            it.box.top <= .4f && it.box.bottom >= .4f && it.confidence >= .75f }
+        val best = matched.maxOfOrNull { (it.confidence * 1000).toInt() } ?: 0
+        return "${output.capacity},${output.count.toInt()},0,${matched.size},${best}"
+    }
+
+    /** Validate native tensor metadata before copying, while Result still owns the buffers. */
+    private fun runTensors(env: OrtEnvironment, session: OrtSession, rgb: ByteBuffer,
+                           shape: LongArray): Map<String, OnnxFloatTensor> {
         OnnxTensor.createTensor(env, rgb, shape, OnnxJavaType.UINT8).use { input ->
             session.run(mapOf("inputs" to input)).use { result ->
                 val boxes = result.get("detection_boxes").orElseThrow() as OnnxTensor
                 val dims = boxes.info.shape
-                check(dims.size == 3 && dims[0] == 1L && dims[1] in 1L..MAX_CAPACITY.toLong() && dims[2] == 4L)
+                check(dims.size == 3 && dims[0] == 1L && dims[1] == MAX_CAPACITY.toLong() && dims[2] == 4L)
                 val capacity = dims[1].toInt()
-                val b = floats(boxes, dims, capacity * 4)
-                val classes = floats(result.get("detection_classes").orElseThrow() as OnnxTensor,
-                    longArrayOf(1, capacity.toLong()), capacity)
-                val scores = floats(result.get("detection_scores").orElseThrow() as OnnxTensor,
-                    longArrayOf(1, capacity.toLong()), capacity)
-                val n = floats(result.get("num_detections").orElseThrow() as OnnxTensor, longArrayOf(1), 1)[0]
-                check(n.isFinite() && n >= 0f && n <= capacity && n == n.toInt().toFloat())
-                val output = checkNotNull(OnnxOutputContract.read(mapOf(
-                    "detection_boxes" to OnnxFloatTensor(dims, b),
-                    "detection_classes" to OnnxFloatTensor(longArrayOf(1, capacity.toLong()), classes),
-                    "detection_scores" to OnnxFloatTensor(longArrayOf(1, capacity.toLong()), scores),
-                    "num_detections" to OnnxFloatTensor(longArrayOf(1), floatArrayOf(n))
-                )))
-                val transform = positive ?: checkNotNull(InferenceFrameTransform.create(SIDE, SIDE, 0, SIDE, SIDE))
-                val decoded = checkNotNull(LocalDetectionAdapter(SIDE, SIDE, capacity, labels)
-                    .decode(transform, output.count, output.boxes, output.classes, output.scores))
-                check(capacity == MAX_CAPACITY && decoded.size == n.toInt())
-                if (positive == null) {
-                    check(decoded.isEmpty())
-                    return "${capacity},${n.toInt()},0"
-                }
-                // A broad manually selected torso point on the public fixture, not identity recognition.
-                val matched = decoded.filter { it.kind == DetectionKind.PERSON &&
-                    it.box.left <= .45f && it.box.right >= .45f &&
-                    it.box.top <= .4f && it.box.bottom >= .4f && it.confidence >= .75f }
-                val best = matched.maxOfOrNull { (it.confidence * 1000).toInt() } ?: 0
-                return "${capacity},${n.toInt()},0,${matched.size},${best}"
+                val classesShape = longArrayOf(1, capacity.toLong())
+                return mapOf(
+                    "detection_boxes" to OnnxFloatTensor(dims.copyOf(), floats(boxes, dims, capacity * 4)),
+                    "detection_classes" to OnnxFloatTensor(classesShape, floats(
+                        result.get("detection_classes").orElseThrow() as OnnxTensor, classesShape, capacity)),
+                    "detection_scores" to OnnxFloatTensor(classesShape.copyOf(), floats(
+                        result.get("detection_scores").orElseThrow() as OnnxTensor, classesShape, capacity)),
+                    "num_detections" to OnnxFloatTensor(longArrayOf(1), floats(
+                        result.get("num_detections").orElseThrow() as OnnxTensor, longArrayOf(1), 1))
+                )
             }
         }
     }

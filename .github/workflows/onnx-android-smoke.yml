@@ -9,6 +9,15 @@ on:
       - 'core/src/main/kotlin/myicsee/core/LocalDetectionAdapter.kt'
       - 'core/src/main/kotlin/myicsee/core/InferenceFrameTransform.kt'
       - 'core/src/main/kotlin/myicsee/core/LocalPersonGate.kt'
+      - 'core/src/main/kotlin/myicsee/core/LocalYuvInference.kt'
+      - 'core/src/main/kotlin/myicsee/core/LocalInferenceBudget.kt'
+      - 'core/src/main/kotlin/myicsee/core/LocalDetectionSession.kt'
+      - 'core/src/main/kotlin/myicsee/core/DetectionZones.kt'
+      - 'core/src/main/kotlin/myicsee/core/Yuv420Rgb.kt'
+      - 'core/src/main/kotlin/myicsee/core/DecodedYuvLayout.kt'
+      - 'app/src/main/kotlin/myicsee/app/camera/DecoderYuvFrame.kt'
+      - 'tools/onnx-model-review/decoder_fixture.b64'
+      - 'scripts/test_decoder_report.py'
       - 'tools/onnx-android-review/build.gradle'
       - 'tools/onnx-android-review/settings.gradle'
       - 'tools/onnx-android-review/gradle.properties'
@@ -57,7 +66,9 @@ jobs:
       - name: Test bounded Maven retry policy
         run: python3 -m unittest discover -s scripts -p test_gradle_maven_retry.py -v
       - name: Test emulator supervision and result gate
-        run: python3 -m unittest discover -s scripts -p test_onnx_emulator.py -v
+        run: |
+          python3 -m unittest discover -s scripts -p test_onnx_emulator.py -v
+          python3 -m unittest discover -s scripts -p test_decoder_report.py -v
       - name: Audit actual debug runtime before loading JNI
         run: |
           set -euo pipefail
@@ -80,6 +91,8 @@ jobs:
             --location --max-redirs 3 --connect-timeout 10 --max-time 60 --max-filesize 791555 \
             --output tools/onnx-android-review/src/debug/assets/astronaut.png "$FIXTURE_URL"
           echo '88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5  tools/onnx-android-review/src/debug/assets/astronaut.png' | sha256sum -c
+          base64 --decode tools/onnx-model-review/decoder_fixture.b64 > tools/onnx-android-review/src/debug/assets/decoder.mp4
+          echo '8f4a4257e3b48d4533bbc6040c2ea8c61d7d0685453fd696e4271959e245c4e3  tools/onnx-android-review/src/debug/assets/decoder.mp4' | sha256sum -c
           bash scripts/gradle-maven-retry.sh --no-daemon -p tools/onnx-android-review assembleDebug
           apk=tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk
           test -f "$apk"
@@ -117,6 +130,9 @@ jobs:
               fixture = apk.getinfo('assets/astronaut.png')
               if fixture.file_size != 791555 or hashlib.sha256(apk.read(fixture)).hexdigest() != '88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5':
                   raise SystemExit('Packaged positive fixture changed')
+              video = apk.getinfo('assets/decoder.mp4')
+              if video.file_size != 1540 or hashlib.sha256(apk.read(video)).hexdigest() != '8f4a4257e3b48d4533bbc6040c2ea8c61d7d0685453fd696e4271959e245c4e3':
+                  raise SystemExit('Packaged decoder fixture changed')
           PY
       - name: Execute negative and public positive fixtures through shared Kotlin contract on API 30
         run: |
@@ -135,7 +151,7 @@ jobs:
           grep -Fx onnx-smoke "$reports/emulator-avds.txt"
           python3 scripts/onnx_emulator.py \
             tools/onnx-android-review/build/outputs/apk/debug/myicsee-onnx-android-review-debug.apk \
-            tools/onnx-android-review/build/reports/onnx-review --detector
+            tools/onnx-android-review/build/reports/onnx-review --detector --decoder
       - name: Upload text evidence only (no APK)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

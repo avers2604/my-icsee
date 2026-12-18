@@ -36,7 +36,9 @@ def wait_for_boot(poll, read_boot, timeout_s=360, clock=time.monotonic, pause=ti
     raise TimeoutError('Android emulator boot deadline exceeded')
 
 
-def verify_report(report, detector=False):
+def verify_report(report, detector=False, decoder=False):
+    if decoder and not detector:
+        raise ValueError('Decoder probe requires detector')
     lines = [line for line in report.splitlines()
              if line.startswith(('INSTRUMENTATION_RESULT:', 'INSTRUMENTATION_CODE:'))]
     expected = list(REQUIRED)
@@ -55,11 +57,25 @@ def verify_report(report, detector=False):
         if not 1 <= matched <= count <= 64 or not 750 <= score <= 1000:
             raise ValueError('Positive fixture outside acceptance limits')
         expected.append(matches[0])
+    if decoder:
+        prefix = 'INSTRUMENTATION_RESULT: decoder='
+        matches = [line for line in lines if line.startswith(prefix)]
+        if len(matches) != 1:
+            raise ValueError('Missing or duplicate decoder result')
+        match = re.fullmatch(r'3,3,([0-9]{1,5}),([0-9]{1,5})', matches[0][len(prefix):])
+        if not match:
+            raise ValueError('Invalid decoder result')
+        median, maximum = map(int, match.groups())
+        if not 0 <= median <= maximum <= 60000:
+            raise ValueError('Invalid decoder timing')
+        expected.append(matches[0])
     if sorted(lines) != sorted(expected):
         raise ValueError('Unexpected instrumentation result')
 
 
-def run_smoke(apk, reports, detector=False):
+def run_smoke(apk, reports, detector=False, decoder=False):
+    if decoder and not detector:
+        raise ValueError('Decoder probe requires detector')
     reports.mkdir(parents=True, exist_ok=True)
     sdk = Path(os.environ['ANDROID_HOME'])
     emulator = sdk / 'emulator/emulator'
@@ -93,11 +109,12 @@ def run_smoke(apk, reports, detector=False):
             with report.open('w') as output:
                 subprocess.run(device + ['shell', 'am', 'instrument', '-w', '-r',
                                           '-e', 'detector', 'true' if detector else 'false',
+                                          '-e', 'decoder', 'true' if decoder else 'false',
                                           'myicsee.onnxreview/myicsee.onnxreview.SmokeInstrumentation'],
                                stdout=output, stderr=subprocess.STDOUT, check=True, timeout=240 if detector else 90)
             result = report.read_text()
             print(result, end='')
-            verify_report(result, detector)
+            verify_report(result, detector, decoder)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -116,8 +133,9 @@ def main():
     parser.add_argument('apk', type=Path)
     parser.add_argument('reports', type=Path)
     parser.add_argument('--detector', action='store_true')
+    parser.add_argument('--decoder', action='store_true')
     args = parser.parse_args()
-    run_smoke(args.apk, args.reports, args.detector)
+    run_smoke(args.apk, args.reports, args.detector, args.decoder)
 
 
 if __name__ == '__main__':
