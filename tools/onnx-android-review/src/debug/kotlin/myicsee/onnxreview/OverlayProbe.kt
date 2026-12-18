@@ -46,13 +46,17 @@ internal object OverlayProbe {
             SystemClock.sleep(550)
             instrumentation.runOnMainSync { draw(false) }
             submit(1, present)
+            SystemClock.sleep(10)
             instrumentation.runOnMainSync {
                 draw(true)
-                // A queued old-lens observation must not survive restart.
+                // Queue while the main thread is occupied, then retire before the drain can run.
+                check(overlay.submit(1, SystemClock.elapsedRealtime(), present))
                 overlay.start(2)
                 overlay.geometry(mapping)
                 draw(false)
             }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { draw(false) }
             check(!overlay.submit(1, SystemClock.elapsedRealtime(), present))
             submit(2, present)
             instrumentation.runOnMainSync { draw(true) }
