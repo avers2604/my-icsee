@@ -13,6 +13,7 @@ on:
       - 'core/src/main/kotlin/myicsee/core/LocalInferenceBudget.kt'
       - 'core/src/main/kotlin/myicsee/core/LocalDetectionSession.kt'
       - 'core/src/main/kotlin/myicsee/core/DetectionZones.kt'
+      - 'core/src/main/kotlin/myicsee/core/ZoneEditorDraft.kt'
       - 'core/src/main/kotlin/myicsee/core/Yuv420Rgb.kt'
       - 'core/src/main/kotlin/myicsee/core/DecodedYuvLayout.kt'
       - 'app/src/main/kotlin/myicsee/app/camera/DecoderYuvFrame.kt'
