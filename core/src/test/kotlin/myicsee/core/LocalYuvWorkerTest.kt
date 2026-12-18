@@ -76,5 +76,28 @@ fun main() {
         worker.close()
         check(worker.awaitTermination(5000))
     }
+    val closeEntered = CountDownLatch(1)
+    val closeRelease = CountDownLatch(1)
+    val closing = LocalYuvWorker(2, 2, 1, mapOf(1 to "person"), now::get, {
+        closeEntered.countDown()
+        check(closeRelease.await(5, TimeUnit.SECONDS))
+        null
+    }, { results.add(it) })
+    try {
+        closing.start(1)
+        check(closing.submit(1, now.get(), transform,
+            Yuv420Plane(ByteBuffer.wrap(y), 2, 1), Yuv420Plane(ByteBuffer.wrap(uv), 1, 1),
+            Yuv420Plane(ByteBuffer.wrap(uv), 1, 1), YuvColor.BT601_LIMITED))
+        check(closeEntered.await(5, TimeUnit.SECONDS))
+        closing.close()
+        check(!closing.awaitTermination(10)) // native model still holds its resources
+        closeRelease.countDown()
+        check(closing.awaitTermination(5000))
+        check(results.isEmpty())
+    } finally {
+        closeRelease.countDown()
+        closing.close()
+        check(closing.awaitTermination(5000))
+    }
     println("Local YUV worker fixtures passed")
 }

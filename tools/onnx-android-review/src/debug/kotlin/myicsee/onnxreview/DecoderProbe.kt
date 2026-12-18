@@ -8,9 +8,12 @@ import android.media.MediaFormat
 import android.os.SystemClock
 import myicsee.app.camera.DecoderYuvFrame
 import myicsee.core.DecoderFrameLedger
-import myicsee.core.LocalYuvInference
+import myicsee.core.LocalObservationEnvelope
+import myicsee.core.LocalYuvWorker
 import myicsee.core.OnnxFloatTensor
 import myicsee.core.PersonState
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** Exact self-authored three-frame black AVC fixture, no real camera or network. */
 internal object DecoderProbe {
@@ -18,10 +21,11 @@ internal object DecoderProbe {
             runModel: (ByteArray) -> Map<String, OnnxFloatTensor>): String {
         // Local sample receipt time, independent of media PTS; not remote capture time.
         val ledger = DecoderFrameLedger()
-        val inference = LocalYuvInference(320, 320, 100, labels, SystemClock::elapsedRealtime) { rgb ->
+        val results = ArrayBlockingQueue<LocalObservationEnvelope>(1)
+        val worker = LocalYuvWorker(320, 320, 100, labels, SystemClock::elapsedRealtime, { rgb ->
             check(rgb.all { it == 0.toByte() })
             runModel(rgb)
-        }
+        }, { results.offer(it) })
         val extractor = MediaExtractor()
         try {
             context.assets.openFd("decoder.mp4").use { asset ->
@@ -40,7 +44,7 @@ internal object DecoderProbe {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 started = true
-                inference.start(1)
+                worker.start(1)
                 ledger.start(1)
                 var nextInputAt = SystemClock.elapsedRealtime()
                 val times = mutableListOf<Long>()
@@ -73,6 +77,8 @@ internal object DecoderProbe {
                     }
                     val index = codec.dequeueOutputBuffer(info, 10000L)
                     if (index < 0) continue
+                    var receipt: Long? = null
+                    var before = 0L
                     try {
                         outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
@@ -81,18 +87,23 @@ internal object DecoderProbe {
                                 SystemClock.elapsedRealtime()))
                             checkNotNull(codec.getOutputImage(index)).use { image ->
                                 check(image.width == 64 && image.height == 64)
-                                val before = SystemClock.elapsedRealtimeNanos()
+                                before = SystemClock.elapsedRealtimeNanos()
                                 val frame = checkNotNull(DecoderYuvFrame.borrow(
                                     image, codec.getOutputFormat(index), 0, 320, 320))
-                                val observation = frame.process(inference, 1, receivedMs)
-                                check(observation?.state == PersonState.ABSENT && observation.box == null)
-                                times.add((SystemClock.elapsedRealtimeNanos() - before) / 1000000L)
-                                // Allow the next sample only after the actual inference interval.
-                                nextInputAt = maxOf(nextInputAt, SystemClock.elapsedRealtime() + 300L)
+                                check(frame.submit(worker, 1, receivedMs))
+                                receipt = receivedMs
                             }
                         }
                     } finally {
                         codec.releaseOutputBuffer(index, false)
+                    }
+                    // Fixture only: wait after freeing codec storage. A live decoder must not wait here.
+                    if (receipt != null) {
+                        val envelope = checkNotNull(results.poll(2, TimeUnit.SECONDS))
+                        check(envelope.epoch == 1L && envelope.capturedMs == receipt)
+                        check(envelope.result.state == PersonState.ABSENT && envelope.result.box == null)
+                        times.add((SystemClock.elapsedRealtimeNanos() - before) / 1000000L)
+                        nextInputAt = maxOf(nextInputAt, SystemClock.elapsedRealtime() + 300L)
                     }
                 }
                 check(inputEnded && outputEnded && times.size == 3)
@@ -100,7 +111,7 @@ internal object DecoderProbe {
                 return "3,3,${sorted[1]},${sorted[2]}"
             } finally {
                 ledger.stop()
-                inference.stop()
+                worker.close()
                 try {
                     if (started) codec.stop()
                 } finally {
@@ -108,7 +119,29 @@ internal object DecoderProbe {
                 }
             }
         } finally {
-            extractor.release()
+            try {
+                extractor.release()
+            } finally {
+                // Isolated instrumentation is externally time-bounded by the host.
+                // Do not unwind into OrtSession.close while a native run is still active.
+                stopAndJoin(worker)
+            }
+        }
+    }
+
+    private fun stopAndJoin(worker: LocalYuvWorker) {
+        worker.close()
+        var interrupted = false
+        try {
+            while (true) {
+                try {
+                    if (worker.awaitTermination(1000)) return
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
         }
     }
 }
