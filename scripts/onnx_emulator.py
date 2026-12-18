@@ -58,6 +58,7 @@ def verify_report(report, detector=False, decoder=False):
             raise ValueError('Positive fixture outside acceptance limits')
         expected.append(matches[0])
     if decoder:
+        expected.append('INSTRUMENTATION_RESULT: overlay=PASS')
         prefix = 'INSTRUMENTATION_RESULT: decoder='
         matches = [line for line in lines if line.startswith(prefix)]
         if len(matches) != 1:

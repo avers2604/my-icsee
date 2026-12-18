@@ -67,6 +67,10 @@ class SmokeInstrumentation : Instrumentation() {
             }
             check(!decoder || detector)
             if (detector) DetectorProbe.run(targetContext, env, report, decoder)
+            if (decoder) {
+                OverlayProbe.run(this)
+                report.putString("overlay", "PASS")
+            }
             report.putString("permissions", "NONE")
             report.putString("components", "NONE")
             report.putString("telemetry", "DISABLED")
