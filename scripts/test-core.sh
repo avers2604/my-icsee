@@ -99,3 +99,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.Yuv420RgbTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalYuvInferenceTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalObservationDeliveryTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.DecodedYuvLayoutTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.LocalPreviewPolicyTestKt
