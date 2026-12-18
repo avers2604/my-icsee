@@ -16,7 +16,7 @@ def archive(entries):
 
 def elf(align=16384):
     ident = b'\x7fELF\x02\x01\x01' + b'\0' * 9
-    head = struct.pack('<16sHHIQQQIHHHHHH', ident, 3, 183, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0)
+    head = struct.pack('<16sHHIQQQIHHHHHH', ident, 3, 183, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
     load = struct.pack('<IIQQQQQQ', 1, 6, 0, 0, 0, 176, 4096, align)
     relro = struct.pack('<IIQQQQQQ', 0x6474e552, 4, 0, 0, 0, 176, 4096, 1)
     return head + load + relro
