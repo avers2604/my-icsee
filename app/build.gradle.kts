@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+val enablePreview = providers.gradleProperty("enablePreview").orNull == "true"
 val enableBenchmarks = providers.gradleProperty("enableBenchmarks").orNull == "true"
 android {
     namespace = "myicsee.app"
@@ -11,8 +12,19 @@ android {
         applicationId = "myicsee.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.2.0-beta.1"
+    }
+    // Explicit, side-by-side hardware test build. Never sign a release with a test key.
+    if (enablePreview) {
+        buildTypes.create("preview") {
+            initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".preview"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release")
+        }
     }
     if (enableBenchmarks) {
         buildTypes.create("benchmark") {
@@ -59,7 +71,12 @@ dependencies {
 tasks.register("writeRuntimeInventory") {
     group = "verification"
     val destination = layout.buildDirectory.file("reports/dependencies/runtime-maven.txt")
-    val variants = listOf("release", "debug") + if (enableBenchmarks) listOf("benchmark") else emptyList()
+    val variants = buildList {
+        add("release")
+        add("debug")
+        if (enableBenchmarks) add("benchmark")
+        if (enablePreview) add("preview")
+    }
     outputs.file(destination)
     variants.forEach { variant -> outputs.file(layout.buildDirectory.file("reports/dependencies/$variant-maven.txt")) }
     outputs.upToDateWhen { false }

@@ -41,6 +41,13 @@ internal class CameraProfile private constructor(
     fun secondLens(): CameraProfile? = if (!hasSecondLens()) null else
         CameraProfile(id, name, secondEndpoint, user, password, deviceService, secondToken)
 
+    fun renamed(value: String): CameraProfile? {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty() || !text(trimmed, 40)) return null
+        return CameraProfile(id, trimmed, endpoint, user, password, deviceService, profileToken,
+            firstSource, secondSource, secondEndpoint, secondToken)
+    }
+
     fun port(): Int = URI.create(endpoint).port.let { if (it < 0) 554 else it }
     fun host(): String = URI.create(endpoint).host
     override fun toString(): String = "CameraProfile(redacted)"

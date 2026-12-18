@@ -22,6 +22,10 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-Current status: pre-release development; Android compilation and 36 standalone core test programs passed in CI at 0bc39f99. The first resolved-runtime OSV audit found one Guava advisory; remediation is in progress and release remains gated on a successful new CI run and physical tests. No released APK.
+## Android 0.2.0 beta 1
+
+The Kotlin development branch includes camera cards, manual ONVIF and RTSP setup, a combined local event log, and direct navigation to an event day in the SD archive. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
+
+The optional preview APK has a separate application ID and test signing key. Hardware compatibility, physical acceptance and production signing are pending. On-device inference stays isolated from the shipping player.
 
 See [hardware acceptance plan](docs/HARDWARE-ACCEPTANCE.md) and [pre-release audit](docs/MOBILE-RELEASE-AUDIT-48.md).

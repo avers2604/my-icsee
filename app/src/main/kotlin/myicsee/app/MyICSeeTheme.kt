@@ -1,29 +1,56 @@
 package myicsee.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val Night = darkColorScheme(
-    primary=Color(0xFF9DCBFF),onPrimary=Color(0xFF00315C),
-    primaryContainer=Color(0xFF174B78),onPrimaryContainer=Color(0xFFD4E5FF),
-    secondary=Color(0xFF8FD4BF),onSecondary=Color(0xFF00382D),
-    secondaryContainer=Color(0xFF1A5144),onSecondaryContainer=Color(0xFFB5F1DE),
-    background=Color(0xFF101720),onBackground=Color(0xFFE2E9F2),
-    surface=Color(0xFF101720),onSurface=Color(0xFFE2E9F2),
-    surfaceVariant=Color(0xFF273441),onSurfaceVariant=Color(0xFFBCC9D6),
-    outline=Color(0xFF8995A3),surfaceContainer=Color(0xFF1A2530)
+    primary = Color(0xFF66E6C6), onPrimary = Color(0xFF042D28),
+    primaryContainer = Color(0xFF143D38), onPrimaryContainer = Color(0xFF92F0D8),
+    secondary = Color(0xFF9DC8FF), onSecondary = Color(0xFF002F58),
+    secondaryContainer = Color(0xFF203950), onSecondaryContainer = Color(0xFFCCE4FF),
+    background = Color(0xFF0A1019), onBackground = Color(0xFFF0F5FB),
+    surface = Color(0xFF131D2A), onSurface = Color(0xFFF0F5FB),
+    surfaceVariant = Color(0xFF213042), onSurfaceVariant = Color(0xFFADBDCF),
+    surfaceContainerLowest = Color(0xFF090F17), surfaceContainerLow = Color(0xFF111A26),
+    surfaceContainer = Color(0xFF162231), surfaceContainerHigh = Color(0xFF1E2B3C),
+    surfaceContainerHighest = Color(0xFF273749), outline = Color(0xFF8495A8),
+    outlineVariant = Color(0xFF2A3849), error = Color(0xFFFFB4AE)
 )
 private val Day = lightColorScheme(
-    primary=Color(0xFF205D99),onPrimary=Color.White,
-    primaryContainer=Color(0xFFD4E5FF),onPrimaryContainer=Color(0xFF08315A),
-    secondary=Color(0xFF146858),onSecondary=Color.White,
-    secondaryContainer=Color(0xFFB5F1DE),onSecondaryContainer=Color(0xFF00382D),
-    background=Color(0xFFF6F8FC),onBackground=Color(0xFF182330),
-    surface=Color(0xFFF6F8FC),onSurface=Color(0xFF182330),
-    surfaceVariant=Color(0xFFDFE6EF),onSurfaceVariant=Color(0xFF414D5B),
-    outline=Color(0xFF717D8B),surfaceContainer=Color(0xFFE9EFF7)
+    primary = Color(0xFF006B5A), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCEF5E9), onPrimaryContainer = Color(0xFF005344),
+    secondary = Color(0xFF275E99), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDFEDFF), onSecondaryContainer = Color(0xFF123D6C),
+    background = Color(0xFFF1F5F8), onBackground = Color(0xFF11202F),
+    surface = Color.White, onSurface = Color(0xFF11202F),
+    surfaceVariant = Color(0xFFEBF1F6), onSurfaceVariant = Color(0xFF506276),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FBFD),
+    surfaceContainer = Color(0xFFF4F8FA), surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFE1EAF1), outline = Color(0xFF708196),
+    outlineVariant = Color(0xFFDAE4ED)
 )
-@Composable internal fun MyICSeeTheme(dark:Boolean,content:@Composable ()->Unit){
-    MaterialTheme(colorScheme=if(dark)Night else Day,content=content)
+private val type = Typography(
+    headlineLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 31.sp, lineHeight = 38.sp, letterSpacing = (-0.8).sp),
+    headlineSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 23.sp, lineHeight = 30.sp, letterSpacing = (-0.4).sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+)
+
+@Composable
+internal fun MyICSeeTheme(dark: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = if (dark) Night else Day,
+        typography = type,
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(22.dp), extraLarge = RoundedCornerShape(28.dp)
+        ),
+        content = content
+    )
 }

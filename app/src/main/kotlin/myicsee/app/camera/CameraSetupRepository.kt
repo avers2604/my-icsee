@@ -72,8 +72,19 @@ internal class CameraSetupRepository(context: Context) : CameraSetupPort {
     override suspend fun saved(): List<SavedCamera> = withContext(Dispatchers.IO) {
         vault.ids().map { id ->
             val record = vault.read(id)
-            SavedCamera(id, record?.name, record?.host(), record?.hasSecondLens() == true)
+            SavedCamera(id, record?.name, record?.host(), record?.hasSecondLens() == true, record?.hasOnvif() == true)
         }
+    }
+
+    override suspend fun saveStream(address: String, name: String, user: String, password: String): Boolean =
+        runner.execute { lease ->
+            val record = ManualConnection.profile(address, name, user, password) ?: return@execute false
+            runner.commit(lease) { vault.save(record) }
+        }
+
+    override suspend fun rename(id: String, name: String): Boolean = runner.execute { lease ->
+        val updated = vault.read(id)?.renamed(name) ?: return@execute false
+        runner.commit(lease) { vault.save(updated) }
     }
 
     override suspend fun delete(id: String): Boolean = runner.execute { lease -> runner.commit(lease) { vault.delete(id) } }

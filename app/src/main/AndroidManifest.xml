@@ -7,9 +7,9 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <application android:allowBackup="false" android:fullBackupContent="@xml/no_backup" android:dataExtractionRules="@xml/no_data_transfer" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:allowBackup="false" android:fullBackupContent="@xml/no_backup" android:dataExtractionRules="@xml/no_data_transfer" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/CameraTheme">
         <service android:name=".camera.CameraObservationService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
-        <activity android:name=".camera.CameraPreviewActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" android:theme="@android:style/Theme.Material.NoActionBar"/>
+        <activity android:name=".camera.CameraPreviewActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" android:theme="@style/CameraTheme"/>
         <activity android:name=".camera.HevcDiagnosticActivity" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

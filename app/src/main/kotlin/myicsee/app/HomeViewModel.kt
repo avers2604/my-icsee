@@ -44,7 +44,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun navigate(page: Int) {
-        if (gate.isRunning() && !mutableState.value.busy && page in 0..2) {
+        if (gate.isRunning() && !mutableState.value.busy && page in 0..3) {
             mutableState.value = mutableState.value.copy(page=page,message=0)
         }
     }
@@ -104,6 +104,20 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     suspend fun save(ticket: HomeOperationGate.Ticket,candidate: Candidate,name: String,user: String,password: String,token: String,second: String?): Boolean {
         ensureCurrent(ticket)
         val result=repository.save(candidate,name,user,password,token,second)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun saveStream(ticket: HomeOperationGate.Ticket, address: String, name: String, user: String, password: String): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.saveStream(address, name, user, password)
+        ensureCurrent(ticket)
+        return result
+    }
+
+    suspend fun rename(ticket: HomeOperationGate.Ticket, id: String, name: String): Boolean {
+        ensureCurrent(ticket)
+        val result = repository.rename(id, name)
         ensureCurrent(ticket)
         return result
     }
