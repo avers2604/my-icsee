@@ -47,11 +47,13 @@ object Yuv420Rgb {
             !y.fits(width, height, output) || !u.fits(cw, ch, output) || !v.fits(cw, ch, output)) return false
         val rw = if (transform.rotation % 180 == 0) width else height
         val rh = if (transform.rotation % 180 == 0) height else width
+        // Each output column uses the same source coordinate in every row.
+        val columns = IntArray(transform.contentWidth) { x -> ((2 * x + 1) * rw) / (2 * transform.contentWidth) }
         output.fill(padding)
         for (dy in 0 until transform.contentHeight) {
             val ry = ((2 * dy + 1) * rh) / (2 * transform.contentHeight)
-            for (dx in 0 until transform.contentWidth) {
-                val rx = ((2 * dx + 1) * rw) / (2 * transform.contentWidth)
+            var at = ((dy + transform.padTop) * transform.modelWidth + transform.padLeft) * 3
+            for (rx in columns) {
                 val sx: Int
                 val sy: Int
                 when (transform.rotation) {
@@ -63,10 +65,10 @@ object Yuv420Rgb {
                 val luma = (y.sample(sx, sy) - color.offset) * color.luma
                 val cb = u.sample(sx / 2, sy / 2) - 128
                 val cr = v.sample(sx / 2, sy / 2) - 128
-                val at = ((dy + transform.padTop) * transform.modelWidth + dx + transform.padLeft) * 3
                 output[at] = channel(luma + color.redV * cr)
                 output[at + 1] = channel(luma + color.greenU * cb + color.greenV * cr)
                 output[at + 2] = channel(luma + color.blueU * cb)
+                at += 3
             }
         }
         return true
