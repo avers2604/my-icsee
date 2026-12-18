@@ -7,9 +7,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import myicsee.app.camera.DecoderYuvFrame
-import myicsee.core.DecoderFrameLedger
+import myicsee.core.LocalAnalysisSession
 import myicsee.core.LocalObservationEnvelope
-import myicsee.core.LocalYuvWorker
 import myicsee.core.OnnxFloatTensor
 import myicsee.core.PersonState
 import java.util.concurrent.ArrayBlockingQueue
@@ -20,9 +19,8 @@ internal object DecoderProbe {
     fun run(context: Context, labels: Map<Int, String>,
             runModel: (ByteArray) -> Map<String, OnnxFloatTensor>): String {
         // Local sample receipt time, independent of media PTS; not remote capture time.
-        val ledger = DecoderFrameLedger()
         val results = ArrayBlockingQueue<LocalObservationEnvelope>(1)
-        val worker = LocalYuvWorker(320, 320, 100, labels, SystemClock::elapsedRealtime, { rgb ->
+        val analysis = LocalAnalysisSession(320, 320, 100, labels, SystemClock::elapsedRealtime, { rgb ->
             check(rgb.all { it == 0.toByte() })
             runModel(rgb)
         }, { results.offer(it) })
@@ -44,8 +42,7 @@ internal object DecoderProbe {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 started = true
-                worker.start(1)
-                ledger.start(1)
+                analysis.start(1)
                 var nextInputAt = SystemClock.elapsedRealtime()
                 val times = mutableListOf<Long>()
                 var inputEnded = false
@@ -66,7 +63,7 @@ internal object DecoderProbe {
                                 check(size in 1..buffer.capacity() && extractor.sampleTime >= 0)
                                 val receivedMs = SystemClock.elapsedRealtime()
                                 val pts = extractor.sampleTime
-                                check(ledger.record(1, pts, receivedMs, receivedMs))
+                                check(analysis.input(1, pts, receivedMs))
                                 codec.queueInputBuffer(index, 0, size, pts, 0)
                                 extractor.advance()
                                 // Pace the synthetic source so the inference admission policy is exercised
@@ -83,15 +80,15 @@ internal object DecoderProbe {
                         outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             check(times.size < 3 && info.presentationTimeUs == times.size * 500000L)
-                            val receivedMs = checkNotNull(ledger.consume(1, info.presentationTimeUs,
-                                SystemClock.elapsedRealtime()))
-                            checkNotNull(codec.getOutputImage(index)).use { image ->
-                                check(image.width == 64 && image.height == 64)
-                                before = SystemClock.elapsedRealtimeNanos()
-                                check(DecoderYuvFrame.submitOrReject(worker, 1, receivedMs,
-                                    image, codec.getOutputFormat(index), 0, 320, 320))
-                                receipt = receivedMs
-                            }
+                            before = SystemClock.elapsedRealtimeNanos()
+                            check(analysis.output(1, info.presentationTimeUs) { worker, receivedMs ->
+                                checkNotNull(codec.getOutputImage(index)).use { image ->
+                                    check(image.width == 64 && image.height == 64)
+                                    receipt = receivedMs
+                                    DecoderYuvFrame.submitOrReject(worker, 1, receivedMs,
+                                        image, codec.getOutputFormat(index), 0, 320, 320)
+                                }
+                            })
                         }
                     } finally {
                         codec.releaseOutputBuffer(index, false)
@@ -108,15 +105,17 @@ internal object DecoderProbe {
                 check(inputEnded && outputEnded && times.size == 3)
                 // Independently exercise known-receipt missing image failure, not a fourth decoded frame.
                 val missingAt = SystemClock.elapsedRealtime()
-                check(!DecoderYuvFrame.submitOrReject(worker, 1, missingAt, null, null, 0, 320, 320))
+                check(analysis.input(1, 1500000L, missingAt))
+                check(!analysis.output(1, 1500000L) { worker, receivedMs ->
+                    DecoderYuvFrame.submitOrReject(worker, 1, receivedMs, null, null, 0, 320, 320)
+                })
                 val missing = checkNotNull(results.poll(2, TimeUnit.SECONDS))
                 check(missing.epoch == 1L && missing.capturedMs == missingAt)
                 check(missing.result.state == PersonState.UNAVAILABLE && missing.result.box == null)
                 val sorted = times.sorted()
                 return "3,3,${sorted[1]},${sorted[2]}"
             } finally {
-                ledger.stop()
-                worker.close()
+                analysis.close()
                 try {
                     if (started) codec.stop()
                 } finally {
@@ -129,18 +128,18 @@ internal object DecoderProbe {
             } finally {
                 // Isolated instrumentation is externally time-bounded by the host.
                 // Do not unwind into OrtSession.close while a native run is still active.
-                stopAndJoin(worker)
+                stopAndJoin(analysis)
             }
         }
     }
 
-    private fun stopAndJoin(worker: LocalYuvWorker) {
-        worker.close()
+    private fun stopAndJoin(analysis: LocalAnalysisSession) {
+        analysis.close()
         var interrupted = false
         try {
             while (true) {
                 try {
-                    if (worker.awaitTermination(1000)) return
+                    if (analysis.awaitTermination(1000)) return
                 } catch (_: InterruptedException) {
                     interrupted = true
                 }
