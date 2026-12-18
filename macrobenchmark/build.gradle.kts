@@ -30,6 +30,11 @@ androidComponents {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    constraints {
+        implementation("com.squareup.wire:wire-runtime:6.4.5") {
+            because("Use patched Wire for the benchmark-only Perfetto trace adapters")
+        }
+    }
     implementation(libs.benchmark.macro.junit4)
     implementation(libs.androidx.test.runner)
     implementation(libs.androidx.test.junit)

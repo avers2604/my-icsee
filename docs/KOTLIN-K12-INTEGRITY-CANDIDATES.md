@@ -16,3 +16,25 @@ Sources: https://osv.dev/vulnerability/GHSA-7xpr-hc2w-34m9 ; https://osv.dev/vul
 
 ## Verification
 Local RED: missing module. GREEN: all six Python unittest cases passed; actual local Git blobs implementation 2396baf59d2cd00c9163e19c95338d0b89586a07 and tests b0827b2c4b331e2345b66e3979ad7f3caf5f4094. Checks include exact per-variant lock coverage, version drift, unknown configurations, invalid or multiple checksums, trust bypass and DTD rejection. No Gradle/SDK locally, no real generated candidate yet; actual workflow and artifact availability pending. Normal build versions, permissions, main and test/first-apk unchanged. No APK assembled.
+
+## Benchmark dependency follow-up for 0.2.0 beta 1
+
+AndroidX `benchmark-common` and `benchmark-macro` 1.3.4 both request Wire 4.9.7.
+A constraint in the optional instrumentation module now resolves `wire-runtime` and
+`wire-runtime-jvm` to 6.4.5. The app has no Wire dependency. The audit still checks both
+graphs independently without exclusions.
+
+With JDK 17 and Gradle 8.9, the benchmark target and instrumentation Kotlin sources
+compiled, manifest isolation passed, and the 46-coordinate instrumentation inventory
+returned zero OSV matches. A local JVM linkage probe resolved all 48 distinct Wire members
+referenced by the AndroidX benchmark bytecode. The generated Perfetto adapter also
+encoded and decoded a synthetic trace with two packets. An on-device benchmark remains
+unverified.
+
+Recheck the selection and audit after any benchmark dependency change.
+
+```sh
+gradle -PenableBenchmarks=true :macrobenchmark:dependencyInsight --configuration benchmarkRuntimeClasspath --dependency com.squareup.wire
+gradle -PenableBenchmarks=true :app:compileBenchmarkKotlin :macrobenchmark:compileBenchmarkKotlin :macrobenchmark:writeBenchmarkInventory
+python3 scripts/audit_runtime_deps.py macrobenchmark/build/reports/dependencies/benchmark-test-maven.txt
+```
