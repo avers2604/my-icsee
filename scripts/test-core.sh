@@ -102,3 +102,4 @@ java -cp "$tmp/core-test.jar" myicsee.core.DecodedYuvLayoutTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalPreviewPolicyTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.YuvParityTestKt
 java -cp "$tmp/core-test.jar" myicsee.core.LocalObservationMailboxTestKt
+java -cp "$tmp/core-test.jar" myicsee.core.DecoderFrameLedgerTestKt
