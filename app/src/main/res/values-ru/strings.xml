@@ -2,8 +2,18 @@
     <string name="app_name">My iCSee</string>
     <string name="discover">Найти камеры</string>
     <string name="scanning">Поиск в локальной сети Wi-Fi…</string>
-    <string name="empty">Камеры не найдены. Проверьте, что телефон и камеры подключены к одной сети Wi-Fi.</string>
-    <string name="error">Ошибка поиска. Проверьте Wi-Fi и повторите попытку.</string>
+    <string name="empty">Камеры не ответили. Проверьте, включён ли ONVIF и видят ли устройства друг друга в этой сети. Можно ввести адрес ниже.</string>
+    <string name="error">Не удалось запустить поиск. Проверьте доступ приложения к локальной сети.</string>
+    <string name="discovery_no_lan">Подключите телефон к Wi-Fi камеры и повторите поиск.</string>
+    <string name="discovery_vpn_lan">Нет доступа к Wi-Fi при включённом VPN. Проверьте подключение и разрешите доступ к локальной сети в настройках VPN.</string>
+    <string name="discovery_no_ipv4">Не найден локальный адрес IPv4. Переподключитесь к домашней сети Wi-Fi.</string>
+    <string name="discovery_ambiguous">Доступно несколько локальных сетей. Оставьте подключённой только сеть камеры и повторите поиск.</string>
+    <string name="discovery_changed">Во время поиска сеть изменилась. Подключитесь к сети камеры и повторите поиск.</string>
+    <string name="discovery_denied">Нет доступа к локальной сети. Проверьте сетевые разрешения My iCSee в настройках телефона.</string>
+    <string name="discovery_socket">Не удалось отправить или получить запрос ONVIF. Проверьте подключение к Wi-Fi и повторите поиск.</string>
+    <string name="discovery_vpn_socket">Не удалось открыть прямое соединение по Wi-Fi. Разрешите локальную сеть в настройках VPN или добавьте My iCSee в исключения.</string>
+    <string name="discovery_vpn_empty">Камеры не ответили. Проверьте доступ к локальной сети в настройках VPN и включите ONVIF на камере. Можно ввести адрес ниже.</string>
+    <string name="discovery_unrecognized">Получены ответы без подходящего адреса ONVIF. Укажите адрес камеры и порт ONVIF ниже.</string>
     <string name="found">Найденные устройства (без авторизации)</string>
 
     <string name="saved_cameras">Мои камеры</string>

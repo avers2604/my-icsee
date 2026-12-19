@@ -29,7 +29,7 @@
     <string name="feed_view">Go to cameras</string>
     <string name="nav_back">Back</string>
     <string name="find_lan">Find on Wi-Fi</string>
-    <string name="find_hint">Connect the phone and camera to the same network. ONVIF discovery needs no password.</string>
+    <string name="find_hint">Connect the phone and camera to the same network. With a VPN on, the app uses direct Wi-Fi if the VPN allows it.</string>
     <string name="manual_title">Enter address</string>
     <string name="manual_hint">Enter the private IPv4 address and ONVIF port, or the full service URL.</string>
     <string name="manual_stream_hint">Use a stream URL without credentials or query parameters. For ONVIF controls, choose ONVIF.</string>

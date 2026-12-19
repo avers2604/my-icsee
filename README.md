@@ -22,7 +22,9 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 2
+## Android 0.2.0 beta 3
+
+Wi-Fi discovery now checks for an available direct local network when Android uses a VPN or mobile data by default. Camera connections use the same local network selection rules. VPN policies can still block direct access. The optional Wi-Fi preview installs alongside earlier builds. The [quick start](docs/ANDROID-0.2.md) covers setup, troubleshooting and the simulated network tests.
 
 The Kotlin development branch includes Material 3 camera cards and appearance settings, manual ONVIF and RTSP setup, and a local event log linked to the SD archive. Compatible cameras handle human detection and motor tracking. The app reads back each confirmed change, groups camera-reported human events locally, and limits duplicate alerts. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
 

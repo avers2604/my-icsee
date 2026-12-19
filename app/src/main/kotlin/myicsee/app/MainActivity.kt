@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CardPreviewView
+import myicsee.app.camera.DiscoveryFailure
 import myicsee.app.camera.HevcDiagnosticActivity
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.TrackingSheet
@@ -314,6 +315,8 @@ private class CameraPage(
                 e: CancellationException,
             ) {
                 throw e
+            } catch (failure: DiscoveryFailure) {
+                model.report(ticket, failure.messageRes)
             } catch (_: Exception) {
                 model.report(ticket, error)
             } finally {

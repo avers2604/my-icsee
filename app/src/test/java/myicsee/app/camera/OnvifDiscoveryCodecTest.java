@@ -39,4 +39,35 @@ public class OnvifDiscoveryCodecTest {
         assertTrue(xml.contains(id));assertTrue(xml.contains("dn:NetworkVideoTransmitter"));
         assertTrue(xml.contains(OnvifDiscoveryCodec.DISC+"/Probe"));
     }
+
+    @Test public void typedDeviceProbeAndIndependentCorrelation() throws Exception {
+        String second = OnvifDiscoveryCodec.messageId();
+        String request = new String(OnvifDiscoveryCodec.deviceProbe(second), StandardCharsets.UTF_8);
+        assertTrue(request.contains("xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\""));
+        assertTrue(request.contains("<d:Types>tds:Device</d:Types>"));
+        assertTrue(request.contains(second));
+        assertFalse(request.contains("NetworkVideoTransmitter"));
+        String endpoint = "http://192.168.1.9:8899/onvif/device_service";
+        byte[] xml = response(second, endpoint).getBytes(StandardCharsets.UTF_8);
+        Set<String> sent = new HashSet<>(Collections.singleton(id));
+        InetAddress sender = InetAddress.getByName("192.168.1.9");
+        assertTrue(OnvifDiscoveryCodec.parseReplies(xml, xml.length, sent, sender).isEmpty());
+        sent.add(second);
+        assertEquals(Collections.singletonList(endpoint),
+                OnvifDiscoveryCodec.parseReplies(xml, xml.length, sent, sender));
+        assertTrue(OnvifDiscoveryCodec.parseReplies(xml, xml.length, sent,
+                InetAddress.getByName("192.168.1.10")).isEmpty());
+    }
+
+    @Test public void acceptsConsistentAddressingAndBoundedEncodingVariants() throws Exception {
+        String endpoint = "http://192.168.1.9:8899/onvif/device_service";
+        String xml = response(id, endpoint).replace(OnvifDiscoveryCodec.ADDR, OnvifDiscoveryCodec.ADDR_2005);
+        assertEquals(Collections.singletonList(endpoint), parse("\uFEFF" + xml + "\0"));
+        assertTrue(parse(xml + "\0\0").isEmpty());
+        assertTrue(parse(xml.replace("8899", "88\099")).isEmpty());
+        assertTrue(parse(xml.replace("<a:Action>", "<a:Action xmlns:a=\"" +
+                OnvifDiscoveryCodec.ADDR + "\">")).isEmpty());
+        assertTrue(parse(xml.replace(id, OnvifDiscoveryCodec.messageId())).isEmpty());
+        assertTrue(parse(xml.replace("/ProbeMatches</a:Action>", "/Hello</a:Action>")).isEmpty());
+    }
 }

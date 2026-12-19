@@ -2,8 +2,18 @@
     <string name="app_name">My iCSee</string>
     <string name="discover">Find cameras</string>
     <string name="scanning">Searching local Wi-Fi…</string>
-    <string name="empty">No cameras found. Check that the phone and cameras share Wi-Fi.</string>
-    <string name="error">Discovery failed. Check Wi-Fi and try again.</string>
+    <string name="empty">No camera replied. Check ONVIF and device isolation on this network, or enter the address below.</string>
+    <string name="error">Could not start discovery. Check local network access for this app.</string>
+    <string name="discovery_no_lan">Join the camera Wi-Fi network and try again.</string>
+    <string name="discovery_vpn_lan">Wi-Fi is unavailable with the VPN active. Check Wi-Fi and allow local network access in the VPN settings.</string>
+    <string name="discovery_no_ipv4">No private IPv4 address. Reconnect to your home Wi-Fi.</string>
+    <string name="discovery_ambiguous">Multiple local networks available. Stay connected only to the camera network and try again.</string>
+    <string name="discovery_changed">The network changed during discovery. Rejoin the camera network and try again.</string>
+    <string name="discovery_denied">Local network access denied. Check network permissions for My iCSee in phone settings.</string>
+    <string name="discovery_socket">Could not send or receive ONVIF traffic. Check Wi-Fi and try again.</string>
+    <string name="discovery_vpn_socket">Could not open a direct Wi-Fi connection. Allow LAN access in the VPN settings or exclude My iCSee from the VPN.</string>
+    <string name="discovery_vpn_empty">No camera replied. Check LAN access in the VPN settings and enable ONVIF on the camera, or enter the address below.</string>
+    <string name="discovery_unrecognized">Replies contained no usable ONVIF address. Enter the camera address and ONVIF port below.</string>
     <string name="found">Discovered endpoints (not authenticated)</string>
 
     <string name="saved_cameras">My cameras</string>
