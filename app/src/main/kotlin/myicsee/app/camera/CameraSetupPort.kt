@@ -4,6 +4,7 @@ internal data class Candidate(
     val host: String,
     val service: String,
     val networkHandle: Long? = null,
+    val needsConfirmation: Boolean = false,
 ) {
     val needsPort get() = service.isEmpty()
 }
@@ -14,6 +15,7 @@ internal data class CameraSearch(
     val vpn: Boolean,
     val xmSent: Boolean,
     val onvifSent: Boolean,
+    val systemRoute: Boolean = false,
 )
 
 internal data class StreamChoice(

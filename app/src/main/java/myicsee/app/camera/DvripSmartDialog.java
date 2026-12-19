@@ -9,7 +9,7 @@ import myicsee.app.R;
 /** Explicit foreground DVRIP smart inspection, one optional typed tracking change. */
 final class DvripSmartDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
-    private AlertDialog dialog;private EditText user,password;
+    private AlertDialog dialog;private ControlFields fields;
     private boolean compatibilityMode;
     private volatile DvripLightingClient client;private volatile boolean closed;
     DvripSmartDialog(Activity activity,CameraProfile camera){this.activity=activity;this.camera=camera;}
@@ -20,27 +20,21 @@ final class DvripSmartDialog implements AutoCloseable {
         if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.smart_title);}
-    private EditText field(LinearLayout form,int hint,boolean secret,String initial){
-        EditText f=new EditText(activity);f.setSingleLine(true);f.setSaveEnabled(false);
-        f.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
-        f.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        f.setHint(hint);f.setText(initial);form.addView(f);return f;
-    }
     void show(){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
-        user=field(form,R.string.camera_user,false,camera.user);
-        password=field(form,R.string.camera_password,true,camera.password);
+        fields=new ControlFields(activity,camera,CameraVault.controlLogin(activity,camera));form.addView(fields);
+        ScrollView scroll=new ScrollView(activity);scroll.addView(form);
         CheckBox compatibility=new CheckBox(activity);compatibility.setText(R.string.dvrip_compat_mode);form.addView(compatibility);
-        replace(builder().setMessage(activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(form)
+        replace(builder().setMessage(activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(scroll)
             .setPositiveButton(R.string.smart_read,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;
-            String u=user.getText().toString(),p=password.getText().toString();
-            if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
+            if(!fields.ready())return;
+            String u=fields.user(),p=fields.password();
+            boolean remember=fields.remember();
             compatibilityMode=compatibility.isChecked();clearFields();working();
-            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,compatibilityMode);client=current;current.rememberOnSuccess(remember);
             new Thread(()->{
                 try{
                     if(closed)return;
@@ -154,10 +148,7 @@ final class DvripSmartDialog implements AutoCloseable {
         activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
     }
     private void message(int text){replace(builder().setMessage(text).setPositiveButton(android.R.string.ok,null).create());}
-    private void clearFields(){
-        if(user!=null){user.setText("");user=null;}
-        if(password!=null){password.setText("");password=null;}
-    }
+    private void clearFields(){if(fields!=null){fields.clear();fields=null;}}
     @Override public void close(){
         closed=true;clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}

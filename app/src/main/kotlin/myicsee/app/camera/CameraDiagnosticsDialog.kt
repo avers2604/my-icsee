@@ -82,7 +82,8 @@ internal class CameraDiagnosticsDialog(
             try {
                 cameraRequest {
                     if (closed) return@Thread
-                    val value = current.inspectDiagnostic(camera.user, camera.password, group)
+                    val login = CameraVault.controlLogin(activity, camera)
+                    val value = current.inspectDiagnostic(login.user, login.password, group)
                     activity.runOnUiThread { if (!closed && !activity.isFinishing) Report(group, value).display() }
                 }
             } catch (e: java.io.IOException) {
@@ -344,7 +345,8 @@ internal class CameraDiagnosticsDialog(
                 try {
                     cameraRequest {
                         if (closed) return@Thread
-                        val change = current.setSmart(camera.user, camera.password, field, expected, target)
+                        val login = CameraVault.controlLogin(activity, camera)
+                        val change = current.setSmart(login.user, login.password, field, expected, target)
                         val id =
                             when (change) {
                                 DvripLightingClient.Change.VERIFIED -> R.string.smart_verified

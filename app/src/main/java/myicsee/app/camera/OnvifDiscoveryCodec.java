@@ -64,6 +64,9 @@ final class OnvifDiscoveryCodec {
         return parseReplies(packet,length,issued,sender,null);
     }
     static List<String> parseReplies(byte[] packet,int length,Set<String> issued,InetAddress sender,String generalId){
+        return parseReplies(packet,length,issued,sender,generalId,null);
+    }
+    static List<String> parseReplies(byte[] packet,int length,Set<String> issued,InetAddress sender,String generalId,Set<String> hints){
         if(packet==null||length<1||length>MAX_PACKET||length>packet.length||issued==null||issued.isEmpty()||!ConnectLan.privateV4(sender))
             return Collections.emptyList();
         try{
@@ -86,6 +89,9 @@ final class OnvifDiscoveryCodec {
             if(generalId!=null&&generalId.equals(handler.relationId))
                 handler.endpoints.removeIf(endpoint -> !URI.create(endpoint).getRawPath()
                     .toLowerCase(Locale.ROOT).matches("/onvif([/_].*)?"));
+            // Some devices return a hostname, stale IP or no XAddr. Only expose the actual
+            // source as an unverified hint, never a service URL or an automatic login target.
+            if(hints!=null&&handler.endpoints.isEmpty()&&handler.cameraHint)hints.add(sender.getHostAddress());
             return new ArrayList<>(handler.endpoints);
         }catch(Exception invalid){return Collections.emptyList();}
     }
@@ -93,7 +99,7 @@ final class OnvifDiscoveryCodec {
         final Set<String> expected;final InetAddress sender;
         final Set<String> endpoints=new LinkedHashSet<>();
         final List<String> path=new ArrayList<>();
-        StringBuilder text;String capture,addressing,relationId;int elements,relations,actions;boolean related,action;
+        StringBuilder text;String capture,addressing,relationId;int elements,relations,actions;boolean related,action,cameraHint;
         Handler(Set<String> expected,InetAddress sender){this.expected=expected;this.sender=sender;}
         String node(String ns,String name){return ns+"#"+name;}
         boolean is(String... nodes){return path.equals(Arrays.asList(nodes));}
@@ -108,6 +114,7 @@ final class OnvifDiscoveryCodec {
                 else if(name.equals("Action"))capture="action";
             }
             else if(is(node(SOAP,"Envelope"),node(SOAP,"Body"),node(DISC,"ProbeMatches"),node(DISC,"ProbeMatch"),node(DISC,"XAddrs")))capture="addresses";
+            else if(is(node(SOAP,"Envelope"),node(SOAP,"Body"),node(DISC,"ProbeMatches"),node(DISC,"ProbeMatch"),node(DISC,"Scopes")))capture="scopes";
             if(capture!=null)text=new StringBuilder();
         }
         @Override public void characters(char[] ch,int start,int length)throws SAXException{
@@ -121,6 +128,12 @@ final class OnvifDiscoveryCodec {
                 if("relation".equals(capture)){relations++;relationId=value;related=expected.contains(value);}
                 else if("action".equals(capture)){actions++;action=(DISC+"/ProbeMatches").equals(value);}
                 else for(String part:value.split("\\s+")){
+                    if("scopes".equals(capture)){
+                        if(part.startsWith("onvif://www.onvif.org/type/video_encoder")||
+                            part.startsWith("onvif://www.onvif.org/type/NetworkVideoTransmitter"))cameraHint=true;
+                        continue;
+                    }
+                    if(part.length()<=512&&part.matches("(?i)https?://[a-z0-9._:-]+/onvif(/device_service)?/?"))cameraHint=true;
                     String valid=endpoint(part,sender);
                     if(valid!=null&&endpoints.size()<8)endpoints.add(valid);
                 }

@@ -140,9 +140,10 @@ internal class CameraObservationService : Service() {
                     return
                 }
                 val alerts = CameraEventNotifications(this)
+                val login = CameraVault.controlLogin(this, camera)
                 client.monitorAlarms(
-                    camera.user,
-                    camera.password,
+                    login.user,
+                    login.password,
                     ObservationPolicy.DURATION_SECONDS,
                     object : DvripLightingClient.AlarmListener {
                         override fun ready() {

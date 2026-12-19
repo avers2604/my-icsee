@@ -1,5 +1,6 @@
 package myicsee.app.camera;
 
+import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
@@ -11,13 +12,47 @@ import myicsee.app.R;
 /** Direct camera sockets only. Android and the VPN retain control over access to each network. */
 final class CameraLan {
     final Network network;
-    final LinkAddress local;
+    final WifiRoute local;
+    final boolean systemOnly;
+    private final LinkAddress link;
     final boolean vpnActive;
 
     private CameraLan(Network network, LinkAddress local, boolean vpnActive) {
         this.network = network;
-        this.local = local;
+        this.local = new WifiRoute(local.getAddress(), local.getPrefixLength(), -1);
+        this.link = local;
+        this.systemOnly = false;
         this.vpnActive = vpnActive;
+    }
+
+    // The active network identifies the current session only. Never bind a camera socket to the VPN.
+    private CameraLan(Network anchor, WifiRoute wifi) {
+        network = anchor;
+        local = wifi;
+        link = null;
+        systemOnly = true;
+        vpnActive = true;
+    }
+
+    static CameraLan available(Context context, InetAddress peer) throws DiscoveryFailure {
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        try {
+            return select(cm, peer);
+        } catch (DiscoveryFailure failure) {
+            if (cm == null || (failure.messageRes != R.string.discovery_vpn_lan
+                    && failure.messageRes != R.string.discovery_no_ipv4)) throw failure;
+            Network anchor = cm.getActiveNetwork();
+            NetworkCapabilities caps = anchor == null ? null : cm.getNetworkCapabilities(anchor);
+            if (!vpn(caps)) throw failure;
+            WifiRoute route = WifiRoute.find(context, caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI));
+            if (route == null || (peer != null && !ConnectLan.sameSubnet(route.ip, peer, route.prefix))) throw failure;
+            return new CameraLan(anchor, route);
+        }
+    }
+
+    long handle() {
+        if (!systemOnly) return network.getNetworkHandle();
+        return network.getNetworkHandle() ^ ((long)local.index << 32) ^ local.ip.hashCode() ^ local.prefix;
     }
 
     private static boolean vpn(NetworkCapabilities caps) {
@@ -79,15 +114,20 @@ final class CameraLan {
     }
 
     static Network requireNetwork(android.content.Context context, long handle) throws DiscoveryFailure {
-        CameraLan lan = select(context.getSystemService(ConnectivityManager.class), null);
-        if (lan.network.getNetworkHandle() != handle) throw new DiscoveryFailure(R.string.discovery_changed);
+        CameraLan lan = available(context, null);
+        if (lan.handle() != handle) throw new DiscoveryFailure(R.string.discovery_changed);
         return lan.network;
     }
 
     void check(ConnectivityManager cm) throws DiscoveryFailure {
+        if (systemOnly) {
+            if (!network.equals(cm.getActiveNetwork()) || !vpn(cm.getNetworkCapabilities(network)) || !local.present())
+                throw new DiscoveryFailure(R.string.discovery_changed);
+            return;
+        }
         LinkProperties properties = cm.getLinkProperties(network);
         if (properties == null || !direct(cm.getNetworkCapabilities(network))
-                || !properties.getLinkAddresses().contains(local)) {
+                || !properties.getLinkAddresses().contains(link)) {
             throw new DiscoveryFailure(R.string.discovery_changed);
         }
     }

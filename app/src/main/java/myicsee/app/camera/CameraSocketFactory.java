@@ -20,7 +20,7 @@ final class CameraSocketFactory extends SocketFactory {
             throw new IOException("RTSP destination unavailable");
         InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
         if(peer==null)throw new IOException("Invalid RTSP address");
-        Socket socket=network.getSocketFactory().createSocket();
+        Socket socket=CameraReachability.socket(context,network,peer);
         try{
             socket.connect(new InetSocketAddress(peer,port),3000);
             if(!network.equals(CameraReachability.network(context,camera)))throw new IOException("Network changed");

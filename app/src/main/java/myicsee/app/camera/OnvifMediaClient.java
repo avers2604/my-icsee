@@ -58,7 +58,7 @@ final class OnvifMediaClient implements AutoCloseable {
         String endpoint=OnvifMediaCodec.snapshot(call(media,OnvifMediaCodec.Operation.SNAPSHOT,token),media);
         if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
         URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
-        Socket raw=network.getSocketFactory().createSocket();own(raw);
+        Socket raw=CameraReachability.socket(context,network,peer);own(raw);
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
             raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);
@@ -115,7 +115,7 @@ final class OnvifMediaClient implements AutoCloseable {
             throw new IOException("Network or endpoint denied");
         URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
         byte[] body=OnvifMediaCodec.request(op,token,user,password,preset,direction,step);
-        Socket raw=network.getSocketFactory().createSocket();own(raw);
+        Socket raw=CameraReachability.socket(context,network,peer);own(raw);
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
             raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);

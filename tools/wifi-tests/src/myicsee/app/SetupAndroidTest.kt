@@ -47,6 +47,18 @@ class SetupAndroidTest {
     }
 
     @Test
+    fun manualDualModelCreatesLocalVideoAddressWithoutQueryingCamera() {
+        await("Добавить камеру")
+        rule.onNodeWithText("Добавить камеру").performClick()
+        await("Найти камеры")
+        rule.onNodeWithText("X3-WQ-B").performScrollTo().performClick()
+        rule.onNodeWithText("Локальный IP камеры").performScrollTo().performTextInput("192.168.8.23")
+        rule.onNodeWithText("Продолжить").performScrollTo().performClick()
+        await("rtsp://192.168.8.23:554/1")
+        secure(false)
+    }
+
+    @Test
     fun guestAndSearchSurviveStopButPasswordAndApprovalDoNot() {
         val first = Candidate("192.168.8.22", "http://192.168.8.22:8899/onvif/device_service")
         val second = Candidate("192.168.8.23", "")

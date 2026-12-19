@@ -30,8 +30,18 @@ internal class CameraSetupRepository(
     override suspend fun discover(): CameraSearch =
         searchRunner.execute { lease ->
             searchRunner.useClient(lease, OnvifDiscovery()) { client ->
-                val found = client.search(context).map { Candidate(it.host, it.deviceService, client.networkHandle) }
-                CameraSearch(found, client.responders, client.vpnActive, client.xmSent, client.onvifSent)
+                val found =
+                    client.search(context).map {
+                        Candidate(it.host, it.deviceService, client.networkHandle, it.needsConfirmation)
+                    }
+                CameraSearch(
+                    found,
+                    client.responders,
+                    client.vpnActive,
+                    client.xmSent,
+                    client.onvifSent,
+                    client.systemRoute,
+                )
             }
         }
 

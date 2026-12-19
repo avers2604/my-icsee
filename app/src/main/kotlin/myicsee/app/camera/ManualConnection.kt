@@ -8,6 +8,11 @@ private const val MAX_URI = 512
 
 /** Parsing is local. Never resolve a name or probe an address while typing. */
 internal object ManualConnection {
+    fun x3Stream(ip: String): String? {
+        val local = ConnectLan.parsePrivateV4(ip.trim()) ?: return null
+        return stream("rtsp://${local.hostAddress}:554/1")
+    }
+
     fun onvif(raw: String): Candidate? {
         val value = raw.trim()
         if (value.isEmpty() || value.length > MAX_URI) return null

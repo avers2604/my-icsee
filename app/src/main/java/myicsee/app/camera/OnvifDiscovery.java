@@ -16,12 +16,19 @@ final class OnvifDiscovery implements AutoCloseable {
     private static final int[] SEND_AT_MS = {0, 350, 800, 1500, 2300, 3400};
     long networkHandle;
     int responders;
-    boolean vpnActive, xmSent, onvifSent;
+    boolean vpnActive, xmSent, onvifSent, systemRoute;
+    private boolean xmSystem;
 
     static final class Result {
         final String host, deviceService;
+        final boolean needsConfirmation;
 
         Result(String host, String deviceService) {
+            this(host, deviceService, false);
+        }
+
+        Result(String host, String deviceService, boolean needsConfirmation) {
+            this.needsConfirmation = needsConfirmation;
             this.host = host;
             this.deviceService = deviceService;
         }
@@ -29,6 +36,9 @@ final class OnvifDiscovery implements AutoCloseable {
 
     interface SocketProvider {
         MulticastSocket open() throws IOException;
+        default void attach(CameraLan lan, DatagramSocket socket) throws IOException {
+            lan.network.bindSocket(socket);
+        }
         default DatagramSocket openXm() throws IOException { return null; }
     }
 
@@ -59,8 +69,8 @@ final class OnvifDiscovery implements AutoCloseable {
         ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
         CameraLan lan = null;
         try {
-            lan = CameraLan.select(cm, null);
-            networkHandle = lan.network.getNetworkHandle();
+            lan = CameraLan.available(context, null);
+            networkHandle = lan.handle();
             vpnActive = lan.vpnActive;
             try (WifiDiscoveryLock ignored = new WifiDiscoveryLock(context);
                  DatagramSocket xm = openXm(lan)) {
@@ -97,11 +107,23 @@ final class OnvifDiscovery implements AutoCloseable {
         MulticastSocket udp = sockets.open();
         try {
             if (!own(udp)) throw new SocketException("Cancelled");
-            InetAddress local = lan.local.getAddress();
+            InetAddress local = lan.local.ip;
             udp.bind(new InetSocketAddress(local, 0));
-            lan.network.bindSocket(udp);
-            NetworkInterface nic = NetworkInterface.getByInetAddress(local);
-            if (nic != null) udp.setNetworkInterface(nic);
+            boolean ordinary = lan.systemOnly;
+            if (!ordinary) {
+                try { sockets.attach(lan, udp); }
+                catch (IOException | SecurityException denied) {
+                    if (!lan.vpnActive) throw denied;
+                    ordinary = true;
+                }
+            }
+            if (ordinary) systemRoute = true;
+            try {
+                NetworkInterface nic = NetworkInterface.getByInetAddress(local);
+                if (nic != null) udp.setNetworkInterface(nic);
+            } catch (SocketException | SecurityException ignored) {
+                // Source address is already bound. Leave interface selection to Android.
+            }
             udp.setTimeToLive(1);
             return udp;
         } catch (IOException | RuntimeException error) {
@@ -117,8 +139,17 @@ final class OnvifDiscovery implements AutoCloseable {
             if (xm == null) return null;
             xm.setReuseAddress(true);
             xm.setBroadcast(true);
-            xm.bind(new InetSocketAddress(XmDiscovery.PORT));
-            lan.network.bindSocket(xm);
+            try { xm.bind(new InetSocketAddress(XmDiscovery.PORT)); }
+            catch (BindException busy) { xm.bind(new InetSocketAddress(lan.local.ip, 0)); }
+            xmSystem = lan.systemOnly;
+            if (!xmSystem) {
+                try { sockets.attach(lan, xm); }
+                catch (IOException | SecurityException denied) {
+                    if (!lan.vpnActive) throw denied;
+                    xmSystem = true;
+                }
+            }
+            if (xmSystem) systemRoute = true;
             synchronized (this) {
                 if (closed) { xm.close(); return null; }
                 xmSocket = xm;
@@ -130,10 +161,13 @@ final class OnvifDiscovery implements AutoCloseable {
         }
     }
 
-    private boolean sendXm(DatagramSocket xm) {
+    private boolean sendXm(DatagramSocket xm, CameraLan lan, boolean directed) {
         try {
             byte[] request = XmDiscovery.query();
-            InetAddress localBroadcast = InetAddress.getByAddress(new byte[]{-1,-1,-1,-1});
+            InetAddress localBroadcast = directed || xmSystem
+                    ? WifiRoute.broadcast(lan.local.ip, lan.local.prefix)
+                    : InetAddress.getByAddress(new byte[]{-1,-1,-1,-1});
+            if (xmSystem && !WifiRoute.systemSelects(lan.local.ip, localBroadcast)) return false;
             xm.send(new DatagramPacket(request, request.length, localBroadcast, XmDiscovery.PORT));
             xmSent = true;
             return true;
@@ -157,6 +191,7 @@ final class OnvifDiscovery implements AutoCloseable {
             throws IOException {
         Map<String, Result> results = new LinkedHashMap<>();
         Set<String> xmHosts = new LinkedHashSet<>(), replies = new HashSet<>(), issued = new HashSet<>();
+        Set<String> hints = new LinkedHashSet<>();
         String[] ids = {OnvifDiscoveryCodec.messageId(), OnvifDiscoveryCodec.messageId(), OnvifDiscoveryCodec.messageId()};
         byte[][] probes = {OnvifDiscoveryCodec.probe(ids[0]), OnvifDiscoveryCodec.deviceProbe(ids[1]),
                 OnvifDiscoveryCodec.generalProbe(ids[2])};
@@ -172,7 +207,12 @@ final class OnvifDiscovery implements AutoCloseable {
             if (elapsed >= DURATION_MS) break;
             if (sent < SEND_AT_MS.length && elapsed >= SEND_AT_MS[sent]) {
                 int index = sent++ % probes.length;
-                if (listenXm && index == 0) listenXm = sendXm(xm);
+                if (listenXm && index == 0) {
+                    boolean directed = sent > 1;
+                    boolean sentXm = sendXm(xm, lan, directed);
+                    if (!sentXm && !directed && !xmSystem) sentXm = sendXm(xm, lan, true);
+                    if (!sentXm && !xmSent) listenXm = false;
+                }
                 if (onvifFailure == null) {
                     byte[] request = probes[index];
                     try {
@@ -199,14 +239,14 @@ final class OnvifDiscovery implements AutoCloseable {
             if (response == null) continue;
             packets++;
             InetAddress sender = response.getAddress();
-            if (!ConnectLan.sameSubnet(lan.local.getAddress(), sender, lan.local.getPrefixLength())) continue;
+            if (!ConnectLan.sameSubnet(lan.local.ip, sender, lan.local.prefix)) continue;
             String host = sender.getHostAddress();
             replies.add(host);
             if (fromXm) {
                 if (XmDiscovery.matches(buffer, response.getLength(), sender)) xmHosts.add(host);
                 continue;
             }
-            for (String endpoint : OnvifDiscoveryCodec.parseReplies(buffer, response.getLength(), issued, sender, ids[2])) {
+            for (String endpoint : OnvifDiscoveryCodec.parseReplies(buffer, response.getLength(), issued, sender, ids[2], hints)) {
                 if (results.size() >= MAX_RESULTS) break;
                 results.putIfAbsent(endpoint, new Result(host, endpoint));
                 xmHosts.remove(host);
@@ -220,8 +260,13 @@ final class OnvifDiscovery implements AutoCloseable {
             if (results.values().stream().noneMatch(r -> r.host.equals(host)))
                 results.put(host, new Result(host, ""));
         }
+        for (String host : hints) {
+            if (results.size() >= MAX_RESULTS) break;
+            if (results.values().stream().noneMatch(r -> r.host.equals(host)))
+                results.put(host, new Result(host, "", true));
+        }
         if (results.isEmpty()) {
-            if (onvifFailure != null) throw onvifFailure;
+            if (onvifFailure != null && !xmSent) throw onvifFailure;
             if (!replies.isEmpty()) throw new DiscoveryFailure(R.string.discovery_unrecognized);
             if (lan.vpnActive) throw new DiscoveryFailure(R.string.discovery_vpn_empty);
         }

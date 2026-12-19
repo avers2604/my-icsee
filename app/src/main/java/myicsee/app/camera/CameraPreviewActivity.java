@@ -143,7 +143,7 @@ public final class CameraPreviewActivity extends Activity {
         Button back=new Button(this);
         header.addView(back,new LinearLayout.LayoutParams(-2,-2));
         PlayerControls.iconButton(back,R.drawable.ic_back,R.string.nav_back);
-        back.setOnClickListener(v->finish());
+        back.setOnClickListener(v->{if(ptz!=null)closeControls();else finish();});
         title=new TextView(this);
         title.setTextColor(0xfff0f5fb);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
@@ -194,7 +194,7 @@ public final class CameraPreviewActivity extends Activity {
         retry=new Button(this);retry.setText(R.string.camera_preview_retry);retry.setEnabled(false);retry.setOnClickListener(v->open());
 
         control=new Button(this);control.setText(R.string.camera_ptz);
-        control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||!target.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target);ptz.show();});
+        control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||!target.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target,controlScroll,controlPanel,this::closeControls);ptz.show();});
         quality=new Button(this);quality.setAllCaps(false);quality.setText(R.string.quality_title);
         quality.setOnClickListener(v->chooseQuality());
         light=new Button(this);light.setText(R.string.camera_dvrip);
@@ -611,7 +611,7 @@ public final class CameraPreviewActivity extends Activity {
             talkButton.setSelected(true);talkButton.setText(R.string.talk_stop);audio.setEnabled(false);status.setText(R.string.talk_connecting);
             new Thread(()->{
                 int count=0;boolean failed=false;
-                try{count=current.talk(chosen.user,chosen.password,()->runOnUiThread(()->{
+                try{CameraProfile access=CameraVault.controlLogin(this,chosen);count=current.talk(access.user,access.password,()->runOnUiThread(()->{
                     if(talking==current)status.setText(R.string.talk_recording);
                 }));}catch(Exception e){failed=true;}
                 finally{

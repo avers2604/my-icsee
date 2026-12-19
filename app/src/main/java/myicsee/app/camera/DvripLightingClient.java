@@ -28,6 +28,8 @@ final class DvripLightingClient implements AutoCloseable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean closed;private Socket socket;
     private final boolean compatibilityMode;
+    private boolean remember;
+    void rememberOnSuccess(boolean enabled){remember=enabled;}
     private volatile DvripTalkCapture capture;
     private boolean talkMode,playbackMode,alarmMode;
     private long alarmDuration=30000L;
@@ -66,12 +68,12 @@ final class DvripLightingClient implements AutoCloseable {
         finally{GUARD.finish(camera.host(),attempt.code);}
     }
     private <T> T sessionOnce(String username,String password,SessionTask<T> task,Attempt attempt)throws Exception{
-        if(!OnvifMediaCodec.credential(username)||username.isEmpty()||!OnvifMediaCodec.credential(password))
+        if(!ControlFields.valid(username,password))
             throw new IOException("Invalid credentials");
         Network network=CameraReachability.network(context,camera);if(network==null)throw new IOException("No LAN");
         InetAddress peer=ConnectLan.parsePrivateV4(camera.host());
         if(peer==null)throw new IOException("Invalid DVRIP address");
-        Socket s=network.getSocketFactory().createSocket();own(s);
+        Socket s=CameraReachability.socket(context,network,peer);own(s);
         Runnable deadline=this::close;
         try{
             if(!main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000))
@@ -89,7 +91,11 @@ final class DvripLightingClient implements AutoCloseable {
             attempt.code=100;
             String session=String.format(Locale.ROOT,"0x%08x",sid);
             if(compatibilityMode){check(network);transport=DvripCompatTransport.negotiate(s.getInputStream(),s.getOutputStream(),sid);check(network);}
-            return task.run(s,network,sid,session);
+            T result=task.run(s,network,sid,session);
+            if(remember&&!closed&&!CameraVault.rememberControls(context,camera,username,password)){
+                main.post(()->android.widget.Toast.makeText(context,myicsee.app.R.string.save_error,android.widget.Toast.LENGTH_SHORT).show());
+            }
+            return result;
         }finally{main.removeCallbacks(deadline);close();}
     }
     private JSONObject checkedReply(DvripLightingWire.Frame frame,int sid,DvripLightingWire.Section section)throws Exception{

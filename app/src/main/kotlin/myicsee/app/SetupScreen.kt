@@ -2,6 +2,7 @@ package myicsee.app
 
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -152,7 +154,7 @@ private fun FoundCamera(
             Column(Modifier.weight(1f)) {
                 Text(camera.host, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    camera.service.ifEmpty { stringResource(R.string.xm_hint) },
+                    camera.service.ifEmpty { stringResource(camera.hint()) },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -161,28 +163,38 @@ private fun FoundCamera(
     }
 }
 
+private enum class EntryMode(
+    val label: String,
+    val hint: Int,
+    val sample: String,
+) {
+    ONVIF("ONVIF", R.string.manual_hint, "192.168.1.10:80"),
+    RTSP("RTSP", R.string.manual_stream_hint, "rtsp://192.168.1.10:554/live"),
+    X3("X3-WQ-B", R.string.x3_hint, "192.168.1.10"),
+}
+
 @Composable
 private fun ManualEntry(
     busy: Boolean,
     choose: (Candidate?, String?) -> Unit,
 ) {
-    var direct by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(EntryMode.ONVIF) }
     var raw by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
     Panel {
         SectionHeading(R.drawable.ic_edit, R.string.manual_title)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (rtsp in listOf(false, true)) {
-                FilterChip(direct == rtsp, onClick = {
-                    if (rtsp != direct) {
-                        direct = rtsp
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (type in EntryMode.entries) {
+                FilterChip(mode == type, onClick = {
+                    if (type != mode) {
+                        mode = type
                         invalid = false
                         raw = ""
                     }
-                }, label = { Text(if (rtsp) "RTSP" else "ONVIF") }, enabled = !busy)
+                }, label = { Text(type.label) }, enabled = !busy)
             }
         }
-        Detail(if (direct) R.string.manual_stream_hint else R.string.manual_hint)
+        Detail(mode.hint)
         OutlinedTextField(
             raw,
             {
@@ -190,18 +202,23 @@ private fun ManualEntry(
                 invalid = false
             },
             Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.manual_url)) },
+            label = { Text(stringResource(if (mode == EntryMode.X3) R.string.x3_ip else R.string.manual_url)) },
             enabled = !busy,
             singleLine = true,
-            placeholder = { Text(if (direct) "rtsp://192.168.1.10:554/live" else "192.168.1.10:80") },
+            placeholder = { Text(mode.sample) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             isError = invalid,
         )
         if (invalid) Text(stringResource(R.string.manual_invalid), color = MaterialTheme.colorScheme.error)
         FilledTonalButton(
             onClick = {
-                val device = if (direct) null else ManualConnection.onvif(raw)
-                val endpoint = if (direct) ManualConnection.stream(raw) else null
+                val device = if (mode == EntryMode.ONVIF) ManualConnection.onvif(raw) else null
+                val endpoint =
+                    when (mode) {
+                        EntryMode.X3 -> ManualConnection.x3Stream(raw)
+                        EntryMode.RTSP -> ManualConnection.stream(raw)
+                        EntryMode.ONVIF -> null
+                    }
                 invalid = device == null && endpoint == null
                 if (!invalid) choose(device, endpoint)
             },
@@ -265,7 +282,7 @@ private fun SetupForm.Credentials(
         item {
             Panel {
                 SectionHeading(R.drawable.ic_camera, R.string.device_credentials)
-                Text(camera?.service ?: host, style = MaterialTheme.typography.bodyMedium)
+                Text(camera?.service ?: stream ?: host, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = change, enabled = !busy) { Text(stringResource(R.string.change_address)) }
                 Detail(R.string.guest_access)
                 LoginFields(busy)

@@ -73,7 +73,7 @@ public class CameraLanAndroidTest {
         CameraLan lan = CameraLan.select(cm, null);
         assertTrue(lan.vpnActive);
         assertEquals(direct, lan.network);
-        assertEquals(LOCAL, lan.local.getAddress().getHostAddress());
+        assertEquals(LOCAL, lan.local.ip.getHostAddress());
         lan.check(cm);
         assertEquals(direct, CameraReachability.network(context, camera(PEER)));
         assertNull(CameraReachability.network(context, camera("10.8.1.3")));
@@ -177,7 +177,7 @@ public class CameraLanAndroidTest {
             assertEquals(34569, ((InetSocketAddress)address).getPort());
         }
         @Override public void send(DatagramPacket query) throws IOException {
-            assertEquals("255.255.255.255", query.getAddress().getHostAddress());
+            assertEquals(sent == 0 ? "255.255.255.255" : "192.168.8.255", query.getAddress().getHostAddress());
             assertEquals(34569, query.getPort());
             assertArrayEquals(XmDiscovery.query(), query.getData());
             sent++;
@@ -263,6 +263,24 @@ public class CameraLanAndroidTest {
         assertTrue(discovery.xmSent);
         assertFalse(discovery.onvifSent);
         assertTrue(udp.isClosed() && xm.isClosed());
+    }
+
+    @Test(timeout = 15000) public void deniedExplicitBindingStillUsesSourceBoundDiscoveryWithVpn() throws Exception {
+        Network tunnel = vpn();
+        wifi();
+        FakeSocket udp = new FakeSocket();
+        udp.reply = true;
+        OnvifDiscovery discovery = new OnvifDiscovery(new OnvifDiscovery.SocketProvider() {
+            @Override public MulticastSocket open() { return udp; }
+            @Override public void attach(CameraLan lan, DatagramSocket socket) throws IOException {
+                throw new SocketException("explicit binding not available");
+            }
+        });
+        assertEquals(PEER, discovery.search(context).get(0).host);
+        assertTrue(discovery.systemRoute);
+        assertEquals(LOCAL, udp.bound.getAddress().getHostAddress());
+        assertEquals(0, shadowOf(tunnel).boundSocketCount());
+        assertTrue(udp.isClosed());
     }
 
     @Test public void blockedSocketStopsAndReportsVpnHint() throws Exception {

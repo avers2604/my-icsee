@@ -459,9 +459,10 @@ internal class CameraEventsDialog(
             var message = R.string.events_finished
             try {
                 cameraRequest {
+                    val login = CameraVault.controlLogin(activity, camera)
                     current.monitorAlarms(
-                        camera.user,
-                        camera.password,
+                        login.user,
+                        login.password,
                         selectedDuration,
                         object : DvripLightingClient.AlarmListener {
                             override fun ready() {

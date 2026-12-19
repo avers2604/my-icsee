@@ -53,6 +53,21 @@ public class LocalCameraSetupTest {
         InetAddress host = InetAddress.getByName("192.168.8.23");
         assertEquals(List.of(target), OnvifDiscoveryCodec.parseReplies(reply, reply.length, Set.of(id), host, id));
         assertTrue(OnvifDiscoveryCodec.parseReplies(reply, reply.length, Set.of("other"), host, id).isEmpty());
+        Set<String> hints = new HashSet<>();
+        byte[] stale = xml.replace(target, "http://camera.local/onvif/device_service").getBytes(StandardCharsets.UTF_8);
+        assertTrue(OnvifDiscoveryCodec.parseReplies(stale, stale.length, Set.of("other"), host, id, hints).isEmpty());
+        assertTrue(hints.isEmpty());
+        assertTrue(OnvifDiscoveryCodec.parseReplies(stale, stale.length, Set.of(id), host, id, hints).isEmpty());
+        assertEquals(Set.of("192.168.8.23"), hints);
+    }
+
+    @Test public void allowExplicitGuestControlAndNeverAcceptOrphanPasswords() {
+        assertTrue(ControlFields.valid("", ""));
+        assertTrue(ControlFields.valid("viewer", ""));
+        assertTrue(ControlFields.valid("viewer", "example"));
+        assertFalse(ControlFields.valid("", "example"));
+        assertFalse(ControlFields.valid("  ", ""));
+        assertFalse(ControlFields.valid("viewer", "x\ny"));
     }
 
     @Test public void anonymousOnvifOmitsUsernameToken() throws Exception {

@@ -25,7 +25,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,10 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,12 +54,11 @@ import myicsee.app.camera.PersonTracking.Action
 import myicsee.app.camera.PersonTracking.Result
 import myicsee.app.camera.PersonTracking.State
 
-private const val CREDENTIAL_LENGTH = 128
-
 private class Access(
     val user: String,
     val password: String,
     val compatible: Boolean,
+    val remember: Boolean,
 )
 
 /** A single foreground sheet. No background camera control and no saved credentials in UI state. */
@@ -113,6 +112,7 @@ internal class TrackingSheet(
         val login = access ?: return
         if (retired || client != null || host.isFinishing) return
         val current = DvripLightingClient(host, camera, login.compatible)
+        current.rememberOnSuccess(login.remember && action == Action.READ)
         client = current
         val expected = view.status
         view = TrackingView(busy = true)
@@ -213,30 +213,11 @@ private fun CameraLogin(
     camera: CameraProfile,
     read: (Access) -> Unit,
 ) {
-    var user by remember { mutableStateOf(camera.user) }
-    var pass by remember { mutableStateOf(camera.password) }
+    val context = LocalContext.current
+    val fields = remember(camera) { ControlFields(context, camera, CameraVault.controlLogin(context, camera)) }
     var compatible by remember { mutableStateOf(false) }
-    val valid = user.isNotBlank() && OnvifMediaCodec.credential(user) && OnvifMediaCodec.credential(pass)
     Text(stringResource(R.string.ai_access, camera.host()), style = MaterialTheme.typography.bodySmall)
-    OutlinedTextField(
-        user,
-        { user = it.take(CREDENTIAL_LENGTH) },
-        Modifier.fillMaxWidth(),
-        singleLine = true,
-        label = { Text(stringResource(R.string.camera_user)) },
-    )
-    OutlinedTextField(
-        pass,
-        { pass = it.take(CREDENTIAL_LENGTH) },
-        Modifier.fillMaxWidth(),
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions =
-            androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
-            ),
-        label = { Text(stringResource(R.string.camera_password)) },
-    )
+    AndroidView(factory = { fields }, modifier = Modifier.fillMaxWidth())
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(compatible, role = Role.Checkbox) { compatible = it },
         verticalAlignment = Alignment.CenterVertically,
@@ -246,8 +227,11 @@ private fun CameraLogin(
         Detail(R.string.dvrip_compat_mode)
     }
     Button(onClick = {
-        read(Access(user, pass, compatible))
-    }, enabled = valid, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        if (fields.ready()) {
+            read(Access(fields.user(), fields.password(), compatible, fields.remember()))
+            fields.clear()
+        }
+    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
         Text(stringResource(R.string.smart_read))
     }
 }

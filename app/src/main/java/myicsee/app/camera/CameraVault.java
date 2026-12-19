@@ -15,7 +15,27 @@ final class CameraVault {
     private static final String ALIAS="myicsee_camera_profiles_aes_v1";
     private final SharedPreferences prefs;
     private final Context context;
-    CameraVault(Context context){this.context=context.getApplicationContext();prefs=this.context.getSharedPreferences("camera_profiles_v1",Context.MODE_PRIVATE);}
+    private final boolean controls;
+    CameraVault(Context context){this(context,false);}
+    private CameraVault(Context context,boolean controls){
+        this.context=context.getApplicationContext();
+        this.controls=controls;
+        prefs=this.context.getSharedPreferences(controls?"camera_controls_v1":"camera_profiles_v1",Context.MODE_PRIVATE);
+    }
+    static CameraProfile controlLogin(Context context,CameraProfile camera){
+        CameraProfile access=new CameraVault(context,true).read(camera.id);
+        return access!=null&&access.host().equals(camera.host())?access:camera;
+    }
+    static synchronized boolean rememberControls(Context context,CameraProfile camera,String user,String password){
+        CameraProfile stored=new CameraVault(context).read(camera.id);
+        if(stored==null||!stored.host().equals(camera.host())||!ControlFields.valid(user,password))return false;
+        CameraVault controls=new CameraVault(context,true);
+        if(stored.user.equals(user)&&stored.password.equals(password))return controls.prefs.edit().remove(camera.id).commit();
+        return controls.save(CameraProfile.of(camera.id,"Control","rtsp://"+camera.host()+"/",user,password));
+    }
+    static synchronized boolean forgetControls(Context context,String id){
+        return CameraProfile.idValid(id)&&new CameraVault(context,true).prefs.edit().remove(id).commit();
+    }
     private static synchronized SecretKey key(boolean create)throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(!ks.containsAlias(ALIAS)){
@@ -27,7 +47,7 @@ final class CameraVault {
         }
         return (SecretKey)ks.getKey(ALIAS,null);
     }
-    private static byte[] aad(String id){return ("myicsee-camera-v1:"+id).getBytes(java.nio.charset.StandardCharsets.US_ASCII);}
+    private byte[] aad(String id){return ((controls?"myicsee-control-v1:":"myicsee-camera-v1:")+id).getBytes(java.nio.charset.StandardCharsets.US_ASCII);}
     synchronized boolean save(CameraProfile p){
         if(p==null||(!prefs.contains(p.id)&&prefs.getAll().size()>=CameraProfile.LIMIT))return false;
         byte[] plain=null;
@@ -82,7 +102,11 @@ final class CameraVault {
             if(!CameraEventStore.delete(context,id))return false;
             synchronized(CameraZoneStore.INSTANCE){
                 if(!CameraZoneStore.INSTANCE.delete(context,id))return false;
-                boolean removed=prefs.edit().remove(id).commit();
+                boolean removed;
+                synchronized(CameraVault.class){
+                    if(!forgetControls(context,id))return false;
+                    removed=prefs.edit().remove(id).commit();
+                }
                 if(removed)CameraObservationService.stopIfCamera(context,id);
                 return removed;
             }

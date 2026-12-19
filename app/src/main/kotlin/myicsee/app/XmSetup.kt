@@ -32,15 +32,15 @@ internal fun XmSetup(
     busy: Boolean,
     choose: (Candidate?, String?) -> Unit,
 ) {
-    var port by remember(camera) { mutableStateOf("8899") }
+    var port by remember(camera) { mutableStateOf(if (camera.needsConfirmation) "" else "8899") }
     val endpoint =
         ManualConnection.onvif("${camera.host}:$port")?.copy(networkHandle = camera.networkHandle)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item {
             Panel {
-                SectionHeading(R.drawable.ic_camera, R.string.xm_hint)
+                SectionHeading(R.drawable.ic_camera, camera.hint())
                 Text(camera.host)
-                Detail(R.string.xm_port_help)
+                Detail(if (camera.needsConfirmation) R.string.onvif_hint_help else R.string.xm_port_help)
                 OutlinedTextField(
                     port,
                     { if (it.length <= PORT_DIGITS && it.all(Char::isDigit)) port = it },
@@ -55,6 +55,13 @@ internal fun XmSetup(
                     enabled = !busy && endpoint != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.manual_next)) }
+                val stream = ManualConnection.x3Stream(camera.host)
+                if (stream != null) {
+                    Detail(R.string.x3_video)
+                    TextButton(onClick = { choose(null, stream) }, enabled = !busy) {
+                        Text(stringResource(R.string.x3_rtsp))
+                    }
+                }
                 TextButton(onClick = { choose(null, null) }) { Text(stringResource(R.string.nav_back)) }
             }
         }
@@ -78,5 +85,7 @@ internal fun SearchSummary(result: CameraSearch) {
             else -> R.string.search_methods
         }
     Detail(method)
-    if (result.vpn) Detail(R.string.search_vpn)
+    if (result.vpn) Detail(if (result.systemRoute) R.string.search_system else R.string.search_vpn)
 }
+
+internal fun Candidate.hint(): Int = if (needsConfirmation) R.string.onvif_hint else R.string.xm_hint

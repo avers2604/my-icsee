@@ -1,7 +1,6 @@
 package myicsee.app.camera;
 
 import android.app.*;
-import android.text.InputType;
 import android.view.WindowManager;
 import android.widget.*;
 import java.time.LocalDate;
@@ -16,7 +15,7 @@ import android.graphics.Bitmap;
 /** Read-only SD catalogue, one camera-local day, explicit credentials and cancel. */
 final class DvripArchiveDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
-    private AlertDialog dialog;private DatePickerDialog datePicker;private EditText user,password;private LocalDate date=LocalDate.now();
+    private AlertDialog dialog;private DatePickerDialog datePicker;private ControlFields fields;private LocalDate date=LocalDate.now();
     private volatile DvripLightingClient client;private volatile boolean closed;
     private ArchivePlaybackDialog playback;
     private ArchiveSegmentDialog segment;
@@ -36,19 +35,12 @@ final class DvripArchiveDialog implements AutoCloseable {
         dialog=next;next.setOnDismissListener(d->close());next.show();
         if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
-    private EditText field(LinearLayout form,int hint,boolean secret,String initial){
-        EditText f=new EditText(activity);f.setSingleLine(true);f.setSaveEnabled(false);
-        f.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
-        f.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        f.setHint(hint);f.setText(initial);form.addView(f);return f;
-    }
-    void show(){showForm(camera.user,camera.password,false,null,false,0);}
+    void show(){CameraProfile login=CameraVault.controlLogin(activity,camera);showForm(login.user,login.password,false,null,false,0);}
     private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked,int preferredChannel){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);
         if(fromEvent){TextView hint=new TextView(activity);hint.setText(eventChannel==null?activity.getString(R.string.events_archive_note):
             activity.getString(R.string.event_channel_note,activity.getString(R.string.events_archive_note),activity.getString(R.string.channel_number,eventChannel)));form.addView(hint);}
-        user=field(form,R.string.camera_user,false,initialUser);password=field(form,R.string.camera_password,true,initialPassword);
+        fields=new ControlFields(activity,camera,initialUser,initialPassword);form.addView(fields);
         LinearLayout dateRow=new LinearLayout(activity);dateRow.setOrientation(LinearLayout.HORIZONTAL);form.addView(dateRow);
         Button earlier=new Button(activity);earlier.setText("‹");earlier.setContentDescription(activity.getString(R.string.archive_previous_day));
         Button pick=new Button(activity);pick.setAllCaps(false);pick.setText(date.toString());
@@ -74,11 +66,12 @@ final class DvripArchiveDialog implements AutoCloseable {
         Button detect=new Button(activity);detect.setAllCaps(false);detect.setText(R.string.channels_detect);form.addView(detect);
         detect.setOnClickListener(v->{
             if(closed)return;
-            String u=user.getText().toString(),p=password.getText().toString();
-            if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
+            if(!fields.ready())return;
+            String u=fields.user(),p=fields.password();
+            boolean remember=fields.remember();
             boolean mode=compatibility.isChecked();int preferred=channels.getSelectedItemPosition();clearFields();
             replace(builder().setMessage(R.string.channels_loading).setNegativeButton(android.R.string.cancel,null).create());
-            DvripLightingClient current=new DvripLightingClient(activity,camera,mode);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,mode);client=current;current.rememberOnSuccess(remember);
             new Thread(()->{
                 try{
                     if(closed)return;
@@ -93,14 +86,15 @@ final class DvripArchiveDialog implements AutoCloseable {
         if(dialog==null)return;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;
-            String u=user.getText().toString(),p=password.getText().toString();
-            if(u.isEmpty()||!OnvifMediaCodec.credential(u)||!OnvifMediaCodec.credential(p)){user.setError(activity.getString(R.string.camera_invalid));return;}
+            if(!fields.ready())return;
+            String u=fields.user(),p=fields.password();
+            boolean remember=fields.remember();
             LocalDate chosen=date;int channel=channels.getSelectedItemPosition();
             if(fromEvent&&eventChannel!=null&&eventChannel!=0&&count==null){channelInfo.setText(R.string.events_archive_detect);return;}
             if(fromEvent&&!ArchiveUiPolicy.eventChannelMatches(eventChannel,channel)){channelInfo.setText(R.string.archive_event_channel_mismatch);return;}
             boolean useCompat=compatibility.isChecked();clearFields();
             replace(builder().setMessage(R.string.archive_loading).setNegativeButton(android.R.string.cancel,null).create());
-            DvripLightingClient current=new DvripLightingClient(activity,camera,useCompat);client=current;
+            DvripLightingClient current=new DvripLightingClient(activity,camera,useCompat);client=current;current.rememberOnSuccess(remember);
             new Thread(()->{
                 try{
                     if(closed)return;
@@ -233,7 +227,7 @@ final class DvripArchiveDialog implements AutoCloseable {
         thumbnails.clear();
     }
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}
-    private void clearFields(){if(user!=null){user.setText("");user=null;}if(password!=null){password.setText("");password=null;}}
+    private void clearFields(){if(fields!=null){fields.clear();fields=null;}}
     @Override public void close(){closed=true;clearThumbnails();if(exporter!=null){exporter.close();exporter=null;}if(overlap!=null){overlap.dismiss();overlap=null;}if(segment!=null){segment.close();segment=null;}if(playback!=null){playback.close();playback=null;}if(datePicker!=null){datePicker.dismiss();datePicker=null;}clearFields();if(client!=null){client.close();client=null;}
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();dialog=null;}}
 }
