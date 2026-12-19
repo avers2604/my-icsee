@@ -55,10 +55,51 @@ public class ControlPanelAndroidTest {
         LinearLayout details = (LinearLayout) fields.getChildAt(1);
         assertEquals(View.VISIBLE,details.getVisibility());
         ((EditText)details.getChildAt(1)).setText("test");
+        EditText password = (EditText)details.getChildAt(1);
+        assertEquals("••••",password.getTransformationMethod().getTransformation(password.getText(),password).toString());
         assertFalse(fields.ready());
         ((EditText)details.getChildAt(0)).setText("viewer");
         assertTrue(fields.ready());
         fields.clear();
         assertTrue(fields.user().isEmpty() && fields.password().isEmpty());
+    }
+
+    private static android.app.AlertDialog captureAllowed() {
+        android.app.AlertDialog dialog=(android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing());
+        assertEquals(0,dialog.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        return dialog;
+    }
+
+    @Test public void cameraDialogsAndRtspPtzConsentAllowScreenshots() {
+        var controller=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup();
+        android.app.Activity host=controller.get();
+        CameraProfile camera=CameraProfile.of(CameraProfile.newId(),"Test","rtsp://192.168.8.23:554/1","","");
+        try (DvripLightingDialog light=new DvripLightingDialog(host,camera);
+             DvripArchiveDialog archive=new DvripArchiveDialog(host,camera);
+             CameraDiagnosticsDialog diagnostics=new CameraDiagnosticsDialog(host,camera);
+             CameraEventsDialog events=new CameraEventsDialog(host,camera,(day,channel)->{})) {
+            light.show(); captureAllowed().dismiss();
+            archive.show(); captureAllowed().dismiss();
+            diagnostics.show(); captureAllowed().dismiss();
+            events.show(); captureAllowed().dismiss();
+        }
+        ScrollView scroll=new ScrollView(host);
+        LinearLayout previous=new LinearLayout(host);
+        scroll.addView(previous);
+        host.setContentView(scroll);
+        try (CameraPtzDialog pad=new CameraPtzDialog(host,camera,scroll,previous,()->{},true)) {
+            pad.show();
+            LinearLayout panel=(LinearLayout)scroll.getChildAt(0);
+            Button choose=(Button)panel.getChildAt(2);
+            assertEquals(host.getString(myicsee.app.R.string.ptz_xm),choose.getText().toString());
+            choose.performClick();
+            captureAllowed().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            assertEquals(5,panel.getChildCount());
+            assertEquals(3,((LinearLayout)panel.getChildAt(2)).getChildCount());
+            assertEquals(0,host.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        assertSame(previous,scroll.getChildAt(0));
+        controller.pause().stop().destroy();
     }
 }

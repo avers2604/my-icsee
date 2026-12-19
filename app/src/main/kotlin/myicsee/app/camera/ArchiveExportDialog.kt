@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Environment
 import android.provider.MediaStore
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -97,7 +96,6 @@ internal class ArchiveExportDialog
                     .also {
                         it.setOnDismissListener { close() }
                         it.show()
-                        it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
             val current = DvripLightingClient(activity, camera, false)
             client = current

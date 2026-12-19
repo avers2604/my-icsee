@@ -24,6 +24,7 @@ final class OnvifHttpResponse {
         BufferedInputStream in=new BufferedInputStream(raw);
         String status=line(in,512);
         if(status.matches("HTTP/1\\.[01] (401|403)( .*)?"))throw new CameraAccessDenied();
+        if(!jpeg&&status.matches("HTTP/1\\.[01] (404|405|501)( .*)?"))throw new OnvifFailure.Unsupported();
         boolean fault=!jpeg&&status.matches("HTTP/1\\.[01] 500( .*)?");
         if(!fault&&!status.matches("HTTP/1\\.[01] 200( .*)?"))throw new IOException("SOAP HTTP status");
         byte[] response=body(in,maximum,jpeg);
@@ -51,14 +52,14 @@ final class OnvifHttpResponse {
             if(length!=null||!"chunked".equalsIgnoreCase(transfer))throw new IOException("Transfer denied");
             for(int chunks=0;chunks<256;chunks++){
                 String n=line(in,32);
-                if(!n.matches("[0-9a-fA-F]{1,5}"))throw new IOException("Chunk length");
+                if(!n.matches("0{0,8}[0-9a-fA-F]{1,5}"))throw new IOException("Chunk length");
                 int size=Integer.parseInt(n,16);
                 if(size==0){if(!line(in,2048).isEmpty())throw new IOException("Trailers denied");return out.toByteArray();}
                 copy(in,out,size,maximum);if(!line(in,0).isEmpty())throw new IOException("Chunk separator");
             }
             throw new IOException("Chunk limit");
         }else if(length!=null){
-            if(!length.matches(jpeg?"[0-9]{1,7}":"[0-9]{1,5}"))throw new IOException("Length");
+            if(!length.matches("0{0,16}[0-9]{1,7}"))throw new IOException("Length");
             copy(in,out,Integer.parseInt(length),maximum);return out.toByteArray();
         }else{
             byte[] buffer=new byte[4096];for(int n;(n=in.read(buffer))!=-1;){if(n>maximum-out.size())throw new IOException("Body limit");out.write(buffer,0,n);}

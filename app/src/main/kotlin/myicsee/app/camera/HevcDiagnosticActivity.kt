@@ -3,7 +3,6 @@ package myicsee.app.camera
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -24,7 +23,6 @@ private const val MAX_LOGIN_HOSTS = 32
 internal class HevcDiagnosticActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
             finish()
             return

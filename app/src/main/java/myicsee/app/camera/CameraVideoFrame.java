@@ -21,9 +21,6 @@ final class CameraVideoFrame extends FrameLayout {
     CameraVideoFrame(Context context){
         super(context);setBackgroundColor(0xff000000);
         surface=new SurfaceView(context);
-        if(context instanceof Activity activity &&
-            (activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0)
-            surface.setSecure(true);
         addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
     }
     void videoSize(int width,int height,float pixelRatio){
@@ -46,13 +43,12 @@ final class CameraVideoFrame extends FrameLayout {
     }
 
     /** Opt-in attachment point only. Caller owns the approved analysis session and verified
-     * source orientation; no inference is started here. Requires a secure Activity window.
+     * source orientation; no inference is started here.
      * An orientation/source change must detach and use a new epoch.
      */
     boolean attachAnalysisOverlay(LocalPersonOverlay overlay,long epoch,int rotation,boolean mirror,Runnable onRetired){
         requireMain();
-        if(!(getContext() instanceof Activity activity)
-            ||(activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)==0
+        if(!(getContext() instanceof Activity)
             ||!videoSizeKnown||overlay==null||overlay.getParent()!=null||epoch<=0||onRetired==null
             ||(rotation!=0&&rotation!=90&&rotation!=180&&rotation!=270))return false;
         overlay.start(epoch);

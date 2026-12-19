@@ -1,7 +1,6 @@
 package myicsee.app.camera;
 
 import android.app.*;
-import android.view.WindowManager;
 import android.widget.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -33,7 +32,6 @@ final class DvripArchiveDialog implements AutoCloseable {
         if(closed)return;
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();}
         dialog=next;next.setOnDismissListener(d->close());next.show();
-        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     void show(){CameraProfile login=CameraVault.controlLogin(activity,camera);showForm(login.user,login.password,false,null,false,0);}
     private void showForm(String initialUser,String initialPassword,boolean compat,Integer count,boolean checked,int preferredChannel){
@@ -138,7 +136,7 @@ final class DvripArchiveDialog implements AutoCloseable {
                 DvripArchiveCatalog.Entry e=entries.get(indices[i]);options[i]=e.begin.format(fmt)+" – "+e.end.format(fmt)+" · "+e.codec;
             }
             overlap=builder().setTitle(R.string.archive_timeline_overlap).setItems(options,(d,i)->openAt(chosen,channel,entries.get(indices[i]),second,u,p)).setNegativeButton(android.R.string.cancel,null).create();
-            overlap.show();if(overlap.getWindow()!=null)overlap.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            overlap.show();
         });
         int timelineHeight=Math.round(200*activity.getResources().getDisplayMetrics().density);
         form.addView(timeline,new LinearLayout.LayoutParams(-1,timelineHeight));

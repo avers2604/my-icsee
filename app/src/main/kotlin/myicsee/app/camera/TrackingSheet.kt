@@ -76,7 +76,6 @@ internal class TrackingSheet(
 
     fun show() {
         dialog.window?.apply {
-            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
         }

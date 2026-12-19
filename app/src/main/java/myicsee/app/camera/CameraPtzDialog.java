@@ -9,7 +9,7 @@ import android.view.View;
 import android.widget.*;
 import java.util.*;
 
-/** Finite one-click PTZ moves only, no automatic repeats or continuous movement. */
+/** One tap sends a single relative step or one timed velocity pulse. Never repeat movement. */
 final class CameraPtzDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
     private volatile OnvifMediaClient client;private volatile boolean closed;
@@ -23,10 +23,13 @@ final class CameraPtzDialog implements AutoCloseable {
     private final List<OnvifMediaCodec.Step> steps=new ArrayList<>();
     private Spinner stepPicker;
     private AlertDialog choiceDialog;
-    private Button patrolStop;
+    private Button patrolStop, halt, chooseXm;
+    private final XmPtzPanel xm;
+    private volatile boolean xmActive;
     private volatile boolean patrolCancelled;
     private boolean patrolling;
-    CameraPtzDialog(Activity activity,CameraProfile camera,ScrollView controls,LinearLayout previous,Runnable back){
+    CameraPtzDialog(Activity activity,CameraProfile camera,ScrollView controls,LinearLayout previous,Runnable back,boolean device){
+        xm=device?new XmPtzPanel(activity,camera,back):null;
         this.activity=activity;this.camera=camera;this.controls=controls;this.previous=previous;this.back=back;
     }
     void show(){
@@ -49,36 +52,69 @@ final class CameraPtzDialog implements AutoCloseable {
         status.setGravity(Gravity.CENTER);
         status.setTextSize(14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setText(R.string.camera_ptz_loading);
+        status.setText(camera.hasOnvif()?R.string.camera_ptz_loading:R.string.ptz_rtsp);
         form.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        if(xm!=null){
+            chooseXm=new Button(activity);
+            chooseXm.setText(R.string.ptz_xm);
+            form.addView(chooseXm,new LinearLayout.LayoutParams(-1,-2));
+            PlayerControls.tile(chooseXm,0,0);
+            chooseXm.setOnClickListener(v->{
+                if(closed||busy||xmActive)return;
+                xm.choose(form,()->{
+                    xmActive=true;
+                    if(client!=null)client.close();
+                    controls.scrollTo(0,0);
+                });
+            });
+        }
+        if(!camera.hasOnvif())return;
         new Thread(()->{
             try{
                 OnvifMediaClient current=new OnvifMediaClient(activity,new OnvifDiscovery.Result(camera.host(),camera.deviceService),camera.user,camera.password);
-                client=current;if(closed){current.close();return;}
+                client=current;if(closed||xmActive){current.close();return;}
                 current.preparePtz(camera.profileToken);
-                activity.runOnUiThread(()->{if(!closed)render(form,current);});
-            }catch(Exception failure){activity.runOnUiThread(()->{if(!closed)status.setText(
-                failure instanceof CameraAccessDenied?R.string.ptz_denied:R.string.camera_ptz_failed);});}
+                activity.runOnUiThread(()->{if(!closed&&!xmActive)render(form,current);});
+            }catch(Exception failure){activity.runOnUiThread(()->{if(!closed&&!xmActive)status.setText(
+                error(failure,R.string.camera_ptz_failed));});}
         },"MyICSee-ptz-prepare").start();
     }
+    private static int error(Exception cause,int fallback){
+        if(cause instanceof CameraAccessDenied)return R.string.ptz_denied;
+        if(cause instanceof DiscoveryFailure failure)return failure.messageRes;
+        if(cause instanceof OnvifFailure failure)return failure.messageRes;
+        if(cause instanceof OnvifFailure.Unsupported)return R.string.ptz_command_unsupported;
+        return fallback;
+    }
     private void render(LinearLayout form,OnvifMediaClient current){
+        if(chooseXm!=null)form.removeView(chooseXm);
         for(OnvifMediaCodec.Step step:OnvifMediaCodec.Step.values())if(current.supports(step))steps.add(step);
+        // Prefer a short pulse where available. Some motors acknowledge small translations without moving.
+        if(steps.remove(OnvifMediaCodec.Step.PULSE))steps.add(0,OnvifMediaCodec.Step.PULSE);
         if(!steps.isEmpty()){
             stepPicker=new Spinner(activity);String[] labels=new String[steps.size()];
-            for(int i=0;i<labels.length;i++)labels[i]=activity.getString(steps.get(i)==OnvifMediaCodec.Step.SMALL?R.string.camera_ptz_small:steps.get(i)==OnvifMediaCodec.Step.MEDIUM?R.string.camera_ptz_medium:R.string.camera_ptz_large);
+            for(int i=0;i<labels.length;i++)labels[i]=activity.getString(switch(steps.get(i)){
+                case SMALL -> R.string.camera_ptz_small;
+                case MEDIUM -> R.string.camera_ptz_medium;
+                case LARGE -> R.string.camera_ptz_large;
+                case PULSE -> R.string.ptz_pulse;
+            });
             ArrayAdapter<String> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,labels);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             stepPicker.setAdapter(adapter);
             stepPicker.setMinimumHeight(Math.round(48*activity.getResources().getDisplayMetrics().density));
             heading.addView(stepPicker,new LinearLayout.LayoutParams(0,-2,1.3f));
             form.removeView(status);
-            PtzPad.add(form,actions,direction->{
-                if(closed||client!=current||busy)return;
+            halt=PtzPad.add(form,actions,direction->{
+                if(closed||client!=current)return;
+                if(busy){if(direction==null)current.endPulse();return;}
                 if(direction==null){run(current::stop);return;}
                 int index=stepPicker.getSelectedItemPosition();
                 if(index<0||index>=steps.size())index=0;
                 OnvifMediaCodec.Step step=steps.get(index);
+                if(step==OnvifMediaCodec.Step.PULSE)current.armPulse();
                 run(()->current.move(direction,step));
+                if(step==OnvifMediaCodec.Step.PULSE)halt.setEnabled(true);
             });
             form.addView(status,new LinearLayout.LayoutParams(-1,-2));
         }
@@ -101,6 +137,7 @@ final class CameraPtzDialog implements AutoCloseable {
                 Button stop=new Button(activity);stop.setText(R.string.camera_ptz_stop);form.addView(stop,new LinearLayout.LayoutParams(-1,-2));PlayerControls.tile(stop,0,0);actions.add(stop);stop.setOnClickListener(v->run(current::stop));
             }
         }
+        if(chooseXm!=null)form.addView(chooseXm,new LinearLayout.LayoutParams(-1,-2));
         status.setText(actions.isEmpty()?R.string.camera_ptz_unsupported:R.string.camera_ptz_ready);
     }
     private void choosePatrol(OnvifMediaClient current,List<OnvifMediaCodec.Preset> presets){
@@ -159,14 +196,17 @@ final class CameraPtzDialog implements AutoCloseable {
     private void run(Command command){
         if(closed||busy)return;busy=true;for(Button b:actions)b.setEnabled(false);status.setText(R.string.camera_ptz_sending);
         new Thread(()->{
-            boolean ok=false;try{if(!closed){command.execute();ok=true;}}catch(Exception ignored){}
-            final boolean sent=ok;
+            if(closed)return;
+            int message;
+            try{command.execute();message=R.string.camera_ptz_sent;}
+            catch(Exception failure){message=error(failure,R.string.camera_ptz_uncertain);}
+            final int result=message;
             activity.runOnUiThread(()->{if(closed)return;busy=false;for(Button b:actions)b.setEnabled(true);
-                status.setText(sent?R.string.camera_ptz_sent:R.string.camera_ptz_uncertain);});
+                status.setText(result);});
         },"MyICSee-ptz-command").start();
     }
     @Override public void close(){
-        closed=true;patrolCancelled=true;if(client!=null)client.close();client=null;
+        closed=true;patrolCancelled=true;if(xm!=null)xm.close();if(client!=null)client.close();client=null;
         if(choiceDialog!=null){choiceDialog.dismiss();choiceDialog=null;}
         if(panel!=null&&panel.getParent()==controls){
             controls.removeView(panel);panel=null;

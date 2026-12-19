@@ -15,7 +15,7 @@ final class OnvifDiscovery implements AutoCloseable {
     private static final int DURATION_MS = 6000;
     private static final int[] SEND_AT_MS = {0, 350, 800, 1500, 2300, 3400};
     long networkHandle;
-    int responders;
+    int responders, xmVerified, onvifVerified;
     boolean vpnActive, xmSent, onvifSent, systemRoute;
     private boolean xmSystem;
 
@@ -38,6 +38,9 @@ final class OnvifDiscovery implements AutoCloseable {
         MulticastSocket open() throws IOException;
         default void attach(CameraLan lan, DatagramSocket socket) throws IOException {
             lan.network.bindSocket(socket);
+        }
+        default boolean routesThrough(InetAddress source, InetAddress destination) {
+            return WifiRoute.systemSelects(source, destination);
         }
         default DatagramSocket openXm() throws IOException { return null; }
     }
@@ -164,10 +167,10 @@ final class OnvifDiscovery implements AutoCloseable {
     private boolean sendXm(DatagramSocket xm, CameraLan lan, boolean directed) {
         try {
             byte[] request = XmDiscovery.query();
-            InetAddress localBroadcast = directed || xmSystem
+            InetAddress localBroadcast = directed
                     ? WifiRoute.broadcast(lan.local.ip, lan.local.prefix)
                     : InetAddress.getByAddress(new byte[]{-1,-1,-1,-1});
-            if (xmSystem && !WifiRoute.systemSelects(lan.local.ip, localBroadcast)) return false;
+            if (xmSystem && !sockets.routesThrough(lan.local.ip, localBroadcast)) return false;
             xm.send(new DatagramPacket(request, request.length, localBroadcast, XmDiscovery.PORT));
             xmSent = true;
             return true;
@@ -210,7 +213,7 @@ final class OnvifDiscovery implements AutoCloseable {
                 if (listenXm && index == 0) {
                     boolean directed = sent > 1;
                     boolean sentXm = sendXm(xm, lan, directed);
-                    if (!sentXm && !directed && !xmSystem) sentXm = sendXm(xm, lan, true);
+                    if (!sentXm && !directed) sentXm = sendXm(xm, lan, true);
                     if (!sentXm && !xmSent) listenXm = false;
                 }
                 if (onvifFailure == null) {
@@ -249,12 +252,13 @@ final class OnvifDiscovery implements AutoCloseable {
             for (String endpoint : OnvifDiscoveryCodec.parseReplies(buffer, response.getLength(), issued, sender, ids[2], hints)) {
                 if (results.size() >= MAX_RESULTS) break;
                 results.putIfAbsent(endpoint, new Result(host, endpoint));
-                xmHosts.remove(host);
             }
         }
         if (closed) return Collections.emptyList();
         lan.check(cm);
         responders = replies.size();
+        xmVerified = xmHosts.size();
+        onvifVerified = (int)results.values().stream().map(r -> r.host).distinct().count();
         for (String host : xmHosts) {
             if (results.size() >= MAX_RESULTS) break;
             if (results.values().stream().noneMatch(r -> r.host.equals(host)))

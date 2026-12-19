@@ -85,6 +85,12 @@ internal fun SearchSummary(result: CameraSearch) {
             else -> R.string.search_methods
         }
     Detail(method)
+    if (result.onvifSent && result.xmSent) {
+        Text(
+            stringResource(R.string.search_verified, result.onvifVerified, result.xmVerified),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     if (result.vpn) Detail(if (result.systemRoute) R.string.search_system else R.string.search_vpn)
 }
 

@@ -1,7 +1,6 @@
 package myicsee.app.camera;
 
 import android.app.*;
-import android.view.WindowManager;
 import java.io.IOException;
 import java.util.*;
 import myicsee.app.R;
@@ -24,7 +23,6 @@ final class CameraQualityDialog implements AutoCloseable {
         if(closed)return;
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();}
         dialog=next;next.setOnDismissListener(d->close());next.show();
-        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.quality_title);}
     private void message(int id){replace(builder().setMessage(id).setPositiveButton(android.R.string.ok,null).create());}

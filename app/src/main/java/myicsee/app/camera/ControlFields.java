@@ -61,6 +61,21 @@ final class ControlFields extends LinearLayout {
         f.setSaveEnabled(false);
         f.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         f.setInputType(InputType.TYPE_CLASS_TEXT | (password?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        if (password) f.setTransformationMethod(new android.text.method.PasswordTransformationMethod() {
+            @Override public CharSequence getTransformation(CharSequence source, View view) {
+                // No last-character echo on screen captures. Length follows the mutable Editable.
+                return new CharSequence() {
+                    public int length() { return source.length(); }
+                    public char charAt(int index) { return '•'; }
+                    public CharSequence subSequence(int start, int end) {
+                        char[] dots = new char[end - start];
+                        java.util.Arrays.fill(dots, '•');
+                        return new String(dots);
+                    }
+                    @Override public String toString() { return subSequence(0, length()).toString(); }
+                };
+            }
+        });
         f.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
         f.setHint(hint);

@@ -22,7 +22,7 @@ final class CameraSocketFactory extends SocketFactory {
         if(peer==null)throw new IOException("Invalid RTSP address");
         Socket socket=CameraReachability.socket(context,network,peer);
         try{
-            socket.connect(new InetSocketAddress(peer,port),3000);
+            CameraReachability.connect(context,network,socket,peer,port,3000);
             if(!network.equals(CameraReachability.network(context,camera)))throw new IOException("Network changed");
             return socket;
         }catch(IOException|RuntimeException failure){try{socket.close();}catch(IOException ignored){}throw failure;}

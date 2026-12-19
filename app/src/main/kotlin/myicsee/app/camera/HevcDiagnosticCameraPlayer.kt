@@ -13,7 +13,7 @@ private const val MAX_FRAMES = 300
 /**
  * Finite, silent diagnostic adapter. Not a production routing target.
  * Main thread owns callbacks, worker owns codec and socket. Caller must ensure exclusive playback,
- * supply an approved LAN probe and keep the caller-owned secure Surface until onReleased.
+ * supply an approved LAN probe and keep the caller-owned Surface until onReleased.
  */
 internal class HevcDiagnosticCameraPlayer(
     private val probe: HevcLanProbe,

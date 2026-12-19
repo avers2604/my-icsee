@@ -3,7 +3,6 @@ package myicsee.app.camera
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -193,7 +192,7 @@ internal class DiagnosticScreenController(
     }
 }
 
-/** Diagnostic screen component; host must already protect its whole window with FLAG_SECURE.
+/** Diagnostic screen component.
  * Used only from the explicit debug diagnostic Activity; no automatic engine selection.
  */
 @Composable
@@ -202,7 +201,6 @@ internal fun HevcDiagnosticScreen(
     createPlayer: DiagnosticPlayerFactory,
     onBack: () -> Unit,
 ) {
-    check(host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
     val latestFactory by rememberUpdatedState(createPlayer)
     val controller =
         remember(host) {
@@ -274,7 +272,6 @@ private fun DiagnosticVideo(controller: DiagnosticScreenController) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
-                    setSecure(true)
                     contentDescription = context.getString(R.string.hevc_diag_surface)
                     holder.addCallback(
                         object : SurfaceHolder.Callback {

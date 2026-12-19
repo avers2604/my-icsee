@@ -2,7 +2,6 @@ package myicsee.app.camera;
 
 import android.app.*;
 import android.text.InputType;
-import android.view.WindowManager;
 import android.widget.*;
 import myicsee.app.R;
 
@@ -17,7 +16,6 @@ final class DvripSmartDialog implements AutoCloseable {
         if(closed)return;
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();}
         dialog=next;next.setOnDismissListener(d->close());next.show();
-        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity).setTitle(R.string.smart_title);}
     void show(){

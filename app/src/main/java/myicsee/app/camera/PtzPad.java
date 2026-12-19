@@ -17,13 +17,15 @@ final class PtzPad {
     interface Action { void press(Direction direction); }
     private PtzPad() {}
 
-    static void add(LinearLayout panel, List<Button> actions, Action action) {
+    static Button add(LinearLayout panel, List<Button> actions, Action action) {
         row(panel, actions, action, null, Direction.UP, null);
-        row(panel, actions, action, Direction.LEFT, null, Direction.RIGHT);
+        Button halt = row(panel, actions, action, Direction.LEFT, null, Direction.RIGHT);
         row(panel, actions, action, null, Direction.DOWN, null);
+        return halt;
     }
 
-    private static void row(LinearLayout parent, List<Button> actions, Action action, Direction... cells) {
+    private static Button row(LinearLayout parent, List<Button> actions, Action action, Direction... cells) {
+        Button halt = null;
         Context context = parent.getContext();
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -45,6 +47,7 @@ final class PtzPad {
             button.setMinHeight(Math.round(52*context.getResources().getDisplayMetrics().density));
             button.setPadding(0, 0, 0, 0);
             if (d == null) {
+                halt = button;
                 GradientDrawable face = new GradientDrawable();
                 face.setCornerRadius(15 * context.getResources().getDisplayMetrics().density);
                 face.setColor(0xff66e6c6);
@@ -68,5 +71,6 @@ final class PtzPad {
             actions.add(button);
             button.setOnClickListener(v -> action.press(d));
         }
+        return halt;
     }
 }

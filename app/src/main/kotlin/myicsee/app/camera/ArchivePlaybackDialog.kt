@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -78,7 +77,7 @@ internal class ArchivePlaybackDialog(
             }
         val audio = audioControls(layout)
         navigationControls(layout, window, audio)
-        val view = SurfaceView(activity).apply { setSecure(true) }
+        val view = SurfaceView(activity)
         val height = (PLAYER_HEIGHT_DP * activity.resources.displayMetrics.density).toInt()
         layout.addView(view, LinearLayout.LayoutParams(-1, height))
         view.holder.addCallback(
@@ -143,9 +142,7 @@ internal class ArchivePlaybackDialog(
                 .create()
                 .also { next ->
                     next.setOnDismissListener { close() }
-                    next.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     next.show()
-                    next.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
     }
 

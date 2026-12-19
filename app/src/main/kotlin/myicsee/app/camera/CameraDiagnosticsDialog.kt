@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.text.InputFilter
 import android.text.InputType
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -43,7 +42,6 @@ internal class CameraDiagnosticsDialog(
         dialog = next
         next.setOnDismissListener { close() }
         next.show()
-        next.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     fun show() {

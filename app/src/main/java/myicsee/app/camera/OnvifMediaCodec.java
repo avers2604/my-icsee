@@ -21,11 +21,14 @@ final class OnvifMediaCodec {
         WSU="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
     static final String PTZ="http://www.onvif.org/ver20/ptz/wsdl";
     static final String GENERIC="http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace";
-    enum Operation {CAPABILITIES,PROFILES,STREAM,SNAPSHOT,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,STOP}
+    static final String VELOCITY="http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace";
+    enum Operation {SERVICES,CAPABILITIES,PROFILES,STREAM,SNAPSHOT,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,PULSE,STOP}
     enum Direction {LEFT,RIGHT,UP,DOWN}
-    enum Step {SMALL(0.05),MEDIUM(0.10),LARGE(0.20);final double value;Step(double value){this.value=value;}}
+    enum Step {SMALL(0.05),MEDIUM(0.10),LARGE(0.20),PULSE(0.40);final double value;Step(double value){this.value=value;}}
     static String action(Operation op){
         switch(op){
+            case SERVICES:return DEVICE+"/GetServices";
+            case PULSE:return PTZ+"/ContinuousMove";
             case CAPABILITIES:case PTZ_CAPABILITIES:return DEVICE+"/GetCapabilities";
             case PROFILES:return MEDIA+"/GetProfiles";case STREAM:return MEDIA+"/GetStreamUri";case SNAPSHOT:return MEDIA+"/GetSnapshotUri";
             case OPTIONS:return PTZ+"/GetConfigurationOptions";case PRESETS:return PTZ+"/GetPresets";
@@ -48,25 +51,29 @@ final class OnvifMediaCodec {
         if(!credential(user)||!credential(password)||(user.isEmpty()&&!password.isEmpty()))throw new IOException("Invalid credentials");
         String body;
         switch(op){
+            case SERVICES:body="<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>";break;
             case CAPABILITIES:body="<tds:GetCapabilities><tds:Category>Media</tds:Category></tds:GetCapabilities>";break;
             case PROFILES:body="<trt:GetProfiles/>";break;
             case PTZ_CAPABILITIES:body="<tds:GetCapabilities><tds:Category>PTZ</tds:Category></tds:GetCapabilities>";break;
             case OPTIONS:
                 if(!token(profile))throw new IOException("Invalid configuration");
                 body="<tptz:GetConfigurationOptions><tptz:ConfigurationToken>"+esc(profile)+"</tptz:ConfigurationToken></tptz:GetConfigurationOptions>";break;
-            case PRESETS:case GOTO:case RELATIVE:case STOP:
+            case PRESETS:case GOTO:case RELATIVE:case PULSE:case STOP:
                 if(!token(profile))throw new IOException("Invalid profile");
                 String field="<tptz:ProfileToken>"+esc(profile)+"</tptz:ProfileToken>";
                 if(op==Operation.PRESETS)body="<tptz:GetPresets>"+field+"</tptz:GetPresets>";
                 else if(op==Operation.GOTO){
                     if(!token(preset))throw new IOException("Invalid preset");
                     body="<tptz:GotoPreset>"+field+"<tptz:PresetToken>"+esc(preset)+"</tptz:PresetToken></tptz:GotoPreset>";
-                }else if(op==Operation.STOP)body="<tptz:Stop>"+field+"<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom></tptz:Stop>";
+                }else if(op==Operation.STOP)body="<tptz:Stop>"+field+"<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom></tptz:Stop>";
                 else{
-                    if(direction==null||step==null)throw new IOException("Invalid move");
+                    if(direction==null||step==null||(op==Operation.PULSE)!=(step==Step.PULSE))throw new IOException("Invalid move");
                     double x=direction==Direction.LEFT?-step.value:direction==Direction.RIGHT?step.value:0;
                     double y=direction==Direction.DOWN?-step.value:direction==Direction.UP?step.value:0;
-                    body="<tptz:RelativeMove>"+field+"<tptz:Translation><tt:PanTilt x=\""+x+"\" y=\""+y+"\" space=\""+GENERIC+"\"/></tptz:Translation></tptz:RelativeMove>";
+                    if(op==Operation.PULSE){
+                        body="<tptz:ContinuousMove>"+field+"<tptz:Velocity><tt:PanTilt x=\""+x+"\" y=\""+y+
+                            "\" space=\""+VELOCITY+"\"/></tptz:Velocity><tptz:Timeout>PT1S</tptz:Timeout></tptz:ContinuousMove>";
+                    }else body="<tptz:RelativeMove>"+field+"<tptz:Translation><tt:PanTilt x=\""+x+"\" y=\""+y+"\" space=\""+GENERIC+"\"/></tptz:Translation></tptz:RelativeMove>";
                 }break;
             case SNAPSHOT:
                 if(!token(profile))throw new IOException("Invalid profile");
@@ -105,6 +112,8 @@ final class OnvifMediaCodec {
         if(bytes==null||bytes.length==0||bytes.length>MAX_XML)throw new IOException("XML bounds");
         String xml=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+        if(xml.startsWith("\uFEFF"))xml=xml.substring(1);
+        if(xml.endsWith("\u0000"))xml=xml.substring(0,xml.length()-1);
         if(xml.contains("<!")||xml.indexOf('\u0000')>=0)throw new IOException("XML declaration denied");
         SAXParserFactory factory=SAXParserFactory.newInstance();factory.setNamespaceAware(true);
         XMLReader reader=factory.newSAXParser().getXMLReader();
@@ -134,36 +143,73 @@ final class OnvifMediaCodec {
         if(body==null||body.children.size()!=1)throw new IOException("Invalid SOAP body");
         Node fault=body.child(SOAP,"Fault");
         if(fault!=null){
+            boolean unsupported=false;
             Node code=fault.child(SOAP,"Code");
             for(int i=0;code!=null&&i<4;i++){
                 String reason=value(code,SOAP,"Value");
                 if(reason.matches("([A-Za-z0-9_.-]+:)?(NotAuthorized|FailedAuthentication|InvalidSecurity)"))
                     throw new CameraAccessDenied();
+                if(reason.matches("([A-Za-z0-9_.-]+:)?(ActionNotSupported|OptionalActionNotImplemented|NoSuchService|NotImplemented)"))
+                    unsupported=true;
                 code=code.child(SOAP,"Subcode");
             }
+            if(unsupported)throw new OnvifFailure.Unsupported();
             throw new IOException("SOAP fault");
         }
         Node result=body.child(ns,name);if(result==null)throw new IOException("SOAP fault or wrong response");return result;
     }
-    static void checkAccessFault(byte[] bytes)throws CameraAccessDenied{
+    static void checkAccessFault(byte[] bytes)throws CameraAccessDenied,OnvifFailure.Unsupported{
         try{response(bytes,SOAP,"Fault");}
-        catch(CameraAccessDenied rejected){throw rejected;}
+        catch(CameraAccessDenied | OnvifFailure.Unsupported rejected){throw rejected;}
         catch(Exception ignored){/* All other HTTP 500 responses remain failures. */}
     }
     private static Node required(Node node,String ns,String name)throws IOException{
         Node found=node.child(ns,name);if(found==null)throw new IOException("Missing response element");return found;
     }
-    static String mediaEndpoint(byte[] bytes,String host)throws Exception{
-        Node caps=required(response(bytes,DEVICE,"GetCapabilitiesResponse"),DEVICE,"Capabilities");
-        Node media=required(caps,TT,"Media");
-        String endpoint=OnvifDiscoveryCodec.endpoint(required(media,TT,"XAddr").value(),ConnectLan.parsePrivateV4(host));
-        if(endpoint==null)throw new IOException("Media endpoint denied");
+    private static String cameraUri(String value,String host) {
+        // Some embedded servers publish the listening address. Substitute only literal
+        // placeholders, without DNS, then run normal peer/port/path validation.
+        if(ConnectLan.parsePrivateV4(host)==null)return value;
+        return value.replaceFirst("^(https?://|rtsp://)(0\\.0\\.0\\.0|localhost)(?=[:/])","$1"+host);
+    }
+    private static String verified(String raw,String host)throws IOException{
+        if(raw.isEmpty())throw new OnvifFailure.Unsupported();
+        String endpoint=OnvifDiscoveryCodec.endpoint(cameraUri(raw,host),ConnectLan.parsePrivateV4(host));
+        if(endpoint==null)throw new IOException("Service endpoint denied");
         return endpoint;
+    }
+    static String serviceEndpoint(byte[] bytes,String host,String service)throws Exception{
+        if(!MEDIA.equals(service)&&!PTZ.equals(service))throw new IOException("Unexpected service");
+        Node list=response(bytes,DEVICE,"GetServicesResponse");
+        String found=null;
+        for(Node entry:list.children){
+            if(!DEVICE.equals(entry.ns)||!"Service".equals(entry.name)||!service.equals(value(entry,DEVICE,"Namespace")))continue;
+            String candidate=verified(value(entry,DEVICE,"XAddr"),host);
+            if(found!=null&&!found.equals(candidate))throw new IOException("Ambiguous service");
+            found=candidate;
+        }
+        if(found==null)throw new OnvifFailure.Unsupported();
+        return found;
+    }
+    private static String capability(byte[] bytes,String host,String key)throws Exception{
+        Node body=response(bytes,DEVICE,"GetCapabilitiesResponse");
+        Node caps=body.child(DEVICE,"Capabilities");
+        Node service=caps==null?null:caps.child(TT,key);
+        if(service==null)throw new OnvifFailure.Unsupported();
+        return verified(value(service,TT,"XAddr"),host);
+    }
+    static String mediaEndpoint(byte[] bytes,String host)throws Exception{
+        return capability(bytes,host,"Media");
     }
     static final class Profile {
         final String token,name,encoding,ptzConfig,sourceToken;final int width,height;
+        final boolean defaultVelocity;
         Profile(String token,String name,String encoding,int width,int height,String ptzConfig){this(token,name,encoding,width,height,ptzConfig,"");}
-        Profile(String token,String name,String encoding,int width,int height,String ptzConfig,String sourceToken){this.token=token;this.name=name;this.encoding=encoding;this.width=width;this.height=height;this.ptzConfig=ptzConfig;this.sourceToken=sourceToken;}
+        Profile(String token,String name,String encoding,int width,int height,String ptzConfig,String sourceToken){
+            this(token,name,encoding,width,height,ptzConfig,sourceToken,false);
+        }
+        Profile(String token,String name,String encoding,int width,int height,String ptzConfig,String sourceToken,boolean velocity){
+            defaultVelocity=velocity;this.token=token;this.name=name;this.encoding=encoding;this.width=width;this.height=height;this.ptzConfig=ptzConfig;this.sourceToken=sourceToken;}
         long pixels(){return width>0&&height>0?(long)width*height:Long.MAX_VALUE;}
     }
     private static String value(Node node,String ns,String name)throws IOException{
@@ -182,17 +228,33 @@ final class OnvifMediaCodec {
             Node videoSource=p.child(TT,"VideoSourceConfiguration");
             String source=videoSource==null?"":value(videoSource,TT,"SourceToken");
             result.add(new Profile(p.token,name,encoding,resolution==null?0:dimension(value(resolution,TT,"Width")),
-                resolution==null?0:dimension(value(resolution,TT,"Height")),ptz!=null&&token(ptz.token)?ptz.token:"",token(source)?source:""));
+                resolution==null?0:dimension(value(resolution,TT,"Height")),ptz!=null&&token(ptz.token)?ptz.token:"",token(source)?source:"",
+                ptz!=null&&VELOCITY.equals(value(ptz,TT,"DefaultContinuousPanTiltVelocitySpace"))));
             if(result.size()>=16)break;
         }
         result.sort(Comparator.comparing((Profile p)->!"H264".equals(p.encoding)).thenComparingLong(Profile::pixels));
         return result;
     }
+    // A substream can omit PTZ while its main stream has it. Do not select another lens.
+    static Profile controlProfile(List<Profile> profiles,String token){
+        Profile selected=null;
+        for(Profile profile:profiles)if(profile.token.equals(token)){
+            if(selected!=null)return null;
+            selected=profile;
+        }
+        if(selected==null)return null;
+        if(!selected.ptzConfig.isEmpty())return selected;
+        if(selected.sourceToken.isEmpty())return null;
+        Profile match=null;
+        for(Profile profile:profiles){
+            if(profile.ptzConfig.isEmpty()||!profile.sourceToken.equals(selected.sourceToken))continue;
+            if(match!=null&&!match.ptzConfig.equals(profile.ptzConfig))return null;
+            match=profile;
+        }
+        return match;
+    }
     static String ptzEndpoint(byte[] bytes,String host)throws Exception{
-        Node caps=required(response(bytes,DEVICE,"GetCapabilitiesResponse"),DEVICE,"Capabilities");
-        Node ptz=required(caps,TT,"PTZ");
-        String endpoint=OnvifDiscoveryCodec.endpoint(required(ptz,TT,"XAddr").value(),ConnectLan.parsePrivateV4(host));
-        if(endpoint==null)throw new IOException("PTZ endpoint denied");return endpoint;
+        return capability(bytes,host,"PTZ");
     }
     private static boolean range(Node node,double value)throws IOException{
         try{
@@ -200,12 +262,40 @@ final class OnvifMediaCodec {
             return Double.isFinite(min)&&Double.isFinite(max)&&min<=value&&max>=value;
         }catch(NumberFormatException invalid){return false;}
     }
+    static void validateOptions(byte[] bytes)throws Exception{
+        required(response(bytes,PTZ,"GetConfigurationOptionsResponse"),PTZ,"PTZConfigurationOptions");
+    }
     static boolean relativeSupported(byte[] bytes,Step step)throws Exception{
+        if(step==Step.PULSE)return false;
+        return spaceSupported(bytes,step,"RelativePanTiltTranslationSpace",GENERIC);
+    }
+    static boolean pulseSupported(byte[] bytes)throws Exception{
+        return spaceSupported(bytes,Step.PULSE,"ContinuousPanTiltVelocitySpace",VELOCITY);
+    }
+    // Published PTZ examples use SpaceURI / Xrange while the schema uses URI / XRange.
+    private static Node spaceField(Node space,String primary,String alternate)throws IOException{
+        Node first=space.child(TT,primary),second=space.child(TT,alternate);
+        if(first!=null&&second!=null)throw new IOException("Ambiguous PTZ space");
+        return first!=null?first:second;
+    }
+    private static boolean spaceSupported(byte[] bytes,Step step,String kind,String uri)throws Exception{
         Node options=required(response(bytes,PTZ,"GetConfigurationOptionsResponse"),PTZ,"PTZConfigurationOptions");
+        if(step==Step.PULSE){
+            Node timeout=options.child(TT,"PTZTimeout");
+            if(timeout!=null){
+                java.time.Duration min=java.time.Duration.parse(required(timeout,TT,"Min").value());
+                java.time.Duration max=java.time.Duration.parse(required(timeout,TT,"Max").value());
+                java.time.Duration one=java.time.Duration.ofSeconds(1);
+                if(min.isNegative()||min.compareTo(one)>0||max.compareTo(one)<0)return false;
+            }
+        }
         Node spaces=required(options,TT,"Spaces");
         for(Node space:spaces.children){
-            if(!TT.equals(space.ns)||!"RelativePanTiltTranslationSpace".equals(space.name)||!GENERIC.equals(value(space,TT,"URI")))continue;
-            Node x=required(space,TT,"XRange"),y=required(space,TT,"YRange");
+            if(!TT.equals(space.ns)||!kind.equals(space.name))continue;
+            Node address=spaceField(space,"URI","SpaceURI");
+            if(address==null||!uri.equals(address.value()))continue;
+            Node x=spaceField(space,"XRange","Xrange"),y=spaceField(space,"YRange","Yrange");
+            if(x==null||y==null)continue;
             if(range(x,-step.value)&&range(x,step.value)&&range(y,-step.value)&&range(y,step.value))return true;
         }
         return false;
@@ -223,8 +313,8 @@ final class OnvifMediaCodec {
         return list;
     }
     static void acknowledged(byte[] bytes,Operation op)throws Exception{
-        if(op!=Operation.RELATIVE&&op!=Operation.GOTO&&op!=Operation.STOP)throw new IOException("Invalid response type");
-        response(bytes,PTZ,op==Operation.RELATIVE?"RelativeMoveResponse":op==Operation.GOTO?"GotoPresetResponse":"StopResponse");
+        if(op!=Operation.RELATIVE&&op!=Operation.PULSE&&op!=Operation.GOTO&&op!=Operation.STOP)throw new IOException("Invalid response type");
+        response(bytes,PTZ,op==Operation.PULSE?"ContinuousMoveResponse":op==Operation.RELATIVE?"RelativeMoveResponse":op==Operation.GOTO?"GotoPresetResponse":"StopResponse");
     }
     static String snapshot(byte[] bytes,String mediaEndpoint)throws Exception{
         Node media=required(response(bytes,MEDIA,"GetSnapshotUriResponse"),MEDIA,"MediaUri");
@@ -234,7 +324,7 @@ final class OnvifMediaCodec {
     }
     static String stream(byte[] bytes,String host)throws Exception{
         Node media=required(response(bytes,MEDIA,"GetStreamUriResponse"),MEDIA,"MediaUri");
-        String uri=required(media,TT,"Uri").value();
+        String uri=cameraUri(required(media,TT,"Uri").value(),host);
         if(uri.length()>512||!CameraProfile.validEndpoint(uri)||!host.equals(URI.create(uri).getHost()))throw new IOException("Stream endpoint denied");
         return uri;
     }

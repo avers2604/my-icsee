@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import myicsee.app.R
 import myicsee.core.HostLoginRegistry
 import myicsee.core.LensPair
 import myicsee.core.LoginResult
@@ -41,6 +42,8 @@ internal class CameraSetupRepository(
                     client.xmSent,
                     client.onvifSent,
                     client.systemRoute,
+                    client.onvifVerified,
+                    client.xmVerified,
                 )
             }
         }
@@ -164,7 +167,7 @@ private fun <T> HostLoginRegistry.withAttempt(
     block: () -> T,
 ): T {
     if (needsCredentials(host)) throw CameraAccessDenied()
-    if (!begin(host)) throw IOException("Retry cooldown or login capacity")
+    if (!begin(host)) throw OnvifFailure(R.string.onvif_wait)
     var result = LoginResult.NETWORK_ERROR
     try {
         return block().also { result = LoginResult.SUCCESS }

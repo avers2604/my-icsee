@@ -1,6 +1,5 @@
 package myicsee.app
 
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +32,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -91,7 +88,6 @@ internal fun SetupScreen(
             return
         }
         val form = remember(target, manual) { SetupForm(model, target, manual) }
-        ProtectPassword(form.password.isNotEmpty())
         form.Credentials(busy, message, operation) { choose(null, null) }
         return
     }
@@ -123,17 +119,6 @@ internal fun SetupScreen(
         }
         item {
             ManualEntry(busy, ::choose)
-        }
-    }
-}
-
-@Composable
-private fun ProtectPassword(entered: Boolean) {
-    val window = (LocalContext.current as? MainActivity)?.window
-    DisposableEffect(window, entered) {
-        if (entered) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose {
-            if (entered) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }
@@ -258,6 +243,16 @@ private class SetupForm(
     }
 
     val valid get() = validCameraLogin(user, password)
+
+    fun offerStream(message: Int): Boolean {
+        if (camera == null ||
+            message == R.string.discovery_changed ||
+            message == R.string.camera_auth_required
+        ) {
+            return false
+        }
+        return message != 0 || (inspected && choices.isEmpty())
+    }
 }
 
 @Composable
@@ -310,10 +305,24 @@ private fun SetupForm.Credentials(
             }
         }
         profiles(this@Credentials, busy, message)
+        if (!busy && offerStream(message)) {
+            item { StreamAlternative(this@Credentials) }
+        }
         if (stream != null || selected != null) {
             item { Save(ready, operation) }
         }
     }
+}
+
+@Composable
+private fun StreamAlternative(form: SetupForm) {
+    val stream = ManualConnection.x3Stream(form.host) ?: return
+    Detail(R.string.direct_stream_note)
+    TextButton(onClick = {
+        form.password = ""
+        form.model.clearMessage()
+        form.model.discovery.choose(null, stream)
+    }) { Text(stringResource(R.string.direct_stream_open)) }
 }
 
 @Composable

@@ -335,4 +335,192 @@ public class CameraLanAndroidTest {
         assertEquals(1, socket.sent.size());
         assertTrue(socket.isClosed());
     }
+
+    /** Socket with Android's connect API but no underlying network traffic. */
+    private static class FakeTcp extends Socket {
+        InetAddress local;
+        InetSocketAddress remote;
+        final java.io.ByteArrayOutputStream request = new java.io.ByteArrayOutputStream();
+        final String response;
+        FakeTcp(String response) { this.response = response; }
+        @Override public void bind(SocketAddress address) { local = ((InetSocketAddress)address).getAddress(); }
+        @Override public void connect(SocketAddress address, int timeout) {
+            assertTrue(timeout > 0);
+            remote = (InetSocketAddress)address;
+            assertEquals(PEER, remote.getAddress().getHostAddress());
+            assertEquals(8899, remote.getPort());
+        }
+        @Override public InetAddress getLocalAddress() { return local; }
+        @Override public InetAddress getInetAddress() { return remote.getAddress(); }
+        @Override public int getPort() { return remote.getPort(); }
+        @Override public void setSoTimeout(int millis) {}
+        @Override public java.io.OutputStream getOutputStream() { return request; }
+        @Override public java.io.InputStream getInputStream() throws IOException {
+            if(response == null) throw new SocketTimeoutException();
+            return new java.io.ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8));
+        }
+        String text() { return new String(request.toByteArray(),StandardCharsets.UTF_8); }
+    }
+
+    private static String soap(String body) {
+        String xml = "<s:Envelope xmlns:s=\"" + OnvifMediaCodec.SOAP + "\" xmlns:d=\"" + OnvifMediaCodec.DEVICE
+                + "\" xmlns:t=\"" + OnvifMediaCodec.TT + "\" xmlns:m=\"" + OnvifMediaCodec.MEDIA
+                + "\" xmlns:p=\"" + OnvifMediaCodec.PTZ + "\"><s:Body>" + body + "</s:Body></s:Envelope>";
+        return "HTTP/1.1 200 OK\r\nContent-Length: 000000" + xml.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + xml;
+    }
+    private static final String EMPTY_CAPS = soap("<d:GetCapabilitiesResponse><d:Capabilities/></d:GetCapabilitiesResponse>");
+    private static final String MEDIA = soap("<d:GetServicesResponse><d:Service><d:Namespace>" + OnvifMediaCodec.MEDIA +
+            "</d:Namespace><d:XAddr>http://0.0.0.0:8899/onvif/media</d:XAddr></d:Service></d:GetServicesResponse>");
+    private static final String PROFILES = soap("<m:GetProfilesResponse><m:Profiles token=\"mobile\">" +
+            "<t:VideoEncoderConfiguration><t:Encoding>H264</t:Encoding></t:VideoEncoderConfiguration>" +
+            "<t:VideoSourceConfiguration><t:SourceToken>lens1</t:SourceToken></t:VideoSourceConfiguration></m:Profiles>" +
+            "<m:Profiles token=\"main\"><t:VideoEncoderConfiguration><t:Encoding>H265</t:Encoding></t:VideoEncoderConfiguration>" +
+            "<t:VideoSourceConfiguration><t:SourceToken>lens1</t:SourceToken></t:VideoSourceConfiguration>" +
+            "<t:PTZConfiguration token=\"motor\"/></m:Profiles></m:GetProfilesResponse>");
+    private static final String PTZ = soap("<d:GetCapabilitiesResponse><d:Capabilities><t:PTZ><t:XAddr>http://" + PEER +
+            ":8899/onvif/ptz</t:XAddr></t:PTZ></d:Capabilities></d:GetCapabilitiesResponse>");
+    private static final String RANGE = "<t:Min>-1</t:Min><t:Max>1</t:Max>";
+    private static final String OPTIONS = soap("<p:GetConfigurationOptionsResponse><p:PTZConfigurationOptions>" +
+            "<t:Spaces><t:ContinuousPanTiltVelocitySpace><t:URI>" + OnvifMediaCodec.VELOCITY +
+            "</t:URI><t:XRange>" + RANGE + "</t:XRange><t:YRange>" + RANGE +
+            "</t:YRange></t:ContinuousPanTiltVelocitySpace></t:Spaces></p:PTZConfigurationOptions></p:GetConfigurationOptionsResponse>");
+
+    private OnvifMediaClient simulated(Network direct, List<FakeTcp> calls, String... answers) throws Exception {
+        return new OnvifMediaClient(context, new OnvifDiscovery.Result(PEER,"http://" + PEER + ":8899/onvif/device_service"),
+                "", "", direct, (ctx, network, peer) -> {
+                    assertEquals(direct, network);
+                    CameraLan lan = CameraLan.available(ctx, peer);
+                    FakeTcp s = new FakeTcp(answers[calls.size()]);
+                    calls.add(s);
+                    return CameraReachability.open(lan, () -> { throw new SocketException("Explicit bind denied"); }, () -> s);
+                });
+    }
+
+    @Test public void searchThenGuestProfilesAndStreamWithVpnAndFailedPhysicalBinding() throws Exception {
+        Network tunnel = vpn();
+        Network direct = wifi();
+        FakeSocket udp = new FakeSocket();
+        udp.reply=true;
+        OnvifDiscovery search = new OnvifDiscovery(() -> udp);
+        assertEquals(PEER,search.search(context).get(0).host);
+        assertEquals(direct,CameraLan.requireNetwork(context,search.networkHandle));
+        List<FakeTcp> calls = new ArrayList<>();
+        String stream=soap("<m:GetStreamUriResponse><m:MediaUri><t:Uri>rtsp://0.0.0.0:554/live</t:Uri></m:MediaUri></m:GetStreamUriResponse>");
+        try(OnvifMediaClient client=simulated(direct,calls,EMPTY_CAPS,MEDIA,PROFILES,stream)){
+            List<OnvifMediaCodec.Profile> profiles=client.profiles();
+            assertEquals(2,profiles.size());
+            assertEquals("rtsp://"+PEER+":554/live",client.stream(profiles.get(0)));
+        }
+        assertEquals(4,calls.size());
+        assertTrue(calls.get(1).text().contains("GetServices"));
+        assertTrue(calls.get(2).text().startsWith("POST /onvif/media HTTP/1.1"));
+        for(FakeTcp tcp:calls){
+            assertEquals(LOCAL,tcp.local.getHostAddress());
+            assertFalse(tcp.text().contains("UsernameToken"));
+            assertTrue(tcp.isClosed());
+        }
+        assertNull(cm.getBoundNetworkForProcess());
+        assertEquals(0,shadowOf(tunnel).boundSocketCount());
+    }
+
+    @Test public void permissionAndTimeoutAreDifferentAndDoNotRetry() throws Exception {
+        vpn();
+        Network direct=wifi();
+        List<FakeTcp> calls=new ArrayList<>();
+        try(OnvifMediaClient client=simulated(direct,calls,"HTTP/1.1 401 Unauthorized\r\n\r\n")){
+            assertThrows(CameraAccessDenied.class,client::profiles);
+        }
+        assertEquals(1,calls.size());
+        calls.clear();
+        try(OnvifMediaClient client=simulated(direct,calls,(String)null)){
+            assertEquals(R.string.onvif_timeout,assertThrows(OnvifFailure.class,client::profiles).messageRes);
+        }
+        assertEquals(1,calls.size());
+        calls.clear();
+        try(OnvifMediaClient client=simulated(direct,calls,EMPTY_CAPS,MEDIA,soap("<d:Bad/>"))){
+            assertEquals(R.string.onvif_profiles,assertThrows(OnvifFailure.class,client::profiles).messageRes);
+        }
+        assertEquals(3,calls.size());
+    }
+
+    @Test public void connectionMustStillBeOnTheSelectedLanBeforeSendingAnything() throws Exception {
+        vpn();
+        Network direct=wifi();
+        InetAddress peer=ConnectLan.parsePrivateV4(PEER);
+        FakeTcp tcp=new FakeTcp("");
+        tcp.local=ConnectLan.parsePrivateV4("10.8.1.2");
+        assertThrows(DiscoveryFailure.class,()->CameraReachability.connect(context,direct,tcp,peer,8899,2000));
+        assertEquals(0,tcp.request.size());
+    }
+
+    @Test public void velocityOnlyCameraUsesMainProfileForSameLensAndAlwaysSendsStop() throws Exception {
+        vpn();
+        Network direct=wifi();
+        for(boolean lost:new boolean[]{false,true}){
+            List<FakeTcp> calls=Collections.synchronizedList(new ArrayList<>());
+            try(OnvifMediaClient client=simulated(direct,calls,EMPTY_CAPS,MEDIA,PROFILES,PTZ,OPTIONS,
+                    soap("<p:GetPresetsResponse/>"),lost?null:soap("<p:ContinuousMoveResponse/>"),soap("<p:StopResponse/>"))){
+                client.preparePtz("mobile");
+                assertTrue(client.supports(OnvifMediaCodec.Step.PULSE));
+                assertFalse(client.supports(OnvifMediaCodec.Step.SMALL));
+                if(lost)assertThrows(SocketTimeoutException.class,()->client.move(OnvifMediaCodec.Direction.LEFT,OnvifMediaCodec.Step.PULSE));
+                else client.move(OnvifMediaCodec.Direction.LEFT,OnvifMediaCodec.Step.PULSE);
+            }
+            assertEquals(8,calls.size());
+            assertTrue(calls.get(4).text().contains("<tptz:ConfigurationToken>motor"));
+            assertTrue(calls.get(6).text().contains("<tptz:ContinuousMove>"));
+            assertTrue(calls.get(6).text().contains("<tptz:Timeout>PT1S"));
+            assertTrue(calls.get(6).text().contains("<tptz:ProfileToken>main"));
+            assertTrue(calls.get(7).text().contains("<tptz:Stop>"));
+            assertTrue(calls.get(7).text().contains("<tptz:ProfileToken>main"));
+            for(FakeTcp tcp:calls)assertTrue(tcp.isClosed());
+        }
+    }
+
+    @Test(timeout=15000) public void vpnSystemRouteUsesLimitedThenDirectedBroadcastOnlyOnWifi() throws Exception {
+        vpn(); wifi();
+        FakeSocket udp=new FakeSocket();
+        udp.reply=true;
+        FakeXm xm=new FakeXm();
+        OnvifDiscovery search=new OnvifDiscovery(new OnvifDiscovery.SocketProvider(){
+            @Override public MulticastSocket open(){return udp;}
+            @Override public DatagramSocket openXm(){return xm;}
+            @Override public void attach(CameraLan lan,DatagramSocket s)throws IOException{throw new SocketException();}
+            @Override public boolean routesThrough(InetAddress source,InetAddress dest){
+                assertEquals(LOCAL,source.getHostAddress());
+                return true;
+            }
+        });
+        assertEquals(2,search.search(context).size());
+        assertEquals(1,search.onvifVerified);
+        assertEquals(1,search.xmVerified);
+        assertTrue(search.systemRoute);
+        assertEquals(2,xm.sent);
+    }
+
+    @Test public void httpSuccessWithAccessFaultDuringOptionsStopsFurtherCommands() throws Exception {
+        vpn();
+        Network direct=wifi();
+        List<FakeTcp> calls=new ArrayList<>();
+        String fault=soap("<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode>" +
+                "<s:Value>ter:NotAuthorized</s:Value></s:Subcode></s:Code></s:Fault>");
+        try(OnvifMediaClient client=simulated(direct,calls,EMPTY_CAPS,MEDIA,PROFILES,PTZ,fault)){
+            assertThrows(CameraAccessDenied.class,()->client.preparePtz("mobile"));
+            assertEquals(5,calls.size());
+        }
+    }
+
+    @Test public void stopPressedDuringPreparationCancelsUnsentPulse() throws Exception {
+        vpn();
+        Network direct=wifi();
+        List<FakeTcp> calls=new ArrayList<>();
+        try(OnvifMediaClient client=simulated(direct,calls,EMPTY_CAPS,MEDIA,PROFILES,PTZ,OPTIONS,
+                soap("<p:GetPresetsResponse/>"),null)){
+            client.preparePtz("mobile");
+            client.armPulse();
+            client.endPulse();
+            assertThrows(IOException.class,()->client.move(OnvifMediaCodec.Direction.UP,OnvifMediaCodec.Step.PULSE));
+            assertEquals(0,calls.get(6).request.size());
+        }
+    }
 }

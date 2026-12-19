@@ -28,8 +28,10 @@ final class XmDiscovery {
         ByteBuffer frame = ByteBuffer.wrap(data, 0, length).order(ByteOrder.LITTLE_ENDIAN);
         int size = frame.getInt(16);
         if (frame.get(0) != (byte)0xff || (frame.get(1) & 255) > 1 || frame.getShort(14) != RESPONSE
-                || size <= 0 || size != length - HEADER) return false;
-        if (data[length - 1] == 0) size--;
+                || size <= 0 || size > length - HEADER || length - HEADER - size > 16) return false;
+        // A few peers pad to a frame boundary. Only accept trailing NUL padding.
+        for(int i=HEADER+size;i<length;i++)if(data[i]!=0)return false;
+        if (data[HEADER + size - 1] == 0) size--;
         try {
             String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data, HEADER, size)).toString().trim();
             if (!DvripJsonGuard.valid(json)) return false;
@@ -39,9 +41,9 @@ final class XmDiscovery {
             if (net == null) net = reply.optJSONObject("NetCommon");
             if (net == null || !(net.opt("HostIP") instanceof String ip)) return false;
             if (ip.equals(sender.getHostAddress())) return true;
-            if (!ip.matches("0[xX][a-fA-F0-9]{8}")) return false;
+            if (!ip.matches("(0[xX])?[a-fA-F0-9]{8}")) return false;
             int encoded = ByteBuffer.wrap(sender.getAddress()).order(ByteOrder.LITTLE_ENDIAN).getInt();
-            return Integer.toUnsignedLong(encoded) == Long.parseLong(ip.substring(2), 16);
+            return Integer.toUnsignedLong(encoded) == Long.parseLong(ip.substring(ip.length() - 8), 16);
         } catch (Exception malformed) {
             return false;
         }

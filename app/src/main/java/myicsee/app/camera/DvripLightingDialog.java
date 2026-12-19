@@ -3,7 +3,6 @@ package myicsee.app.camera;
 import myicsee.app.R;
 
 import android.app.*;
-import android.view.WindowManager;
 import android.widget.*;
 
 /** Explicit DVRIP read and confirmed single change. */
@@ -17,7 +16,6 @@ final class DvripLightingDialog implements AutoCloseable {
         if(closed)return;
         if(dialog!=null){dialog.setOnDismissListener(null);dialog.dismiss();}
         dialog=next;next.setOnDismissListener(d->close());next.show();
-        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     void show(){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);

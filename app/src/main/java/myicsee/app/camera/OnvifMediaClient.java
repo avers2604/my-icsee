@@ -1,5 +1,6 @@
 package myicsee.app.camera;
 
+import myicsee.app.R;
 import android.content.Context;
 import android.net.*;
 import android.os.*;
@@ -20,20 +21,32 @@ final class OnvifMediaClient implements AutoCloseable {
     String media;
     private String ptz,profileToken;
     private byte[] options;
+    private boolean defaultVelocity;
+    private volatile PtzPulse pulse;
+    private volatile boolean pulseCancelled;
+    interface Tcp { Socket open(Context context, Network expected, InetAddress peer) throws IOException; }
+    private final Tcp tcp;
+    private final long lanHandle;
     private List<OnvifMediaCodec.Preset> presets=Collections.emptyList();
     OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password)throws Exception{
         this(context,selected,user,password,null);
     }
     OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password,Network expectedNetwork)throws Exception{
+        this(context,selected,user,password,expectedNetwork,CameraReachability::socket);
+    }
+    OnvifMediaClient(Context context,OnvifDiscovery.Result selected,String user,String password,Network expectedNetwork,Tcp tcp)throws Exception{
+        this.tcp=tcp;
         this.context=context.getApplicationContext();host=selected.host;device=selected.deviceService;this.user=user;this.password=password;
         peer=ConnectLan.parsePrivateV4(host);
         if(!OnvifMediaCodec.credential(user)||!OnvifMediaCodec.credential(password)||(user.isEmpty()&&!password.isEmpty())
             ||OnvifDiscoveryCodec.endpoint(device,peer)==null)throw new IOException("Invalid camera");
-        network=currentNetwork();if(network==null||(expectedNetwork!=null&&!expectedNetwork.equals(network)))throw new IOException("LAN unavailable or changed");
+        CameraLan lan=CameraLan.available(context,peer);
+        network=lan.network;
+        lanHandle=lan.handle();
+        if(expectedNetwork!=null&&!expectedNetwork.equals(network))throw new DiscoveryFailure(R.string.discovery_changed);
     }
-    private Network currentNetwork(){
-        CameraProfile placeholder=CameraProfile.of("00000000-0000-0000-0000-000000000000","Camera","rtsp://"+host+"/","","");
-        return CameraReachability.network(context,placeholder);
+    private void checkLan()throws IOException{
+        if(closed||CameraLan.available(context,peer).handle()!=lanHandle)throw new DiscoveryFailure(R.string.discovery_changed);
     }
     private synchronized void own(Socket next)throws IOException{
         if(closed){next.close();throw new IOException("Closed");}socket=next;
@@ -42,26 +55,49 @@ final class OnvifMediaClient implements AutoCloseable {
         try{old.close();}catch(IOException ignored){}
         if(socket==old)socket=null;
     }
+    private String service(boolean motor)throws Exception{
+        try{
+            String endpoint;
+            try{
+                byte[] caps=call(device,motor?OnvifMediaCodec.Operation.PTZ_CAPABILITIES:OnvifMediaCodec.Operation.CAPABILITIES,null);
+                endpoint=motor?OnvifMediaCodec.ptzEndpoint(caps,host):OnvifMediaCodec.mediaEndpoint(caps,host);
+            }catch(OnvifFailure.Unsupported missing){
+                // Only a missing operation or an absent service can trigger a read-only alternative.
+                endpoint=OnvifMediaCodec.serviceEndpoint(call(device,OnvifMediaCodec.Operation.SERVICES,null),
+                    host,motor?OnvifMediaCodec.PTZ:OnvifMediaCodec.MEDIA);
+            }
+            if("https".equals(URI.create(device).getScheme())&&!"https".equals(URI.create(endpoint).getScheme()))
+                throw new OnvifFailure(R.string.onvif_tls);
+            return endpoint;
+        }catch(Exception failure){
+            throw OnvifFailure.describe(failure,motor?R.string.ptz_service_error:R.string.onvif_media);
+        }
+    }
     List<OnvifMediaCodec.Profile> profiles()throws Exception{
-        media=OnvifMediaCodec.mediaEndpoint(call(device,OnvifMediaCodec.Operation.CAPABILITIES,null),host);
-        if("https".equals(URI.create(device).getScheme())&&!"https".equals(URI.create(media).getScheme()))throw new IOException("TLS downgrade denied");
-        return OnvifMediaCodec.profiles(call(media,OnvifMediaCodec.Operation.PROFILES,null));
+        media=service(false);
+        try{
+            return OnvifMediaCodec.profiles(call(media,OnvifMediaCodec.Operation.PROFILES,null));
+        }catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_profiles);}
     }
     String stream(OnvifMediaCodec.Profile profile)throws Exception{
         if(media==null||profile==null)throw new IOException("No profile");
-        return OnvifMediaCodec.stream(call(media,OnvifMediaCodec.Operation.STREAM,profile.token),host);
+        try{
+            return OnvifMediaCodec.stream(call(media,OnvifMediaCodec.Operation.STREAM,profile.token),host);
+        }catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_stream);}
     }
     byte[] snapshotJpeg(String token)throws Exception{
         if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
-        media=OnvifMediaCodec.mediaEndpoint(call(device,OnvifMediaCodec.Operation.CAPABILITIES,null),host);
-        if("https".equals(URI.create(device).getScheme())&&!"https".equals(URI.create(media).getScheme()))throw new IOException("TLS downgrade denied");
+        media=service(false);
         String endpoint=OnvifMediaCodec.snapshot(call(media,OnvifMediaCodec.Operation.SNAPSHOT,token),media);
-        if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+        checkLan();
         URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
-        Socket raw=CameraReachability.socket(context,network,peer);own(raw);
+        Socket raw;
+        try{raw=tcp.open(context,network,peer);own(raw);}
+        catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_connect);}
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
-            raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);
+            try{CameraReachability.connect(context,network,raw,peer,port,3000);raw.setSoTimeout(4500);}
+            catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_connect);}
             Socket connection=raw;
             if(tls){
                 SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
@@ -69,35 +105,81 @@ final class OnvifMediaClient implements AutoCloseable {
                 SSLParameters params=secure.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");secure.setSSLParameters(params);
                 secure.startHandshake();connection=secure;
             }
-            if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+            checkLan();
             String path=uri.getRawPath()+(uri.getRawQuery()==null?"":"?"+uri.getRawQuery());
             OutputStream out=connection.getOutputStream();
             out.write(("GET "+path+" HTTP/1.1\r\nHost: "+host+":"+port+"\r\nAccept: image/jpeg\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.flush();
             byte[] data=OnvifHttpResponse.jpeg(connection.getInputStream());
-            if(closed||!network.equals(currentNetwork())||!myicsee.core.SnapshotPolicy.jpeg(data))throw new IOException("JPEG rejected");
+            checkLan();
+            if(!myicsee.core.SnapshotPolicy.jpeg(data))throw new IOException("JPEG rejected");
             return data;
         }finally{main.removeCallbacks(timeout);discard(raw);}
     }
     void preparePtz(String token)throws Exception{
         if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
-        OnvifMediaCodec.Profile selected=null;
-        for(OnvifMediaCodec.Profile p:profiles())if(p.token.equals(token))selected=p;
-        if(selected==null||selected.ptzConfig.isEmpty())throw new IOException("No PTZ configuration");
-        ptz=OnvifMediaCodec.ptzEndpoint(call(device,OnvifMediaCodec.Operation.PTZ_CAPABILITIES,null),host);
-        if("https".equals(URI.create(device).getScheme())&&!"https".equals(URI.create(ptz).getScheme()))throw new IOException("TLS downgrade denied");
-        profileToken=token;
-        try{options=call(ptz,OnvifMediaCodec.Operation.OPTIONS,selected.ptzConfig);}
-        catch(Exception unsupported){options=null;}
-        try{presets=OnvifMediaCodec.presets(call(ptz,OnvifMediaCodec.Operation.PRESETS,token));}
+        OnvifMediaCodec.Profile selected=OnvifMediaCodec.controlProfile(profiles(),token);
+        if(selected==null)throw new OnvifFailure(R.string.ptz_missing_config);
+        ptz=service(true);
+        profileToken=selected.token;
+        defaultVelocity=selected.defaultVelocity;
+        try{
+            options=call(ptz,OnvifMediaCodec.Operation.OPTIONS,selected.ptzConfig);
+            OnvifMediaCodec.validateOptions(options);
+        }
+        catch(CameraAccessDenied|DiscoveryFailure denied){throw denied;}
+        catch(OnvifFailure.Unsupported unsupported){options=null;}
+        catch(Exception failure){throw OnvifFailure.describe(failure,R.string.ptz_options_error);}
+        try{presets=OnvifMediaCodec.presets(call(ptz,OnvifMediaCodec.Operation.PRESETS,profileToken));}
+        catch(DiscoveryFailure changed){throw changed;}
+        catch(CameraAccessDenied denied){
+            if(!hasMoves())throw denied;
+            presets=Collections.emptyList();
+        }
         catch(Exception unsupported){presets=Collections.emptyList();}
     }
+    private boolean hasMoves(){
+        for(OnvifMediaCodec.Step step:OnvifMediaCodec.Step.values())if(supports(step))return true;
+        return false;
+    }
     boolean supports(OnvifMediaCodec.Step step){
-        try{return options!=null&&OnvifMediaCodec.relativeSupported(options,step);}catch(Exception invalid){return false;}
+        try{
+            if(step==OnvifMediaCodec.Step.PULSE)
+                return options==null?defaultVelocity:OnvifMediaCodec.pulseSupported(options);
+            return options!=null&&OnvifMediaCodec.relativeSupported(options,step);
+        }catch(Exception invalid){return false;}
     }
     List<OnvifMediaCodec.Preset> presets(){return new ArrayList<>(presets);}
     void move(OnvifMediaCodec.Direction direction,OnvifMediaCodec.Step step)throws Exception{
         if(ptz==null||profileToken==null||!supports(step))throw new IOException("Movement unsupported");
-        OnvifMediaCodec.acknowledged(call(ptz,OnvifMediaCodec.Operation.RELATIVE,profileToken,null,direction,step),OnvifMediaCodec.Operation.RELATIVE);
+        if(step!=OnvifMediaCodec.Step.PULSE){
+            OnvifMediaCodec.acknowledged(call(ptz,OnvifMediaCodec.Operation.RELATIVE,profileToken,null,direction,step),OnvifMediaCodec.Operation.RELATIVE);
+            return;
+        }
+        final String endpoint=ptz, token=profileToken;
+        PtzPulse guard=new PtzPulse(()->{
+            try(OnvifMediaClient halt=new OnvifMediaClient(context,new OnvifDiscovery.Result(host,device),user,password,network,tcp)){
+                if(lanHandle!=halt.lanHandle)throw new DiscoveryFailure(R.string.discovery_changed);
+                halt.ptz=endpoint;
+                halt.profileToken=token;
+                halt.stop();
+            }
+        });
+        pulse=guard;
+        try{
+            byte[] reply=call(ptz,OnvifMediaCodec.Operation.PULSE,profileToken,null,direction,step);
+            OnvifMediaCodec.acknowledged(reply,OnvifMediaCodec.Operation.PULSE);
+        }catch(CameraAccessDenied denied){
+            guard.denied();
+            throw denied;
+        }finally{
+            try{guard.await();}finally{pulse=null;}
+        }
+    }
+    void armPulse(){pulseCancelled=false;}
+    void endPulse(){
+        pulseCancelled=true;
+        PtzPulse active=pulse;
+        if(active!=null)active.cancelWait();
     }
     void gotoPreset(OnvifMediaCodec.Preset selected)throws Exception{
         if(ptz==null||profileToken==null||!presets.contains(selected))throw new IOException("Preset unavailable");
@@ -111,14 +193,18 @@ final class OnvifMediaClient implements AutoCloseable {
         return call(endpoint,op,token,null,null,null);
     }
     private byte[] call(String endpoint,OnvifMediaCodec.Operation op,String token,String preset,OnvifMediaCodec.Direction direction,OnvifMediaCodec.Step step)throws Exception{
-        if(closed||!network.equals(currentNetwork())||OnvifDiscoveryCodec.endpoint(endpoint,peer)==null)
+        checkLan();
+        if(OnvifDiscoveryCodec.endpoint(endpoint,peer)==null)
             throw new IOException("Network or endpoint denied");
         URI uri=URI.create(endpoint);boolean tls="https".equals(uri.getScheme());int port=uri.getPort()==-1?(tls?443:80):uri.getPort();
         byte[] body=OnvifMediaCodec.request(op,token,user,password,preset,direction,step);
-        Socket raw=CameraReachability.socket(context,network,peer);own(raw);
+        Socket raw;
+        try{raw=tcp.open(context,network,peer);own(raw);}
+        catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_connect);}
         Runnable timeout=()->discard(raw);main.postDelayed(timeout,7000);
         try{
-            raw.connect(new InetSocketAddress(peer,port),2500);raw.setSoTimeout(2500);
+            try{CameraReachability.connect(context,network,raw,peer,port,3000);raw.setSoTimeout(4500);}
+            catch(Exception failure){throw OnvifFailure.describe(failure,R.string.onvif_connect);}
             Socket connection=raw;
             if(tls){
                 SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
@@ -126,16 +212,19 @@ final class OnvifMediaClient implements AutoCloseable {
                 SSLParameters params=secure.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");secure.setSSLParameters(params);
                 secure.startHandshake();connection=secure;
             }
-            if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+            checkLan();
             OutputStream out=connection.getOutputStream();
             String header="POST "+uri.getRawPath()+" HTTP/1.1\r\nHost: "+host+":"+port+
                 "\r\nContent-Type: application/soap+xml; charset=utf-8; action=\""+OnvifMediaCodec.action(op)+
-                "\"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
-            out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(body);out.flush();
+                "\"\r\nSOAPAction: \""+OnvifMediaCodec.action(op)+"\"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
+            if(op==OnvifMediaCodec.Operation.PULSE&&pulseCancelled)throw new IOException("Movement cancelled");
+            out.write(header.getBytes(StandardCharsets.US_ASCII));
+            try{out.write(body);out.flush();}
+            finally{if(op==OnvifMediaCodec.Operation.PULSE)pulse.sent();}
             byte[] response=OnvifHttpResponse.read(connection.getInputStream());
-            if(closed||!network.equals(currentNetwork()))throw new IOException("Network changed");
+            checkLan();
             return response;
         }finally{main.removeCallbacks(timeout);discard(raw);}
     }
-    @Override public synchronized void close(){closed=true;if(socket!=null)discard(socket);}
+    @Override public synchronized void close(){closed=true;endPulse();if(socket!=null)discard(socket);}
 }

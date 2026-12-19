@@ -78,7 +78,7 @@ final class DvripLightingClient implements AutoCloseable {
         try{
             if(!main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000))
                 throw new IOException("Session deadline unavailable");
-            check(network);s.connect(new InetSocketAddress(peer,34567),2500);
+            check(network);CameraReachability.connect(context,network,s,peer,34567,2500);
             s.setSoTimeout(2500);check(network);
             JSONObject login=new JSONObject().put("EncryptType","MD5").put("LoginType","DVRIP-Web")
                 .put("UserName",username).put("PassWord",DvripLightingWire.sofia(password));
@@ -437,6 +437,28 @@ final class DvripLightingClient implements AutoCloseable {
                 if(!subscribed){subscribed=true;listener.ready();}
             }
             if(!subscribed)throw new IOException("Alarm subscription not acknowledged");
+            return null;
+        });
+    }
+    void pan(String username,String password,XmPtzMove move)throws Exception{
+        if(closed||move.cancelled())return;
+        session(username,password,(s,network,sid,session)->{
+            check(network);
+            move.execute(new XmPtzMove.Link(){
+                @Override public void send(int seq,OnvifMediaCodec.Direction direction)throws Exception{
+                    if(seq==1)check(network);
+                    // A Stop can only go down the original connected socket, even if the UI has left.
+                    sendPacket(s,DvripLightingWire.pan(sid,seq,direction));
+                }
+                @Override public void acknowledge(int seq)throws Exception{
+                    DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.PTZ_REPLY,seq);
+                    JSONObject ack=object(frame);
+                    int ret=ack.optInt("Ret",-1);
+                    if(frame.session!=sid||DvripLightingWire.session(ack.optString("SessionID",""))!=sid
+                        ||!"OPPTZControl".equals(ack.optString("Name",""))||(ret!=100&&ret!=515))
+                        throw new IOException("PTZ command not confirmed");
+                }
+            });
             return null;
         });
     }

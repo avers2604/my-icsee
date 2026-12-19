@@ -9,7 +9,6 @@ import android.text.InputFilter
 import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -86,7 +85,6 @@ internal class CameraZoneDialog(
         dialog = created
         created.setOnDismissListener { close() }
         created.show()
-        created.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         created.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save() }
         enable(false)
         scope.launch {

@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -294,7 +293,6 @@ internal class CameraEventsDialog(
                                     }.create()
                                     .also {
                                         it.show()
-                                        it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                                     }
                         }
                     }
@@ -356,7 +354,6 @@ internal class CameraEventsDialog(
                 .also {
                     it.setOnDismissListener { close() }
                     it.show()
-                    it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
         refreshBackground()
         main.postDelayed(backgroundRefresh, TICK_MS)
@@ -415,7 +412,6 @@ internal class CameraEventsDialog(
                 .create()
                 .also {
                     it.show()
-                    it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
     }
 
@@ -438,7 +434,6 @@ internal class CameraEventsDialog(
                         }.create()
                         .also {
                             it.show()
-                            it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         }
             }
         }

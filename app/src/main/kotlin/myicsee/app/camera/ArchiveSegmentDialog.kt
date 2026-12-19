@@ -2,7 +2,6 @@ package myicsee.app.camera
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -149,7 +148,6 @@ internal class ArchiveSegmentDialog(
                 .also { d ->
                     d.setOnDismissListener { close() }
                     d.show()
-                    d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
     }
 

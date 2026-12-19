@@ -71,6 +71,7 @@ import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CardPreviewView
 import myicsee.app.camera.DiscoveryFailure
 import myicsee.app.camera.HevcDiagnosticActivity
+import myicsee.app.camera.OnvifFailure
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.TrackingSheet
 import myicsee.app.camera.trackingProfile
@@ -318,6 +319,8 @@ private class CameraPage(
                 throw e
             } catch (_: CameraAccessDenied) {
                 model.report(ticket, R.string.camera_auth_required)
+            } catch (failure: OnvifFailure) {
+                model.report(ticket, failure.messageRes)
             } catch (failure: DiscoveryFailure) {
                 model.report(ticket, failure.messageRes)
             } catch (_: Exception) {

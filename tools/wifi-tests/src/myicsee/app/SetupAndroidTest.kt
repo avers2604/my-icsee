@@ -84,7 +84,7 @@ class SetupAndroidTest {
         load.assertIsEnabled()
         secure(false)
         rule.onNodeWithText("Пароль камеры").performScrollTo().performTextInput("example")
-        secure(true)
+        secure(false)
         returnToApp()
         await(first.service)
         secure(false)

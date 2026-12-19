@@ -194,7 +194,7 @@ public final class CameraPreviewActivity extends Activity {
         retry=new Button(this);retry.setText(R.string.camera_preview_retry);retry.setEnabled(false);retry.setOnClickListener(v->open());
 
         control=new Button(this);control.setText(R.string.camera_ptz);
-        control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||!target.hasOnvif()||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target,controlScroll,controlPanel,this::closeControls);ptz.show();});
+        control.setOnClickListener(v->{CameraProfile target=activeProfile();if(!resumed||!started||target==null||isInPictureInPictureMode())return;closeControls();ptz=new CameraPtzDialog(this,target,controlScroll,controlPanel,this::closeControls,activeLens.allowsDeviceCommands(dual));ptz.show();});
         quality=new Button(this);quality.setAllCaps(false);quality.setText(R.string.quality_title);
         quality.setOnClickListener(v->chooseQuality());
         light=new Button(this);light.setText(R.string.camera_dvrip);
@@ -320,7 +320,6 @@ public final class CameraPreviewActivity extends Activity {
         }
         prev.setEnabled(CameraGridPolicy.pageTarget(cameras.size(),selected,mode,-1)>=0);
         next.setEnabled(CameraGridPolicy.pageTarget(cameras.size(),selected,mode,1)>=0);
-        control.setVisibility(camera.hasOnvif()?View.VISIBLE:View.GONE);
         if(pip!=null){pip.setVisibility(mode==1&&!dual?View.VISIBLE:View.GONE);pip.setEnabled(false);}
         if(dual&&mode==1){
             TextView firstLabel=new TextView(this);firstLabel.setText(R.string.lens_first_label);grid.addView(firstLabel);
@@ -517,7 +516,7 @@ public final class CameraPreviewActivity extends Activity {
         recordings.setText(R.string.player_archive);
         CameraProfile target=activeProfile();
         quality.setEnabled(target!=null&&target.hasOnvif()&&talking==null);
-        control.setVisibility(target!=null&&target.hasOnvif()?View.VISIBLE:View.GONE);
+        control.setVisibility(target!=null&&(target.hasOnvif()||device)?View.VISIBLE:View.GONE);
         audio.setEnabled(talking==null&&activePlayer()!=null);
     }
     private void chooseQuality(){
@@ -720,7 +719,7 @@ public final class CameraPreviewActivity extends Activity {
         super.onConfigurationChanged(config);if(body!=null){applyBodyLayout(config);updateSystemBars();}
     }
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&layout!=null)updateSystemBars();}
-    @Override public void onBackPressed(){if(focusMode&&!isInPictureInPictureMode()){focusMode=false;applyFocus();}else super.onBackPressed();}
+    @Override public void onBackPressed(){if(ptz!=null){closeControls();return;}if(focusMode&&!isInPictureInPictureMode()){focusMode=false;applyFocus();}else super.onBackPressed();}
     @Override protected void onResume(){
         super.onResume();resumed=true;
         if(layout!=null)updateSystemBars();

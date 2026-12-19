@@ -26,7 +26,7 @@ private const val RIPPLE_TINT = 0x4478efd6
 private const val TARGET_DP = 50
 private const val TILE_INSET_DP = 10
 
-/** The secure SurfaceView stays in place. Only the surrounding native controls are styled. */
+/** The video SurfaceView stays in place. Only the surrounding native controls are styled. */
 internal object PlayerControls {
     private const val MINT = 0xff66e6c6.toInt()
     private const val INK = 0xff042d28.toInt()
