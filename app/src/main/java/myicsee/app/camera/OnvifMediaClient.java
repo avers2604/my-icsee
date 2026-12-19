@@ -22,6 +22,9 @@ final class OnvifMediaClient implements AutoCloseable {
     private String ptz,profileToken;
     private byte[] options;
     private boolean defaultVelocity;
+    private volatile boolean manualPtz;
+    private volatile String timedOutProfile;
+    private boolean holdArmed, holdInFlight;
     private volatile PtzPulse pulse;
     private volatile boolean pulseCancelled;
     interface Tcp { Socket open(Context context, Network expected, InetAddress peer) throws IOException; }
@@ -115,7 +118,50 @@ final class OnvifMediaClient implements AutoCloseable {
             return data;
         }finally{main.removeCallbacks(timeout);discard(raw);}
     }
+    private void resetPtz(){
+        ptz=null;
+        profileToken=null;
+        defaultVelocity=false;
+        options=null;
+        manualPtz=false;
+        timedOutProfile=null;
+        presets=Collections.emptyList();
+    }
+
+    /** Fast path for the live pad. Only ask the camera for its PTZ service.
+     * The saved stream token identifies the selected lens; never guess a profile
+     * from the device's list or send a test movement during preparation. */
+    void prepareLivePtz(String token)throws Exception{
+        resetPtz();
+        if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
+        try{
+            ptz=service(true);
+        }catch(OnvifFailure failure){
+            if(failure.messageRes==R.string.onvif_timeout&&OnvifMediaCodec.manualPtzEndpoint(device,peer)!=null)
+                timedOutProfile=token;
+            throw failure;
+        }
+        profileToken=token;
+        manualPtz=true;
+    }
+    boolean manualPtz(){return manualPtz;}
+    boolean canTryManualPtz(){return !closed&&timedOutProfile!=null;}
+
+    /** Explicit opt-in after a capability timeout on this camera. No I/O,
+     * no alternate protocol, no request until the user presses a direction. */
+    void prepareManualPtz(String token)throws IOException{
+        String saved=timedOutProfile;
+        if(closed||saved==null||!saved.equals(token))throw new OnvifFailure.Unsupported();
+        resetPtz();
+        ptz=OnvifMediaCodec.manualPtzEndpoint(device,peer);
+        if(ptz==null)throw new OnvifFailure.Unsupported();
+        profileToken=token;
+        manualPtz=true;
+    }
+
+    /** Optional detailed mode resolves same-source profiles, steps and presets. */
     void preparePtz(String token)throws Exception{
+        resetPtz();
         if(!OnvifMediaCodec.token(token))throw new IOException("Invalid profile");
         OnvifMediaCodec.Profile selected=OnvifMediaCodec.controlProfile(profiles(),token);
         if(selected==null)throw new OnvifFailure(R.string.ptz_missing_config);
@@ -144,7 +190,8 @@ final class OnvifMediaClient implements AutoCloseable {
     boolean supports(OnvifMediaCodec.Step step){
         try{
             if(step==OnvifMediaCodec.Step.PULSE)
-                return options==null?defaultVelocity:OnvifMediaCodec.pulseSupported(options);
+                return options==null?(defaultVelocity||manualPtz):
+                    OnvifMediaCodec.holdSupported(options)||OnvifMediaCodec.pulseSupported(options);
             return options!=null&&OnvifMediaCodec.relativeSupported(options,step);
         }catch(Exception invalid){return false;}
     }
@@ -155,6 +202,48 @@ final class OnvifMediaClient implements AutoCloseable {
             OnvifMediaCodec.acknowledged(call(ptz,OnvifMediaCodec.Operation.RELATIVE,profileToken,null,direction,step),OnvifMediaCodec.Operation.RELATIVE);
             return;
         }
+        if(options!=null&&!OnvifMediaCodec.pulseSupported(options))throw new OnvifFailure.Unsupported();
+        continuous(direction,OnvifMediaCodec.Operation.PULSE,240);
+    }
+
+    // Arm on DOWN, not on the worker. A release before the worker starts or
+    // while TCP/TLS connects must not cause a delayed movement.
+    synchronized void armHold(){
+        if(closed||holdInFlight||pulse!=null)return;
+        pulseCancelled=false;
+        holdArmed=true;
+    }
+    void endHold(){endPulse();}
+
+    private static final class CancelledHold extends IOException {}
+
+    void hold(OnvifMediaCodec.Direction direction)throws Exception{
+        synchronized(this){
+            if(closed||!holdArmed||holdInFlight||pulseCancelled)return;
+            holdArmed=false;
+            holdInFlight=true;
+        }
+        try{
+            if(ptz==null||profileToken==null||direction==null)throw new IOException("PTZ unavailable");
+            if(options!=null&&!OnvifMediaCodec.holdSupported(options)){
+                // Some cameras specify only the shorter timeout. Never renew.
+                if(!OnvifMediaCodec.pulseSupported(options))throw new OnvifFailure.Unsupported();
+                continuous(direction,OnvifMediaCodec.Operation.PULSE,1000);
+            }else{
+                if(options==null&&!defaultVelocity&&!manualPtz)throw new OnvifFailure.Unsupported();
+                continuous(direction,OnvifMediaCodec.Operation.HOLD,PtzPulse.HOLD_SECONDS*1000);
+            }
+            // Only count an acknowledged command followed by an acknowledged Stop.
+            defaultVelocity=true;
+            manualPtz=false;
+        }catch(CancelledHold cancelled){
+            // The finger was lifted while connecting. No movement was sent.
+        }finally{
+            synchronized(this){holdInFlight=false;}
+        }
+    }
+
+    private void continuous(OnvifMediaCodec.Direction direction,OnvifMediaCodec.Operation op,int limitMillis)throws Exception{
         final String endpoint=ptz, token=profileToken;
         PtzPulse guard=new PtzPulse(()->{
             try(OnvifMediaClient halt=new OnvifMediaClient(context,new OnvifDiscovery.Result(host,device),user,password,network,tcp)){
@@ -163,20 +252,30 @@ final class OnvifMediaClient implements AutoCloseable {
                 halt.profileToken=token;
                 halt.stop();
             }
-        });
-        pulse=guard;
+        },limitMillis);
+        synchronized(this){
+            if(pulse!=null)throw new IOException("Movement already active");
+            pulse=guard;
+        }
         try{
-            byte[] reply=call(ptz,OnvifMediaCodec.Operation.PULSE,profileToken,null,direction,step);
-            OnvifMediaCodec.acknowledged(reply,OnvifMediaCodec.Operation.PULSE);
+            byte[] reply=call(endpoint,op,token,null,direction,OnvifMediaCodec.Step.PULSE);
+            OnvifMediaCodec.acknowledged(reply,op);
         }catch(CameraAccessDenied denied){
             guard.denied();
             throw denied;
+        }catch(Exception uncertain){
+            // A missing or malformed reply might hide an executed movement.
+            guard.cancelWait();
+            throw uncertain;
         }finally{
             try{guard.await();}finally{pulse=null;}
         }
     }
-    void armPulse(){pulseCancelled=false;}
-    void endPulse(){
+    synchronized void armPulse(){
+        if(!closed&&!holdInFlight&&pulse==null)pulseCancelled=false;
+    }
+    synchronized void endPulse(){
+        holdArmed=false;
         pulseCancelled=true;
         PtzPulse active=pulse;
         if(active!=null)active.cancelWait();
@@ -217,10 +316,14 @@ final class OnvifMediaClient implements AutoCloseable {
             String header="POST "+uri.getRawPath()+" HTTP/1.1\r\nHost: "+host+":"+port+
                 "\r\nContent-Type: application/soap+xml; charset=utf-8; action=\""+OnvifMediaCodec.action(op)+
                 "\"\r\nSOAPAction: \""+OnvifMediaCodec.action(op)+"\"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n";
-            if(op==OnvifMediaCodec.Operation.PULSE&&pulseCancelled)throw new IOException("Movement cancelled");
-            out.write(header.getBytes(StandardCharsets.US_ASCII));
-            try{out.write(body);out.flush();}
-            finally{if(op==OnvifMediaCodec.Operation.PULSE)pulse.sent();}
+            // Small embedded HTTP servers may wait for a complete SOAP request. Write the
+            // headers and body together and check cancellation immediately before dispatch.
+            byte[] prefix=header.getBytes(StandardCharsets.US_ASCII);
+            byte[] request=Arrays.copyOf(prefix,prefix.length+body.length);
+            System.arraycopy(body,0,request,prefix.length,body.length);
+            if(op.continuous()&&pulseCancelled)throw new CancelledHold();
+            try{out.write(request);out.flush();}
+            finally{if(op.continuous())pulse.sent();}
             byte[] response=OnvifHttpResponse.read(connection.getInputStream());
             checkLan();
             return response;

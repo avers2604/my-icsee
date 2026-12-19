@@ -9,7 +9,7 @@ import android.view.View;
 import android.widget.*;
 import java.util.*;
 
-/** One tap sends a single relative step or one timed velocity pulse. Never repeat movement. */
+/** Live hold by default. Relative steps, presets and a single patrol load only on request. */
 final class CameraPtzDialog implements AutoCloseable {
     private final Activity activity;private final CameraProfile camera;
     private volatile OnvifMediaClient client;private volatile boolean closed;
@@ -24,6 +24,8 @@ final class CameraPtzDialog implements AutoCloseable {
     private Spinner stepPicker;
     private AlertDialog choiceDialog;
     private Button patrolStop, halt, chooseXm;
+    private PtzTouch touch;
+    private boolean holding;
     private final XmPtzPanel xm;
     private volatile boolean xmActive;
     private volatile boolean patrolCancelled;
@@ -40,9 +42,18 @@ final class CameraPtzDialog implements AutoCloseable {
         controls.removeView(previous);
         controls.addView(form,new ScrollView.LayoutParams(-1,-2));
         controls.scrollTo(0,0);
+        prepare(false);
+    }
+    private void resetPanel(){
+        panel.removeAllViews();
+        actions.clear();
+        steps.clear();
+        halt=null;
+        stepPicker=null;
+        touch=null;
         heading=new LinearLayout(activity);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        form.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
         Button done=new Button(activity);
         heading.addView(done,new LinearLayout.LayoutParams(0,-2,1));
         PlayerControls.tile(done,R.drawable.ic_back,R.string.nav_back);
@@ -53,30 +64,56 @@ final class CameraPtzDialog implements AutoCloseable {
         status.setTextSize(14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setText(camera.hasOnvif()?R.string.camera_ptz_loading:R.string.ptz_rtsp);
-        form.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        panel.addView(status,new LinearLayout.LayoutParams(-1,-2));
         if(xm!=null){
-            chooseXm=new Button(activity);
-            chooseXm.setText(R.string.ptz_xm);
-            form.addView(chooseXm,new LinearLayout.LayoutParams(-1,-2));
-            PlayerControls.tile(chooseXm,0,0);
-            chooseXm.setOnClickListener(v->{
-                if(closed||busy||xmActive)return;
-                xm.choose(form,()->{
-                    xmActive=true;
-                    if(client!=null)client.close();
-                    controls.scrollTo(0,0);
-                });
-            });
+            chooseXm=option(R.string.ptz_xm,()->xm.choose(panel,()->{
+                xmActive=true;
+                if(client!=null)client.close();
+                controls.scrollTo(0,0);
+            }));
         }
+        controls.scrollTo(0,0);
+    }
+    private Button option(int label,Runnable next){
+        Button b=new Button(activity);
+        panel.addView(b,new LinearLayout.LayoutParams(-1,-2));
+        PlayerControls.tile(b,0,label);
+        b.setOnClickListener(v->{if(!closed&&!busy&&!xmActive)next.run();});
+        return b;
+    }
+    private void prepare(boolean detailed){
+        if(closed||busy||xmActive)return;
+        if(client!=null){client.close();client=null;}
+        resetPanel();
         if(!camera.hasOnvif())return;
         new Thread(()->{
             try{
                 OnvifMediaClient current=new OnvifMediaClient(activity,new OnvifDiscovery.Result(camera.host(),camera.deviceService),camera.user,camera.password);
                 client=current;if(closed||xmActive){current.close();return;}
-                current.preparePtz(camera.profileToken);
-                activity.runOnUiThread(()->{if(!closed&&!xmActive)render(form,current);});
-            }catch(Exception failure){activity.runOnUiThread(()->{if(!closed&&!xmActive)status.setText(
-                error(failure,R.string.camera_ptz_failed));});}
+                if(detailed)current.preparePtz(camera.profileToken);
+                else current.prepareLivePtz(camera.profileToken);
+                activity.runOnUiThread(()->{
+                    if(!closed&&!xmActive&&client==current)render(panel,current,detailed);
+                });
+            }catch(Exception failure){
+                activity.runOnUiThread(()->{
+                    if(closed||xmActive)return;
+                    status.setText(error(failure,R.string.camera_ptz_failed));
+                    OnvifMediaClient current=client;
+                    if(current!=null&&current.canTryManualPtz()){
+                        status.setText(R.string.ptz_service_timeout);
+                        option(R.string.ptz_direct,()->{
+                            try{
+                                current.prepareManualPtz(camera.profileToken);
+                                resetPanel();
+                                render(panel,current,false);
+                            }catch(Exception invalid){status.setText(R.string.ptz_service_error);}
+                        });
+                    }
+                    option(R.string.ptz_reload,()->prepare(false));
+                    if(!detailed&&!(failure instanceof CameraAccessDenied))option(R.string.ptz_details,()->prepare(true));
+                });
+            }
         },"MyICSee-ptz-prepare").start();
     }
     private static int error(Exception cause,int fallback){
@@ -86,10 +123,10 @@ final class CameraPtzDialog implements AutoCloseable {
         if(cause instanceof OnvifFailure.Unsupported)return R.string.ptz_command_unsupported;
         return fallback;
     }
-    private void render(LinearLayout form,OnvifMediaClient current){
+    private void render(LinearLayout form,OnvifMediaClient current,boolean detailed){
         if(chooseXm!=null)form.removeView(chooseXm);
         for(OnvifMediaCodec.Step step:OnvifMediaCodec.Step.values())if(current.supports(step))steps.add(step);
-        // Prefer a short pulse where available. Some motors acknowledge small translations without moving.
+        // Prefer a hold when supported. Keep single steps for relative-only cameras.
         if(steps.remove(OnvifMediaCodec.Step.PULSE))steps.add(0,OnvifMediaCodec.Step.PULSE);
         if(!steps.isEmpty()){
             stepPicker=new Spinner(activity);String[] labels=new String[steps.size()];
@@ -105,17 +142,31 @@ final class CameraPtzDialog implements AutoCloseable {
             stepPicker.setMinimumHeight(Math.round(48*activity.getResources().getDisplayMetrics().density));
             heading.addView(stepPicker,new LinearLayout.LayoutParams(0,-2,1.3f));
             form.removeView(status);
-            halt=PtzPad.add(form,actions,direction->{
-                if(closed||client!=current)return;
-                if(busy){if(direction==null)current.endPulse();return;}
-                if(direction==null){run(current::stop);return;}
-                int index=stepPicker.getSelectedItemPosition();
-                if(index<0||index>=steps.size())index=0;
-                OnvifMediaCodec.Step step=steps.get(index);
-                if(step==OnvifMediaCodec.Step.PULSE)current.armPulse();
-                run(()->current.move(direction,step));
-                if(step==OnvifMediaCodec.Step.PULSE)halt.setEnabled(true);
+            touch=new PtzTouch(new PtzTouch.Motor(){
+                @Override public boolean continuous(){return selected()==OnvifMediaCodec.Step.PULSE;}
+                @Override public void step(OnvifMediaCodec.Direction dir){
+                    if(closed||client!=current||busy)return;
+                    OnvifMediaCodec.Step step=selected();
+                    run(()->current.move(dir,step));
+                }
+                @Override public boolean start(OnvifMediaCodec.Direction dir){
+                    if(closed||client!=current||busy)return false;
+                    current.armHold();
+                    holding=true;
+                    run(()->current.hold(dir));
+                    return true;
+                }
+                @Override public void release(){
+                    current.endHold();
+                    if(holding&&!closed)status.setText(R.string.ptz_stopping);
+                }
+                @Override public void stop(){
+                    if(closed||client!=current)return;
+                    if(holding)release();
+                    else if(!busy)run(current::stop);
+                }
             });
+            halt=touch.install(form,actions);
             form.addView(status,new LinearLayout.LayoutParams(-1,-2));
         }
         List<OnvifMediaCodec.Preset> presets=current.presets();
@@ -137,8 +188,22 @@ final class CameraPtzDialog implements AutoCloseable {
                 Button stop=new Button(activity);stop.setText(R.string.camera_ptz_stop);form.addView(stop,new LinearLayout.LayoutParams(-1,-2));PlayerControls.tile(stop,0,0);actions.add(stop);stop.setOnClickListener(v->run(current::stop));
             }
         }
-        if(chooseXm!=null)form.addView(chooseXm,new LinearLayout.LayoutParams(-1,-2));
-        status.setText(actions.isEmpty()?R.string.camera_ptz_unsupported:R.string.camera_ptz_ready);
+        status.setText(actions.isEmpty()?R.string.camera_ptz_unsupported:
+                current.manualPtz()?R.string.ptz_try_hold:steps.contains(OnvifMediaCodec.Step.PULSE)?
+                R.string.ptz_live_ready:R.string.camera_ptz_ready);
+        if(chooseXm!=null){
+            form.addView(chooseXm,new LinearLayout.LayoutParams(-1,-2));
+            actions.add(chooseXm);
+        }
+        actions.add(option(detailed?R.string.ptz_reload:R.string.ptz_details,()->prepare(!detailed)));
+    }
+    private OnvifMediaCodec.Step selected(){
+        int index=stepPicker.getSelectedItemPosition();
+        return steps.get(index<0||index>=steps.size()?0:index);
+    }
+    void focusLost(){
+        if(touch!=null)touch.release();
+        if(xm!=null)xm.focusLost();
     }
     private void choosePatrol(OnvifMediaClient current,List<OnvifMediaCodec.Preset> presets){
         if(closed||busy)return;
@@ -164,6 +229,7 @@ final class CameraPtzDialog implements AutoCloseable {
     private void startPatrol(OnvifMediaClient current,List<OnvifMediaCodec.Preset> presets,int[] indices){
         if(closed||busy||client!=current||!RecordingPolicy.validPatrol(indices,presets.size()))return;
         busy=true;patrolling=true;patrolCancelled=false;
+        if(stepPicker!=null)stepPicker.setEnabled(false);
         for(Button b:actions)b.setEnabled(false);
         patrolStop.setVisibility(View.VISIBLE);patrolStop.setEnabled(true);status.setText(R.string.ptz_patrol_running);
         new Thread(()->{
@@ -187,6 +253,7 @@ final class CameraPtzDialog implements AutoCloseable {
             activity.runOnUiThread(()->{
                 if(closed)return;
                 busy=false;patrolling=false;patrolStop.setVisibility(View.GONE);
+                if(stepPicker!=null)stepPicker.setEnabled(true);
                 for(Button b:actions)b.setEnabled(true);
                 status.setText(result);
             });
@@ -194,19 +261,29 @@ final class CameraPtzDialog implements AutoCloseable {
     }
     private interface Command {void execute()throws Exception;}
     private void run(Command command){
-        if(closed||busy)return;busy=true;for(Button b:actions)b.setEnabled(false);status.setText(R.string.camera_ptz_sending);
+        if(closed||busy)return;
+        busy=true;
+        if(stepPicker!=null)stepPicker.setEnabled(false);
+        // Keep the initiating View enabled so it can still deliver UP or CANCEL.
+        for(Button b:actions)b.setEnabled(holding&&(b==halt||b.getTag() instanceof OnvifMediaCodec.Direction));
+        boolean live=holding;
+        status.setText(live?R.string.ptz_holding:R.string.camera_ptz_sending);
         new Thread(()->{
             if(closed)return;
             int message;
-            try{command.execute();message=R.string.camera_ptz_sent;}
+            try{command.execute();message=live?R.string.ptz_hold_finished:R.string.camera_ptz_sent;}
             catch(Exception failure){message=error(failure,R.string.camera_ptz_uncertain);}
             final int result=message;
-            activity.runOnUiThread(()->{if(closed)return;busy=false;for(Button b:actions)b.setEnabled(true);
+            activity.runOnUiThread(()->{if(closed)return;
+                if(touch!=null)touch.clear();
+                if(stepPicker!=null)stepPicker.setEnabled(true);
+                holding=busy=false;
+                for(Button b:actions)b.setEnabled(true);
                 status.setText(result);});
         },"MyICSee-ptz-command").start();
     }
     @Override public void close(){
-        closed=true;patrolCancelled=true;if(xm!=null)xm.close();if(client!=null)client.close();client=null;
+        closed=true;focusLost();patrolCancelled=true;if(xm!=null)xm.close();if(client!=null)client.close();client=null;
         if(choiceDialog!=null){choiceDialog.dismiss();choiceDialog=null;}
         if(panel!=null&&panel.getParent()==controls){
             controls.removeView(panel);panel=null;

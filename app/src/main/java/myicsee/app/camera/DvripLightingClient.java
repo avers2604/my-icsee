@@ -18,6 +18,7 @@ import java.util.Locale;
 /** Explicit authenticated diagnostic and one narrow white LED change; fixed local port. */
 final class DvripLightingClient implements AutoCloseable {
     private static final DvripAttemptGuard GUARD=new DvripAttemptGuard(SystemClock::elapsedRealtime);
+    static DvripAttemptGuard.Status loginStatus(String host){return GUARD.status(host);}
     static final class LoginDenied extends IOException {
         final int code;
         LoginDenied(int code){super("DVRIP login denied");this.code=code;}
@@ -32,6 +33,7 @@ final class DvripLightingClient implements AutoCloseable {
     void rememberOnSuccess(boolean enabled){remember=enabled;}
     private volatile DvripTalkCapture capture;
     private boolean talkMode,playbackMode,alarmMode;
+    private XmPtzSession ptz;
     private long alarmDuration=30000L;
     private DvripCompatTransport transport;
     DvripLightingClient(Context context,CameraProfile camera){this(context,camera,false);}
@@ -79,18 +81,28 @@ final class DvripLightingClient implements AutoCloseable {
             if(!main.postDelayed(deadline,playbackMode?75000:alarmMode?alarmDuration+15000L:talkMode?18000:12000))
                 throw new IOException("Session deadline unavailable");
             check(network);CameraReachability.connect(context,network,s,peer,34567,2500);
+            if(ptz!=null){
+                if(ptz.closed())throw new IOException("PTZ cancelled");
+                s.setTcpNoDelay(true);
+            }
             s.setSoTimeout(2500);check(network);
             JSONObject login=new JSONObject().put("EncryptType","MD5").put("LoginType","DVRIP-Web")
                 .put("UserName",username).put("PassWord",DvripLightingWire.sofia(password));
             DvripLightingWire.Frame first=exchange(s,0,0,DvripLightingWire.LOGIN,DvripLightingWire.LOGIN_REPLY,login);
             JSONObject response=object(first);
-            int ret=response.optInt("Ret",-1);
-            if(ret!=100&&!((compatibilityMode||talkMode)&&ret==515)){attempt.code=ret;throw new LoginDenied(ret);}
+            int ret=DvripLightingWire.returnCode(response);
+            if(!DvripLightingWire.success(ret)){attempt.code=ret;throw new LoginDenied(ret);}
             int sid=DvripLightingWire.session(response.optString("SessionID",""));
             if(first.session!=0&&first.session!=sid)throw new IOException("Session mismatch");
             attempt.code=100;
             String session=String.format(Locale.ROOT,"0x%08x",sid);
             if(compatibilityMode){check(network);transport=DvripCompatTransport.negotiate(s.getInputStream(),s.getOutputStream(),sid);check(network);}
+            if(ptz!=null){
+                // Login keeps the usual timeout. Allow the last hold and both replies to finish.
+                main.removeCallbacks(deadline);
+                if(!main.postDelayed(deadline,XmPtzSession.MAX_SESSION_MS+12000L))
+                    throw new IOException("Session deadline unavailable");
+            }
             T result=task.run(s,network,sid,session);
             if(remember&&!closed&&!CameraVault.rememberControls(context,camera,username,password)){
                 main.post(()->android.widget.Toast.makeText(context,myicsee.app.R.string.save_error,android.widget.Toast.LENGTH_SHORT).show());
@@ -440,25 +452,34 @@ final class DvripLightingClient implements AutoCloseable {
             return null;
         });
     }
-    void pan(String username,String password,XmPtzMove move)throws Exception{
-        if(closed||move.cancelled())return;
+    void controlPtz(String username,String password,XmPtzSession controller)throws Exception{
+        if(closed||controller.closed())return;
+        ptz=controller;
         session(username,password,(s,network,sid,session)->{
             check(network);
-            move.execute(new XmPtzMove.Link(){
-                @Override public void send(int seq,OnvifMediaCodec.Direction direction)throws Exception{
-                    if(seq==1)check(network);
-                    // A Stop can only go down the original connected socket, even if the UI has left.
-                    sendPacket(s,DvripLightingWire.pan(sid,seq,direction));
-                }
-                @Override public void acknowledge(int seq)throws Exception{
-                    DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.PTZ_REPLY,seq);
-                    JSONObject ack=object(frame);
-                    int ret=ack.optInt("Ret",-1);
-                    if(frame.session!=sid||DvripLightingWire.session(ack.optString("SessionID",""))!=sid
-                        ||!"OPPTZControl".equals(ack.optString("Name",""))||(ret!=100&&ret!=515))
-                        throw new IOException("PTZ command not confirmed");
-                }
-            });
+            // The socket timeout covers a single read. Also bound a stalled write or a trickling reply.
+            Runnable actionDeadline=this::close;
+            try{
+                controller.connected(new XmPtzMove.Link(){
+                    private int lastReply;
+                    @Override public void checkNetwork()throws IOException{check(network);}
+                    @Override public void send(int seq,OnvifMediaCodec.Direction direction)throws Exception{
+                        lastReply=direction==null?seq:seq+1;
+                        if(!main.postDelayed(actionDeadline,XmPtzMove.MAX_HOLD_MS+7000L))
+                            throw new IOException("PTZ deadline unavailable");
+                        sendPacket(s,DvripLightingWire.panSession(sid,seq,direction));
+                    }
+                    @Override public void stop(int seq,OnvifMediaCodec.Direction previous)throws Exception{
+                        // A Stop can only go down the original connected socket, even if the UI has left.
+                        sendPacket(s,DvripLightingWire.panStop(sid,seq,previous));
+                    }
+                    @Override public void acknowledge(int seq)throws Exception{
+                        DvripLightingWire.Frame frame=readPacket(s,DvripLightingWire.PTZ_REPLY,seq);
+                        DvripLightingWire.confirmPan(frame,object(frame),sid,seq);
+                        if(seq==lastReply)main.removeCallbacks(actionDeadline);
+                    }
+                });
+            }finally{main.removeCallbacks(actionDeadline);}
             return null;
         });
     }

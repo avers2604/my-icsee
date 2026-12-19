@@ -26,6 +26,7 @@ final class DvripSmartDialog implements AutoCloseable {
         replace(builder().setMessage(activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(scroll)
             .setPositiveButton(R.string.smart_read,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
+        DvripFeedback.form(form,camera.host(),dialog.getButton(AlertDialog.BUTTON_POSITIVE));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;
             if(!fields.ready())return;
@@ -143,7 +144,11 @@ final class DvripSmartDialog implements AutoCloseable {
     private void failure(Exception e){
         int error=e instanceof DvripLightingClient.Cooldown?R.string.dvrip_cooldown:
             e instanceof DvripLightingClient.LoginDenied?(((DvripLightingClient.LoginDenied)e).code==205?R.string.dvrip_locked:R.string.dvrip_denied):R.string.camera_dvrip_failed;
-        activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
+        activity.runOnUiThread(()->{
+            if(closed||activity.isFinishing())return;
+            message(error);
+            DvripFeedback.failure(dialog,camera.host());
+        });
     }
     private void message(int text){replace(builder().setMessage(text).setPositiveButton(android.R.string.ok,null).create());}
     private void clearFields(){if(fields!=null){fields.clear();fields=null;}}

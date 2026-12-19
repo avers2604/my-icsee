@@ -44,6 +44,8 @@ internal class CameraSetupRepository(
                     client.systemRoute,
                     client.onvifVerified,
                     client.xmVerified,
+                    client.xmRequests,
+                    client.xmReplyHosts,
                 )
             }
         }

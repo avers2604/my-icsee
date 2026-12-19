@@ -619,7 +619,9 @@ public final class CameraPreviewActivity extends Activity {
                 final int packets=count;final boolean error=failed;
                 runOnUiThread(()->{
                     if(talking!=current)return;
-                    stopTalk();status.setText(error||packets==0?R.string.talk_failed:R.string.talk_sent);
+                    stopTalk();
+                    if(error&&DvripFeedback.watch(status,chosen.host()))return;
+                    status.setText(error||packets==0?R.string.talk_failed:R.string.talk_sent);
                 });
             },"MyICSee-talk").start();
         }catch(RuntimeException failure){
@@ -718,7 +720,7 @@ public final class CameraPreviewActivity extends Activity {
     @Override public void onConfigurationChanged(android.content.res.Configuration config){
         super.onConfigurationChanged(config);if(body!=null){applyBodyLayout(config);updateSystemBars();}
     }
-    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&layout!=null)updateSystemBars();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&ptz!=null)ptz.focusLost();if(hasFocus&&layout!=null)updateSystemBars();}
     @Override public void onBackPressed(){if(ptz!=null){closeControls();return;}if(focusMode&&!isInPictureInPictureMode()){focusMode=false;applyFocus();}else super.onBackPressed();}
     @Override protected void onResume(){
         super.onResume();resumed=true;

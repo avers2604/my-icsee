@@ -26,6 +26,7 @@ final class DvripLightingDialog implements AutoCloseable {
             activity.getString(R.string.camera_dvrip_consent,camera.host())).setView(scroll)
             .setPositiveButton(R.string.camera_dvrip_read,null).setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
+        DvripFeedback.form(form,camera.host(),dialog.getButton(AlertDialog.BUTTON_POSITIVE));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;
             if(!fields.ready())return;
@@ -41,7 +42,7 @@ final class DvripLightingDialog implements AutoCloseable {
                 final DvripLightingStatus found=result;final int error=failure;
                 activity.runOnUiThread(()->{
                     if(closed||activity.isFinishing())return;
-                    if(found==null)message(activity.getString(error));
+                    if(found==null)failure(error);
                     else{
                         String unknown=activity.getString(R.string.camera_dvrip_unknown);
                         String text=activity.getString(R.string.camera_dvrip_result,
@@ -76,7 +77,7 @@ final class DvripLightingDialog implements AutoCloseable {
                 final DvripLightingClient.Change outcome=result;final int error=failure;
                 activity.runOnUiThread(()->{
                     if(closed||activity.isFinishing())return;
-                    if(error!=0){message(activity.getString(error));return;}
+                    if(error!=0){failure(error);return;}
                     message(activity.getString(outcome==DvripLightingClient.Change.VERIFIED?R.string.camera_white_verified:
                         outcome==DvripLightingClient.Change.NOT_SENT?R.string.camera_white_not_sent:R.string.camera_white_uncertain));
                 });
@@ -87,6 +88,10 @@ final class DvripLightingDialog implements AutoCloseable {
         if(error instanceof DvripLightingClient.Cooldown)return R.string.dvrip_cooldown;
         if(error instanceof DvripLightingClient.LoginDenied)return ((DvripLightingClient.LoginDenied)error).code==205?R.string.dvrip_locked:R.string.dvrip_denied;
         return R.string.camera_dvrip_failed;
+    }
+    private void failure(int error){
+        message(activity.getString(error));
+        DvripFeedback.failure(dialog,camera.host());
     }
     private void message(String text){
         replace(new AlertDialog.Builder(activity).setTitle(R.string.camera_dvrip).setMessage(text)

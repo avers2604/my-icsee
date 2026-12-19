@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import myicsee.app.Detail
@@ -53,6 +55,8 @@ import myicsee.app.R
 import myicsee.app.camera.PersonTracking.Action
 import myicsee.app.camera.PersonTracking.Result
 import myicsee.app.camera.PersonTracking.State
+
+private const val LOGIN_REFRESH_MS = 1000L
 
 private class Access(
     val user: String,
@@ -88,9 +92,8 @@ internal class TrackingSheet(
                         TrackingContent(camera.name, view, ::close, ::advanced) {
                             val login = access
                             when {
-                                view.failure != null -> Detail(view.failure ?: R.string.camera_dvrip_failed)
                                 view.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                                login == null -> CameraLogin(camera, ::read)
+                                login == null -> CameraLogin(camera, view.failure, ::read)
                                 else -> TrackingControls(view, ::submit)
                             }
                         }
@@ -125,7 +128,10 @@ internal class TrackingSheet(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: java.io.IOException) {
-                if (!retired) view = TrackingView(failure = cameraError(failure, R.string.camera_dvrip_failed))
+                if (!retired) {
+                    access = null
+                    view = TrackingView(failure = cameraError(failure, R.string.camera_dvrip_failed))
+                }
             } finally {
                 current.close()
                 if (client === current) client = null
@@ -210,11 +216,22 @@ internal fun TrackingContent(
 @Composable
 private fun CameraLogin(
     camera: CameraProfile,
+    failure: Int?,
     read: (Access) -> Unit,
 ) {
     val context = LocalContext.current
     val fields = remember(camera) { ControlFields(context, camera, CameraVault.controlLogin(context, camera)) }
     var compatible by remember { mutableStateOf(false) }
+    val initial = remember(camera, failure) { DvripFeedback.status(context, camera.host()) }
+    var blocked by remember(camera, failure) { mutableStateOf(initial) }
+    LaunchedEffect(camera, failure) {
+        while (blocked != null) {
+            delay(LOGIN_REFRESH_MS)
+            blocked = DvripFeedback.status(context, camera.host())
+        }
+    }
+    blocked?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (failure != null && initial == null) Detail(failure)
     Text(stringResource(R.string.ai_access, camera.host()), style = MaterialTheme.typography.bodySmall)
     AndroidView(factory = { fields }, modifier = Modifier.fillMaxWidth())
     Row(
@@ -230,7 +247,7 @@ private fun CameraLogin(
             read(Access(fields.user(), fields.password(), compatible, fields.remember()))
             fields.clear()
         }
-    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+    }, enabled = blocked == null, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
         Text(stringResource(R.string.smart_read))
     }
 }

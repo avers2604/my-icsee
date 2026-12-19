@@ -85,7 +85,8 @@ final class DvripCompatTransport {
         if(logical.length<23)throw new IOException("Invalid logical packet");
         ByteBuffer b=ByteBuffer.wrap(logical).order(ByteOrder.LITTLE_ENDIAN);
         int session=b.getInt(4),seq=b.getInt(8),id=b.getShort(14)&65535,len=b.getInt(16);
-        if(session!=sid||seq<1||seq>5||len!=logical.length-20)throw new IOException("Invalid logical packet");
+        int maxSequence=id==DvripLightingWire.PTZ?DvripLightingWire.MAX_PTZ_SEQUENCE:5;
+        if(session!=sid||seq<1||seq>maxSequence||len!=logical.length-20)throw new IOException("Invalid logical packet");
         byte[] body=Arrays.copyOfRange(logical,20,logical.length);
         boolean use=encrypted&&!exemptions.contains(id);
         return frame(sid,seq+offset,id,use?1:0,use?DvripCipher.encode(body):body);

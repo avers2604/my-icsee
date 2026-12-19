@@ -95,7 +95,12 @@ internal class CameraDiagnosticsDialog(
 
     private fun failure(e: java.io.IOException) {
         val id = cameraError(e, R.string.camera_dvrip_failed)
-        activity.runOnUiThread { if (!closed && !activity.isFinishing) message(id) }
+        activity.runOnUiThread {
+            if (!closed && !activity.isFinishing) {
+                message(id)
+                DvripFeedback.failure(dialog, camera.host())
+            }
+        }
     }
 
     private fun message(id: Int) {

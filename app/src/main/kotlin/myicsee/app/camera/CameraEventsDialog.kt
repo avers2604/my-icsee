@@ -178,6 +178,8 @@ internal class CameraEventsDialog(
                         ) {
                             CameraObservationService.stop(activity)
                             refreshBackground()
+                        } else if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) {
+                            status?.run { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height)) }
                         } else if (CameraObservationService.launch(activity, camera.id, policy)) {
                             Toast.makeText(activity, R.string.events_bg_requested, Toast.LENGTH_SHORT).show()
                             close()
@@ -314,6 +316,7 @@ internal class CameraEventsDialog(
         status =
             TextView(activity).apply {
                 setText(R.string.events_idle)
+                DvripFeedback.watch(this, camera.host())
                 form.addView(this)
             }
         button =
@@ -442,6 +445,7 @@ internal class CameraEventsDialog(
     private fun start() {
         if (closed || client != null || activity.isFinishing) return
         if (CameraObservationService.activeCameraId != null) return
+        if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) return
         stopping = false
         val current = DvripLightingClient(activity, camera, false)
         val selectedDuration = duration
@@ -523,7 +527,10 @@ internal class CameraEventsDialog(
                 main.post {
                     if (!closed && client === current) {
                         client = null
-                        status?.setText(if (stopping) R.string.events_idle else result)
+                        status?.let {
+                            it.setText(if (stopping) R.string.events_idle else result)
+                            if (!stopping && result != R.string.events_finished) DvripFeedback.watch(it, camera.host())
+                        }
                         stopping = false
                         button?.setText(R.string.events_start)
                         button?.isEnabled = true

@@ -5,12 +5,21 @@ private const val NETWORK_COOLDOWN_MS = 10_000
 
 enum class LoginResult { SUCCESS, REJECTED, LOCKED, NETWORK_ERROR }
 
+internal data class LoginSnapshot(
+    val active: Boolean = false,
+    val denied: Boolean = false,
+    val remainingMillis: Long = 0,
+    val code: Int? = null,
+)
+
 /** Per-device, shared by all sessions. Supply a monotonic millisecond clock. */
 class LoginGate(
     private val now: () -> Long,
 ) {
     private var active = false
-    private var rejected = false
+    private var lastResult = LoginResult.SUCCESS
+    private val rejected: Boolean get() = lastResult == LoginResult.REJECTED
+    private var denialCode: Int? = null
     private var retryAt = Long.MIN_VALUE
 
     @Synchronized fun begin(): Boolean {
@@ -19,15 +28,29 @@ class LoginGate(
         return true
     }
 
-    @Synchronized fun finish(result: LoginResult) {
+    fun finish(result: LoginResult) = finish(result, null)
+
+    @Synchronized internal fun finish(
+        result: LoginResult,
+        code: Int?,
+    ) {
         check(active) { "No active login" }
         active = false
-        when (result) {
-            LoginResult.SUCCESS -> retryAt = Long.MIN_VALUE
-            LoginResult.REJECTED -> rejected = true
-            LoginResult.LOCKED -> retryAt = now() + LOCKOUT_MS
-            LoginResult.NETWORK_ERROR -> retryAt = now() + NETWORK_COOLDOWN_MS
-        }
+        lastResult = result
+        denialCode = if (result == LoginResult.LOCKED || rejected) code else null
+        retryAt =
+            when (result) {
+                LoginResult.SUCCESS, LoginResult.REJECTED -> Long.MIN_VALUE
+                LoginResult.LOCKED -> now() + LOCKOUT_MS
+                LoginResult.NETWORK_ERROR -> now() + NETWORK_COOLDOWN_MS
+            }
+    }
+
+    @Synchronized internal fun snapshot(): LoginSnapshot {
+        val current = now()
+        val remaining = if (current < retryAt) retryAt - current else 0L
+        val denied = rejected || (lastResult == LoginResult.LOCKED && remaining > 0)
+        return LoginSnapshot(active, denied, remaining, if (denied) denialCode else null)
     }
 
     @Synchronized internal fun needsCredentials(): Boolean = rejected
@@ -38,7 +61,10 @@ class LoginGate(
     /** Call only after explicit user credential change; never clears a lockout. */
     @Synchronized fun credentialsChanged() {
         check(!active) { "Login in progress" }
-        rejected = false
+        if (rejected) {
+            lastResult = LoginResult.SUCCESS
+            denialCode = null
+        }
     }
 }
 

@@ -18,6 +18,8 @@ internal data class CameraSearch(
     val systemRoute: Boolean = false,
     val onvifVerified: Int = 0,
     val xmVerified: Int = 0,
+    val xmRequests: Int = 0,
+    val xmReplyHosts: Int = 0,
 )
 
 internal data class StreamChoice(

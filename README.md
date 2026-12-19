@@ -22,11 +22,13 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 6
+## Android 0.2.0 beta 7
 
-The Wi-Fi preview updates beta 3 through beta 5 with the same test key. The app allows screenshots across camera views and dialogs. Passwords remain masked. Discovery reports separate ONVIF and XM host counts. TCP connections verify the actual local and remote addresses before sending camera data. The ONVIF client supports GetServices for missing endpoints and both relative steps and timed velocity pulses. Compatible cameras also offer explicitly selected experimental XM control on channel 1, including RTSP-only profiles. No automatic alternative login or motion replay.
+The Wi-Fi preview updates beta 3 through beta 6 with the same test key. Hold an arrow to pan or tilt and release to request Stop. ONVIF uses the selected lens and loads detailed steps and presets on request. The experimental XM pad uses one explicit login for successive movements on channel 1. Each hold is limited to three seconds. Confirm a clear path and check physical stopping on your camera.
 
-See the [beta 6 review](docs/ANDROID-BETA6-AUDIT.md) and [setup guide](docs/ANDROID-0.2.md).
+XM discovery listens on both the query source port and UDP 34569 and tries two IPSEARCH framing versions. The UI distinguishes a busy camera connection, a network delay and an explicit login refusal. There are no automatic credential or motion retries. Physical compatibility with X3-WQ-B remains unverified.
+
+See the [setup guide](docs/ANDROID-0.2.md) and [previous beta 6 review](docs/ANDROID-BETA6-AUDIT.md). The discovery variants were compared with [OpenIPC Device Manager](https://github.com/OpenIPC/dms/blob/master/dms.py) and [python-dvrip](https://github.com/alexshpilkin/dvrip). See also [icsee-ptz](https://github.com/dbuezas/icsee-ptz) for DVRIP controls.
 
 The Kotlin development branch includes Material 3 camera cards and appearance settings, manual ONVIF and RTSP setup, and a local event log linked to the SD archive. Compatible cameras handle human detection and motor tracking. The app reads back each confirmed change, groups camera-reported human events locally, and limits duplicate alerts. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
 

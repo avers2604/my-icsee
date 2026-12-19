@@ -82,6 +82,7 @@ final class DvripArchiveDialog implements AutoCloseable {
         replace(builder().setMessage(R.string.archive_consent).setView(inputScroll).setPositiveButton(R.string.archive_query,null)
             .setNegativeButton(android.R.string.cancel,null).create());
         if(dialog==null)return;
+        DvripFeedback.form(form,camera.host(),dialog.getButton(AlertDialog.BUTTON_POSITIVE),detect);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(closed)return;
             if(!fields.ready())return;
@@ -106,7 +107,11 @@ final class DvripArchiveDialog implements AutoCloseable {
         int error=e instanceof DvripLightingClient.ChannelUnavailable?R.string.channels_changed:
             e instanceof DvripLightingClient.Cooldown?R.string.dvrip_cooldown:
             e instanceof DvripLightingClient.LoginDenied?(((DvripLightingClient.LoginDenied)e).code==205?R.string.dvrip_locked:R.string.dvrip_denied):R.string.archive_failed;
-        activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing())message(error);});
+        activity.runOnUiThread(()->{
+            if(closed||activity.isFinishing())return;
+            message(error);
+            if(error!=R.string.channels_changed)DvripFeedback.failure(dialog,camera.host());
+        });
     }
     private void showResults(LocalDate chosen,int channel,DvripArchiveCatalog result,String u,String p,boolean compat,Integer count){
         LinearLayout form=new LinearLayout(activity);form.setOrientation(LinearLayout.VERTICAL);

@@ -126,13 +126,15 @@ internal class CameraObservationService : Service() {
     }
 
     private fun observe(run: Session) {
-        var result = R.string.events_bg_finished
+        var result = getString(R.string.events_bg_finished)
+        var host: String? = null
         val journal = AlarmJournal()
         val alertFilter = CameraAlertFilter()
         try {
             cameraRequest {
                 if (run.cancelled.get()) return
                 val camera = CameraVault(this).read(run.id) ?: throw IOException("Camera removed")
+                host = camera.host()
                 val client = DvripLightingClient(this, camera, false)
                 run.client = client
                 if (run.cancelled.get()) {
@@ -177,7 +179,9 @@ internal class CameraObservationService : Service() {
                 )
             }
         } catch (e: IOException) {
-            result = cameraError(e, R.string.events_bg_failed)
+            result =
+                host?.let { DvripFeedback.status(this, it) }
+                    ?: getString(cameraError(e, R.string.events_bg_failed))
         } finally {
             runCatching { run.client?.close() }
             run.client = null
@@ -195,7 +199,7 @@ internal class CameraObservationService : Service() {
         }
     }
 
-    private fun notifyResult(message: Int) {
+    private fun notifyResult(message: String) {
         val nm = getSystemService(NotificationManager::class.java)
         if (CameraEventNotifications(this).allowed()) {
             runCatching {
@@ -206,7 +210,8 @@ internal class CameraObservationService : Service() {
                         .setSmallIcon(
                             android.R.drawable.ic_dialog_info,
                         ).setContentTitle(getString(R.string.events_title))
-                        .setContentText(getString(message))
+                        .setContentText(message)
+                        .setStyle(Notification.BigTextStyle().bigText(message))
                         .setVisibility(Notification.VISIBILITY_SECRET)
                         .setAutoCancel(true)
                         .setTimeoutAfter(RESULT_LIFETIME_MS)

@@ -103,7 +103,7 @@ internal class ArchivePlaybackDialog(
                                 play(current, surface, audio)
                             }
                         } catch (e: IOException) {
-                            post(cameraError(e, R.string.archive_play_failed))
+                            post(cameraError(e, R.string.archive_play_failed), failed = true)
                         } finally {
                             try {
                                 audioFinished.set(true)
@@ -346,12 +346,16 @@ internal class ArchivePlaybackDialog(
         navigation.selected(target)
     }
 
-    private fun post(message: Int) {
+    private fun post(
+        message: Int,
+        failed: Boolean = false,
+    ) {
         activity.runOnUiThread {
             if (!closed.get() && !stopping.get() && !activity.isFinishing) {
-                status?.setText(
-                    message,
-                )
+                status?.let {
+                    it.setText(message)
+                    if (failed && message != R.string.channels_changed) DvripFeedback.watch(it, camera.host())
+                }
             }
         }
     }

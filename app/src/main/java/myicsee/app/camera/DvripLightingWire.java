@@ -10,7 +10,7 @@ import myicsee.core.DvripJsonGuard;
 
 /** Small, single-use DVRIP-Web subset. Login, named lighting reads and one typed white-light write. */
 final class DvripLightingWire {
-    static final int PTZ=1400, PTZ_REPLY=1401;
+    static final int PTZ=1400, PTZ_REPLY=1401, MAX_PTZ_SEQUENCE=4096;
     static final int LOGIN=1000,LOGIN_REPLY=1001,READ=1042,READ_REPLY=1043,WRITE=1040,WRITE_REPLY=1041,ABILITY=1360,ABILITY_REPLY=1361,SIREN=4000,SIREN_REPLY=4001,FILE_QUERY=1440,FILE_REPLY=1441,INFO=1020,INFO_REPLY=1021,MAX=32768;
     enum Section {
         PARAMETERS("Camera.Param"),EXTENDED("Camera.ParamEx"),
@@ -33,21 +33,51 @@ final class DvripLightingWire {
     /** Typed XM motor protocol only. No presets, arbitrary commands, or inferred lens mapping. */
     static byte[] pan(int sid,int sequence,OnvifMediaCodec.Direction direction)throws Exception{
         if(sid==0||(sequence!=1&&sequence!=2)||(sequence==2&&direction!=null))throw new IOException("Invalid PTZ action");
-        boolean stop=direction==null;
-        // The XM compatibility stop is distinguished by Preset -1, not the direction field.
-        String action=stop?"DirectionUp":switch(direction){
+        return panSession(sid,sequence,direction);
+    }
+    static byte[] panSession(int sid,int sequence,OnvifMediaCodec.Direction direction)throws Exception{
+        if(sid==0||sequence<1||sequence>MAX_PTZ_SEQUENCE||(sequence==MAX_PTZ_SEQUENCE&&direction!=null))
+            throw new IOException("Invalid session PTZ action");
+        return panPacket(sid,sequence,direction,direction==null);
+    }
+    static byte[] panStop(int sid,int sequence,OnvifMediaCodec.Direction previous)throws Exception{
+        if(sid==0||sequence<2||sequence>MAX_PTZ_SEQUENCE||previous==null)throw new IOException("Invalid paired PTZ stop");
+        return panPacket(sid,sequence,previous,true);
+    }
+    private static byte[] panPacket(int sid,int sequence,OnvifMediaCodec.Direction direction,boolean stop)throws Exception{
+        // A paired Stop repeats the direction and speed and changes Preset to -1.
+        // An independent Stop uses the existing XM fallback when no direction is known.
+        String action=direction==null?"DirectionUp":switch(direction){
             case LEFT -> "DirectionLeft";
             case RIGHT -> "DirectionRight";
             case UP -> "DirectionUp";
             case DOWN -> "DirectionDown";
         };
-        JSONObject params=new JSONObject().put("Channel",0).put("Step",stop?5:3)
-            .put("Preset",stop?-1:65535).put("Tour",0).put("MenuOpts","Enter").put("Pattern","Start")
+        JSONObject params=new JSONObject().put("Channel",0).put("Step",3)
+            .put("Preset",stop?-1:65535).put("Tour",0).put("MenuOpts","Enter").put("Pattern","SetBegin")
+            .put("POINT",new JSONObject().put("bottom",0).put("left",0).put("right",0).put("top",0))
             .put("AUX",new JSONObject().put("Number",0).put("Status","On"));
         JSONObject body=new JSONObject().put("Command",action).put("Parameter",params);
         JSONObject request=new JSONObject().put("Name","OPPTZControl").put("OPPTZControl",body)
             .put("SessionID",String.format(Locale.ROOT,"0x%08x",sid));
         return encodeFrame(sid,sequence,PTZ,request.toString());
+    }
+    static int returnCode(JSONObject response)throws IOException{
+        Object value=response.opt("Ret");
+        if(value instanceof Integer && (Integer)value>=0 && (Integer)value<=65535)return (Integer)value;
+        if(value instanceof String && ((String)value).matches("[0-9]{1,5}")){
+            int code=Integer.parseInt((String)value);
+            if(code<=65535)return code;
+        }
+        throw new IOException("Malformed DVRIP return code");
+    }
+    static boolean success(int code){return code==100||code==515;}
+    static void confirmPan(Frame frame,JSONObject ack,int sid,int seq)throws IOException{
+        // Some XM firmware sends Name="" in 1401 replies. Correlate by the full header and SessionID.
+        Object name=ack.opt("Name");
+        if(frame.id!=PTZ_REPLY||frame.sequence!=seq||frame.session!=sid||
+            session(ack.optString("SessionID",""))!=sid||!("".equals(name)||"OPPTZControl".equals(name))||
+            !success(returnCode(ack)))throw new IOException("PTZ command not confirmed");
     }
     static byte[] encodeWhiteWrite(int session,Object freshRoot,String expected,String target)throws Exception{
         if(session==0)throw new IOException("DVRIP session");
@@ -127,7 +157,7 @@ final class DvripLightingWire {
         int magic=b.get()&255,type=b.get()&255;short reserved=b.getShort();
         int sid=b.getInt(),seq=b.getInt();short reserved2=b.getShort();int id=b.getShort()&65535,len=b.getInt();
         if(magic!=255||(type!=0&&type!=1)||reserved!=0||reserved2!=0||id!=expectedId||seq!=sequence||
-            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==PTZ_REPLY&&(sequence==1||sequence==2))&&!(id==FILE_REPLY&&sequence>=1&&sequence<=5)&&!(id==INFO_REPLY&&sequence==1)&&!(id==DvripTalkWire.CLAIM_REPLY&&sequence==1)&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
+            (id!=LOGIN_REPLY&&id!=READ_REPLY&&!(id==PTZ_REPLY&&sequence>=1&&sequence<=MAX_PTZ_SEQUENCE)&&!(id==FILE_REPLY&&sequence>=1&&sequence<=5)&&!(id==INFO_REPLY&&sequence==1)&&!(id==DvripTalkWire.CLAIM_REPLY&&sequence==1)&&!(id==WRITE_REPLY&&(sequence==2||sequence==3))&&!(id==ABILITY_REPLY&&(sequence==1||sequence==5))&&!(id==SIREN_REPLY&&sequence==2))||len<3||len>MAX)throw new IOException("DVRIP response header");
         byte[] payload=DvripPacketInput.readExact(raw,len);
         if(payload[len-1]!=0)throw new IOException("DVRIP terminator");
         int end=len-1;if(end>0&&payload[end-1]==10)end--;

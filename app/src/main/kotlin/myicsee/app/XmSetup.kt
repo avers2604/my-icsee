@@ -91,7 +91,14 @@ internal fun SearchSummary(result: CameraSearch) {
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+    if (result.xmRequests > 0) {
+        Text(
+            stringResource(R.string.search_xm_replies, result.xmRequests, result.xmReplyHosts),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     if (result.vpn) Detail(if (result.systemRoute) R.string.search_system else R.string.search_vpn)
+    if (result.cameras.distinctBy { it.host }.size == 1) Detail(R.string.search_missing_camera)
 }
 
 internal fun Candidate.hint(): Int = if (needsConfirmation) R.string.onvif_hint else R.string.xm_hint

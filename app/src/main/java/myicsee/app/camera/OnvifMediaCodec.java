@@ -22,13 +22,15 @@ final class OnvifMediaCodec {
     static final String PTZ="http://www.onvif.org/ver20/ptz/wsdl";
     static final String GENERIC="http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace";
     static final String VELOCITY="http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace";
-    enum Operation {SERVICES,CAPABILITIES,PROFILES,STREAM,SNAPSHOT,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,PULSE,STOP}
+    enum Operation {SERVICES,CAPABILITIES,PROFILES,STREAM,SNAPSHOT,PTZ_CAPABILITIES,OPTIONS,PRESETS,GOTO,RELATIVE,PULSE,HOLD,STOP;
+        boolean continuous(){return this==PULSE||this==HOLD;}
+    }
     enum Direction {LEFT,RIGHT,UP,DOWN}
     enum Step {SMALL(0.05),MEDIUM(0.10),LARGE(0.20),PULSE(0.40);final double value;Step(double value){this.value=value;}}
     static String action(Operation op){
         switch(op){
             case SERVICES:return DEVICE+"/GetServices";
-            case PULSE:return PTZ+"/ContinuousMove";
+            case PULSE:case HOLD:return PTZ+"/ContinuousMove";
             case CAPABILITIES:case PTZ_CAPABILITIES:return DEVICE+"/GetCapabilities";
             case PROFILES:return MEDIA+"/GetProfiles";case STREAM:return MEDIA+"/GetStreamUri";case SNAPSHOT:return MEDIA+"/GetSnapshotUri";
             case OPTIONS:return PTZ+"/GetConfigurationOptions";case PRESETS:return PTZ+"/GetPresets";
@@ -58,7 +60,7 @@ final class OnvifMediaCodec {
             case OPTIONS:
                 if(!token(profile))throw new IOException("Invalid configuration");
                 body="<tptz:GetConfigurationOptions><tptz:ConfigurationToken>"+esc(profile)+"</tptz:ConfigurationToken></tptz:GetConfigurationOptions>";break;
-            case PRESETS:case GOTO:case RELATIVE:case PULSE:case STOP:
+            case PRESETS:case GOTO:case RELATIVE:case PULSE:case HOLD:case STOP:
                 if(!token(profile))throw new IOException("Invalid profile");
                 String field="<tptz:ProfileToken>"+esc(profile)+"</tptz:ProfileToken>";
                 if(op==Operation.PRESETS)body="<tptz:GetPresets>"+field+"</tptz:GetPresets>";
@@ -67,12 +69,13 @@ final class OnvifMediaCodec {
                     body="<tptz:GotoPreset>"+field+"<tptz:PresetToken>"+esc(preset)+"</tptz:PresetToken></tptz:GotoPreset>";
                 }else if(op==Operation.STOP)body="<tptz:Stop>"+field+"<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom></tptz:Stop>";
                 else{
-                    if(direction==null||step==null||(op==Operation.PULSE)!=(step==Step.PULSE))throw new IOException("Invalid move");
+                    if(direction==null||step==null||op.continuous()!=(step==Step.PULSE))throw new IOException("Invalid move");
                     double x=direction==Direction.LEFT?-step.value:direction==Direction.RIGHT?step.value:0;
                     double y=direction==Direction.DOWN?-step.value:direction==Direction.UP?step.value:0;
-                    if(op==Operation.PULSE){
+                    if(op.continuous()){
+                        int seconds=op==Operation.HOLD?PtzPulse.HOLD_SECONDS:1;
                         body="<tptz:ContinuousMove>"+field+"<tptz:Velocity><tt:PanTilt x=\""+x+"\" y=\""+y+
-                            "\" space=\""+VELOCITY+"\"/></tptz:Velocity><tptz:Timeout>PT1S</tptz:Timeout></tptz:ContinuousMove>";
+                            "\" space=\""+VELOCITY+"\"/></tptz:Velocity><tptz:Timeout>PT"+seconds+"S</tptz:Timeout></tptz:ContinuousMove>";
                     }else body="<tptz:RelativeMove>"+field+"<tptz:Translation><tt:PanTilt x=\""+x+"\" y=\""+y+"\" space=\""+GENERIC+"\"/></tptz:Translation></tptz:RelativeMove>";
                 }break;
             case SNAPSHOT:
@@ -256,6 +259,15 @@ final class OnvifMediaCodec {
     static String ptzEndpoint(byte[] bytes,String host)throws Exception{
         return capability(bytes,host,"PTZ");
     }
+    /** Allow only the conventional PTZ sibling path on the same origin. */
+    static String manualPtzEndpoint(String device,java.net.InetAddress peer){
+        String checked=OnvifDiscoveryCodec.endpoint(device,peer);
+        if(checked==null)return null;
+        URI uri=URI.create(checked);
+        String path=uri.getRawPath();
+        if(!"/onvif/device_service".equals(path)&&!"/onvif/device_service/".equals(path))return null;
+        return OnvifDiscoveryCodec.endpoint(uri.resolve("/onvif/ptz_service").toASCIIString(),peer);
+    }
     private static boolean range(Node node,double value)throws IOException{
         try{
             double min=Double.parseDouble(required(node,TT,"Min").value()),max=Double.parseDouble(required(node,TT,"Max").value());
@@ -267,10 +279,13 @@ final class OnvifMediaCodec {
     }
     static boolean relativeSupported(byte[] bytes,Step step)throws Exception{
         if(step==Step.PULSE)return false;
-        return spaceSupported(bytes,step,"RelativePanTiltTranslationSpace",GENERIC);
+        return spaceSupported(bytes,step,"RelativePanTiltTranslationSpace",GENERIC,0);
     }
     static boolean pulseSupported(byte[] bytes)throws Exception{
-        return spaceSupported(bytes,Step.PULSE,"ContinuousPanTiltVelocitySpace",VELOCITY);
+        return spaceSupported(bytes,Step.PULSE,"ContinuousPanTiltVelocitySpace",VELOCITY,1);
+    }
+    static boolean holdSupported(byte[] bytes)throws Exception{
+        return spaceSupported(bytes,Step.PULSE,"ContinuousPanTiltVelocitySpace",VELOCITY,PtzPulse.HOLD_SECONDS);
     }
     // Published PTZ examples use SpaceURI / Xrange while the schema uses URI / XRange.
     private static Node spaceField(Node space,String primary,String alternate)throws IOException{
@@ -278,15 +293,15 @@ final class OnvifMediaCodec {
         if(first!=null&&second!=null)throw new IOException("Ambiguous PTZ space");
         return first!=null?first:second;
     }
-    private static boolean spaceSupported(byte[] bytes,Step step,String kind,String uri)throws Exception{
+    private static boolean spaceSupported(byte[] bytes,Step step,String kind,String uri,int seconds)throws Exception{
         Node options=required(response(bytes,PTZ,"GetConfigurationOptionsResponse"),PTZ,"PTZConfigurationOptions");
         if(step==Step.PULSE){
             Node timeout=options.child(TT,"PTZTimeout");
             if(timeout!=null){
                 java.time.Duration min=java.time.Duration.parse(required(timeout,TT,"Min").value());
                 java.time.Duration max=java.time.Duration.parse(required(timeout,TT,"Max").value());
-                java.time.Duration one=java.time.Duration.ofSeconds(1);
-                if(min.isNegative()||min.compareTo(one)>0||max.compareTo(one)<0)return false;
+                java.time.Duration requested=java.time.Duration.ofSeconds(seconds);
+                if(min.isNegative()||min.compareTo(requested)>0||max.compareTo(requested)<0)return false;
             }
         }
         Node spaces=required(options,TT,"Spaces");
@@ -313,8 +328,8 @@ final class OnvifMediaCodec {
         return list;
     }
     static void acknowledged(byte[] bytes,Operation op)throws Exception{
-        if(op!=Operation.RELATIVE&&op!=Operation.PULSE&&op!=Operation.GOTO&&op!=Operation.STOP)throw new IOException("Invalid response type");
-        response(bytes,PTZ,op==Operation.PULSE?"ContinuousMoveResponse":op==Operation.RELATIVE?"RelativeMoveResponse":op==Operation.GOTO?"GotoPresetResponse":"StopResponse");
+        if(op!=Operation.RELATIVE&&!op.continuous()&&op!=Operation.GOTO&&op!=Operation.STOP)throw new IOException("Invalid response type");
+        response(bytes,PTZ,op.continuous()?"ContinuousMoveResponse":op==Operation.RELATIVE?"RelativeMoveResponse":op==Operation.GOTO?"GotoPresetResponse":"StopResponse");
     }
     static String snapshot(byte[] bytes,String mediaEndpoint)throws Exception{
         Node media=required(response(bytes,MEDIA,"GetSnapshotUriResponse"),MEDIA,"MediaUri");

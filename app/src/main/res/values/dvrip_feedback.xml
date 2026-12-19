@@ -1,0 +1,8 @@
+<resources>
+    <string name="dvrip_session_active">Camera control is busy. Close the PTZ panel or stop playback or event monitoring, then try again.</string>
+    <string name="dvrip_session_capacity">All camera connections are busy. End a session and try again.</string>
+    <string name="dvrip_login_incomplete">Could not establish a DVRIP connection. Check that the camera is reachable over Wi-Fi. Try again in %1$d s.</string>
+    <string name="dvrip_login_refused">The camera denied control access (Ret %1$d). Check the camera username, password and permissions. Try again in %2$d s.</string>
+    <string name="dvrip_login_locked">The camera locked the account (Ret %1$d). Check your control credentials. The app will allow another attempt in %2$d s.</string>
+    <string name="dvrip_login_ready">You can now try again manually.</string>
+</resources>

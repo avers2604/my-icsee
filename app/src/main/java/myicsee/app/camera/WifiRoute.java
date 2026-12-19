@@ -84,7 +84,7 @@ final class WifiRoute {
     static boolean systemSelects(InetAddress local, InetAddress peer) {
         try (DatagramSocket probe = new DatagramSocket()) {
             probe.setBroadcast(true);
-            probe.connect(new InetSocketAddress(peer, 3702));
+            probe.connect(new InetSocketAddress(peer, XmDiscovery.PORT));
             return local.equals(probe.getLocalAddress());
         } catch (IOException | RuntimeException blocked) {
             return false;

@@ -30,13 +30,30 @@ class HostLoginRegistry(
         return gate
     }
 
+    /** Read-only: checking eligibility must neither reserve a slot nor evict another host. */
+    @Synchronized internal fun snapshot(host: String): LoginSnapshot? {
+        if (host.isEmpty() || host.length > HOST_LIMIT) return null
+        val gate = gates[host]
+        return when {
+            gate != null -> gate.snapshot()
+            gates.size == capacity && gates.values.none { it.canDiscard() } -> null
+            else -> LoginSnapshot()
+        }
+    }
+
     /** Exactly one finish for each successful begin, by the owner of that attempt. */
-    @Synchronized fun finish(
+    fun finish(
         host: String,
         result: LoginResult,
+    ) = finish(host, result, null)
+
+    @Synchronized internal fun finish(
+        host: String,
+        result: LoginResult,
+        code: Int?,
     ) {
         val gate = checkNotNull(gates[host])
-        gate.finish(result)
+        gate.finish(result, code)
         if (gate.canDiscard()) gates.remove(host)
     }
 

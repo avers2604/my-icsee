@@ -106,9 +106,17 @@ internal class ArchiveExportDialog
             if (closed.get()) throw IOException("Export cancelled")
         }
 
-        private fun notifyStatus(message: Int) {
+        private fun notifyStatus(
+            message: Int,
+            failed: Boolean = false,
+        ) {
             activity.runOnUiThread {
-                if (!closed.get() && !activity.isFinishing) status?.setText(message)
+                if (!closed.get() && !activity.isFinishing) {
+                    status?.let {
+                        it.setText(message)
+                        if (failed && message != R.string.channels_changed) DvripFeedback.watch(it, camera.host())
+                    }
+                }
             }
         }
 
@@ -156,7 +164,7 @@ internal class ArchiveExportDialog
                     } else {
                         R.string.archive_thumbnail_failed
                     }
-                notifyStatus(cameraError(e, fallback))
+                notifyStatus(cameraError(e, fallback), failed = true)
             } finally {
                 try {
                     current.close()

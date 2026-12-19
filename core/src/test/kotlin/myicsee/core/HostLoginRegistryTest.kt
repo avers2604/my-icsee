@@ -3,16 +3,23 @@ package myicsee.core
 fun main() {
     var now = 0L
     val gates = HostLoginRegistry({ now }, 2)
+    repeat(10) { check(gates.snapshot("host-$it") == LoginSnapshot()) }
+    check(gates.retainedCount() == 0)
     check(gates.begin("a"))
     check(!gates.begin("a"))
     check(gates.begin("b"))
     check(!gates.begin("c"))
     gates.finish("a", LoginResult.LOCKED)
     gates.finish("b", LoginResult.NETWORK_ERROR)
+    check(gates.snapshot("a") == LoginSnapshot(denied = true, remainingMillis = 300_000))
+    check(gates.snapshot("b") == LoginSnapshot(remainingMillis = 10_000))
+    check(gates.snapshot("c") == null)
     check(!gates.begin("c"))
     now = 9_999
     check(!gates.begin("b") && !gates.begin("c"))
     now++
+    check(gates.snapshot("c") == LoginSnapshot())
+    check(gates.retainedCount() == 2)
     check(gates.begin("c"))
     check(!gates.begin("a"))
     gates.finish("c", LoginResult.SUCCESS)
@@ -37,9 +44,11 @@ fun main() {
     check(runCatching { gates.finish("unknown", LoginResult.SUCCESS) }.isFailure)
 
     check(gates.needsCredentials("a"))
+    check(gates.snapshot("a") == LoginSnapshot(denied = true))
     gates.credentialsChanged("b")
     check(!gates.begin("a"))
     gates.credentialsChanged("a")
+    check(gates.snapshot("a") == LoginSnapshot())
     check(!gates.needsCredentials("a") && gates.begin("a"))
     gates.credentialsChanged("a")
     check(!gates.begin("a"))
