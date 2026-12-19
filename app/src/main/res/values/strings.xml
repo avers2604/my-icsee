@@ -76,7 +76,6 @@
 
     <string name="camera_user">Camera username</string>
     <string name="camera_password">Camera password</string>
-    <string name="camera_invalid">Enter a name and a valid private IPv4 RTSP address without credentials.</string>
     <string name="camera_dvrip">iCSee lighting diagnostics (DVRIP)</string>
     <string name="camera_dvrip_consent">DVRIP request to your camera %1$s. Sign-in is unencrypted. Use a trusted network. The first action only reads settings.</string>
     <string name="camera_dvrip_read">Read lighting capabilities</string>

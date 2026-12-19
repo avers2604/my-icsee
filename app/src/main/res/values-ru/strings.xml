@@ -76,7 +76,6 @@
 
     <string name="camera_user">Логин камеры</string>
     <string name="camera_password">Пароль камеры</string>
-    <string name="camera_invalid">Укажите название и корректный локальный IPv4 RTSP-адрес без реквизитов.</string>
     <string name="camera_dvrip">Диагностика подсветки iCSee (DVRIP)</string>
     <string name="camera_dvrip_consent">Запрос к вашей камере %1$s по DVRIP. Вход не зашифрован. Используйте доверенную сеть. Сначала приложение только прочитает настройки.</string>
     <string name="camera_dvrip_read">Прочитать возможности подсветки</string>

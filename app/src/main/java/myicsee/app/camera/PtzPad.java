@@ -1,7 +1,10 @@
 package myicsee.app.camera;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -36,12 +39,19 @@ final class PtzPad {
             }
             Button button = new Button(context);
             row.addView(button, item);
-            PlayerControls.style(button, 0, 0, d == null);
+            PlayerControls.tile(button, 0, 0);
             button.setMinWidth(0);
             button.setMinimumWidth(0);
             button.setMinHeight(Math.round(52*context.getResources().getDisplayMetrics().density));
             button.setPadding(0, 0, 0, 0);
             if (d == null) {
+                GradientDrawable face = new GradientDrawable();
+                face.setCornerRadius(15 * context.getResources().getDisplayMetrics().density);
+                face.setColor(0xff66e6c6);
+                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4433474c),face,null));
+                button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_enabled},{}},
+                        new int[]{0xff042d28,0xff37565a}));
+                button.setTypeface(Typeface.DEFAULT_BOLD);
                 button.setText(R.string.ptz_halt);
                 button.setContentDescription(context.getString(R.string.camera_ptz_stop));
             } else {

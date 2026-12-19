@@ -27,6 +27,14 @@ public class ControlPanelAndroidTest {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         form.layout(0, 0, form.getMeasuredWidth(), form.getMeasuredHeight());
         assertEquals(5, actions.size());
+        Button stop = actions.get(2);
+        assertEquals(0xff042d28, stop.getCurrentTextColor());
+        android.graphics.drawable.RippleDrawable ripple = (android.graphics.drawable.RippleDrawable) stop.getBackground();
+        android.graphics.drawable.GradientDrawable face = (android.graphics.drawable.GradientDrawable) ripple.getDrawable(0);
+        assertEquals(0xff66e6c6, face.getColor().getDefaultColor());
+        stop.setEnabled(false);
+        assertEquals(0xff37565a, stop.getCurrentTextColor());
+        stop.setEnabled(true);
         assertTrue(form.getHeight() >= dp * 144 && form.getHeight() <= dp * 210);
         for (Button button : actions) {
             assertTrue(button.getWidth() >= dp * 48 && button.getHeight() >= dp * 48);
