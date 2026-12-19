@@ -119,3 +119,6 @@ mod tests {
         assert_eq!(assemble(&packet(1,false,&[38,1,7]),1,&mut out),None);
     }
 }
+
+#[cfg(test)]
+mod stream_limits;

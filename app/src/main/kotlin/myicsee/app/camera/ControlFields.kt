@@ -1,0 +1,154 @@
+package myicsee.app.camera
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.text.InputFilter
+import android.text.InputType
+import android.text.method.PasswordTransformationMethod
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import myicsee.app.R
+
+private const val FIELD_LENGTH = 128
+
+/** A user starts one guest or named request. Never substitute a guessed account. */
+@SuppressLint("ViewConstructor") // Created only in code with the selected camera.
+internal class ControlFields(
+    context: Context,
+    private val camera: CameraProfile,
+    user: String,
+    password: String,
+) : LinearLayout(context) {
+    constructor(context: Context, camera: CameraProfile, initial: CameraProfile) :
+        this(context, camera, initial.user, initial.password)
+
+    private val toggle = Button(context).apply { setAllCaps(false) }
+    private val details = LinearLayout(context).apply { orientation = VERTICAL }
+    private val login = field(R.string.camera_user, false, user)
+    private val secret = field(R.string.camera_password, true, password)
+    private val remember =
+        CheckBox(context).apply {
+            setText(R.string.control_remember)
+            isSaveEnabled = false
+        }
+
+    init {
+        orientation = VERTICAL
+        isSaveEnabled = false
+        addView(toggle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(details, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        details.addView(remember)
+        val restore =
+            Button(context).apply {
+                setAllCaps(false)
+                setText(R.string.control_reset)
+                setOnClickListener { restoreLogin() }
+            }
+        details.addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        expanded(false)
+        toggle.setOnClickListener { expanded(details.visibility != View.VISIBLE) }
+    }
+
+    private fun restoreLogin() {
+        if (!CameraVault.forgetControls(context, camera.id)) {
+            Toast.makeText(context, R.string.save_error, Toast.LENGTH_SHORT).show()
+            return
+        }
+        login.setText(camera.user)
+        secret.setText(camera.password)
+        remember.isChecked = false
+        expanded(false)
+    }
+
+    private fun field(
+        hint: Int,
+        password: Boolean,
+        value: String,
+    ): EditText {
+        val input = EditText(context)
+        input.setSingleLine(true)
+        input.isSaveEnabled = false
+        input.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        val variation =
+            if (password) {
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            } else {
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+        input.inputType = InputType.TYPE_CLASS_TEXT or variation
+        if (password) input.transformationMethod = MaskPassword()
+        input.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        input.filters = arrayOf(InputFilter.LengthFilter(FIELD_LENGTH))
+        input.setHint(hint)
+        input.setText(value)
+        details.addView(input, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return input
+    }
+
+    /** Mask even the last character on screen captures. The source Editable can change in place. */
+    private class MaskPassword : PasswordTransformationMethod() {
+        override fun getTransformation(
+            source: CharSequence,
+            view: View,
+        ): CharSequence =
+            object : CharSequence {
+                override val length: Int get() = source.length
+
+                override fun get(index: Int): Char = '•'
+
+                override fun subSequence(
+                    startIndex: Int,
+                    endIndex: Int,
+                ): CharSequence = "•".repeat(endIndex - startIndex)
+
+                override fun toString() = "•".repeat(length)
+            }
+    }
+
+    private fun expanded(open: Boolean) {
+        details.visibility = if (open) View.VISIBLE else View.GONE
+        toggle.setText(
+            when {
+                open -> R.string.control_fold
+                user().isEmpty() -> R.string.control_guest
+                else -> R.string.control_saved
+            },
+        )
+    }
+
+    fun ready(): Boolean {
+        if (valid(user(), password())) return true
+        expanded(true)
+        login.error = context.getString(R.string.control_invalid)
+        return false
+    }
+
+    fun user(): String = login.text.toString()
+
+    fun password(): String = secret.text.toString()
+
+    fun remember(): Boolean = remember.isChecked
+
+    fun clear() {
+        login.setText("")
+        secret.setText("")
+        remember.isChecked = false
+    }
+
+    companion object {
+        @JvmStatic
+        fun valid(
+            user: String?,
+            password: String?,
+        ): Boolean {
+            if (user == null || password == null) return false
+            if (!OnvifMediaCodec.credential(user) || !OnvifMediaCodec.credential(password)) return false
+            return if (user.isEmpty()) password.isEmpty() else user.trim { it <= ' ' }.isNotEmpty()
+        }
+    }
+}

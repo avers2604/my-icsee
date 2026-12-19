@@ -52,7 +52,6 @@
     <string name="camera_preview_failed">Camera preview ended or playback failed. Check RTSP address, credentials and codec.</string>
     <string name="camera_preview_network">Camera is not on the active local network or the network changed.</string>
     <string name="camera_preview_credentials">Use a username without a colon; a password requires a username.</string>
-    <string name="camera_ptz">Camera movement (PTZ)</string>
     <string name="camera_ptz_loading">Checking this camera PTZ configuration…</string>
     <string name="camera_ptz_failed">PTZ unavailable. Check the camera and local account permissions.</string>
     <string name="camera_ptz_unsupported">T5 · No usable movement modes or presets reported.</string>
@@ -372,7 +371,6 @@
     <string name="hevc_diag_extended">Extended test (up to 2 min)</string>
     <string name="hevc_diag_extended_note">Extended mode checks stream stability and keepalive. Total limit including connection and teardown is 135 seconds. Stop at any time.</string>
     <string name="appearance_io_error">Could not read or save settings. Retry the selection or reopen the app.</string>
-    <string name="zone_title">Local detection zones</string>
     <string name="zone_title_lens">Detection zones · lens %1$d</string>
     <string name="zone_note">Edit the source-frame schematic, not live video. Saving geometry does not enable AI. With no inclusion zones, the whole frame is included. Exclusions take priority.</string>
     <string name="zone_loading">Loading zones…</string>

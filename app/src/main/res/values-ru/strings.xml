@@ -52,7 +52,6 @@
     <string name="camera_preview_failed">Просмотр завершён или возникла ошибка. Проверьте RTSP-адрес, реквизиты и кодек.</string>
     <string name="camera_preview_network">Камера вне активной локальной сети или сеть изменилась.</string>
     <string name="camera_preview_credentials">Используйте логин без двоеточия; пароль требует указания логина.</string>
-    <string name="camera_ptz">Управление камерой (PTZ)</string>
     <string name="camera_ptz_loading">Проверка конфигурации PTZ камеры…</string>
     <string name="camera_ptz_failed">PTZ недоступен. Проверьте камеру и права локальной учётной записи.</string>
     <string name="camera_ptz_unsupported">T5 · Камера не сообщила подходящие режимы поворота или сохранённые положения.</string>
@@ -372,7 +371,6 @@
     <string name="hevc_diag_extended">Длительная проверка (до 2 мин.)</string>
     <string name="hevc_diag_extended_note">Длительный режим проверяет стабильность потока и KeepAlive. Общий предел с подключением и завершением — 135 секунд. Остановить можно в любой момент.</string>
     <string name="appearance_io_error">Не удалось прочитать или сохранить настройки. Повторите выбор или перезапустите приложение.</string>
-    <string name="zone_title">Зоны локального обнаружения</string>
     <string name="zone_title_lens">Зоны обнаружения · объектив %1$d</string>
     <string name="zone_note">Редактируется схема исходного кадра, а не живое видео. Зоны относятся только к экспериментальному анализу на телефоне. Если зон обнаружения нет, учитывается весь кадр. Исключения имеют приоритет.</string>
     <string name="zone_loading">Загрузка зон…</string>

@@ -13,7 +13,7 @@ class AndroidCaptureTest(unittest.TestCase):
         )
         files = [p for name in ("main", "preview", "debug", "release")
                  for p in (src / name).rglob("*") if p.suffix in (".java", ".kt", ".xml")]
-        self.assertTrue(any(p.name == "CameraPreviewActivity.java" for p in files))
+        self.assertTrue(any(p.name == "CameraPreviewActivity.kt" for p in files))
         self.assertEqual([], [str(p.relative_to(src)) for p in files if block.search(p.read_text(encoding="utf-8"))])
 
 

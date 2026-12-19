@@ -12,8 +12,8 @@ android {
         applicationId = "myicsee.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.2.0-beta.8"
+        versionCode = 10
+        versionName = "0.2.0-beta.9"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
@@ -45,7 +45,10 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    compilerOptions { freeCompilerArgs.add("-Xjvm-default=all-compatibility") }
+}
 dependencies {
     implementation(project(":core"))
     implementation(libs.bundles.media)

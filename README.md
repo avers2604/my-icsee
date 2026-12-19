@@ -22,9 +22,13 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 8
+## Android 0.2.0 beta 9
 
-The design preview (`-PenablePreview=true -PdesignPreview=true`, package `myicsee.app.preview.design`) installs alongside the Wi-Fi build. It has separate storage and a separate test key. Keep the existing app and add the cameras again in the preview.
+The design preview (`-PenablePreview=true -PdesignPreview=true`, package `myicsee.app.preview.design`) updates beta 8 when signed with its test key. The Wi-Fi preview through beta 7 uses a separate package and storage. Keep that app if you still need its profiles.
+
+All app and core production sources are now Kotlin. Java fixtures still check interop. [HEVC measurements](docs/KOTLIN-K13-DIRECT-STREAM.md) compare direct Kotlin with the Rust JNI experiment on Linux. Rust remains outside the APK while the mixed workload is slower and on-device performance is unknown.
+
+Discovery returns distinct cameras before alternate service URLs within its 16-row limit. Playback has separate deadlines and event listeners for each lens. A failed secondary stream leaves a healthy primary stream running. Switching cameras releases the previous decoders before creating new surfaces.
 
 Open live video from the camera tile. Pan, sound, talk and light are grouped below the video. The pad keeps the video visible. The setup page shows devices before diagnostics, with optional credentials and a separate search report. The event history groups notifications by date and offers a camera filter when more than one device has reported events.
 
