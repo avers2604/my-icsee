@@ -3,8 +3,8 @@ package myicsee.app
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -65,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import myicsee.app.camera.CameraAccessDenied
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CardPreviewView
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         appearance = AppearanceStore(applicationContext)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[HomeViewModel::class.java]
@@ -315,6 +316,8 @@ private class CameraPage(
                 e: CancellationException,
             ) {
                 throw e
+            } catch (_: CameraAccessDenied) {
+                model.report(ticket, R.string.camera_auth_required)
             } catch (failure: DiscoveryFailure) {
                 model.report(ticket, failure.messageRes)
             } catch (_: Exception) {
@@ -412,7 +415,7 @@ private fun CameraScreen(
 ) {
     val scope = rememberCoroutineScope()
     val home by model.state.collectAsStateWithLifecycle()
-    val edits = remember { CameraEdits() }
+    val edits = remember { CameraEdits().apply { showSearch = home.filter.isNotEmpty() } }
     val listState = key(home.page) { rememberLazyListState() }
     val previews = remember(previewEpoch) { PreviewFrames() }
     val screen = CameraPage(model, host, PageSession(scope, edits), home, previews, listState)
@@ -424,7 +427,9 @@ private fun CameraScreen(
                 stills.clear()
             }
         }
-        LaunchedEffect(Unit) { operation { ticket -> model.setup.refreshSaved(ticket) } }
+        LaunchedEffect(Unit) {
+            if (page != ADD) operation { ticket -> model.setup.refreshSaved(ticket) }
+        }
         PreviewEffects(previewAllowed, options.refreshSeconds)
         Layout(options, previewAllowed, previewEpoch)
         CameraDialogs()

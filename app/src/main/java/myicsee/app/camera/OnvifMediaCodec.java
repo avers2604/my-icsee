@@ -132,7 +132,23 @@ final class OnvifMediaCodec {
         if(envelope==null||!SOAP.equals(envelope.ns)||!"Envelope".equals(envelope.name))throw new IOException("Not SOAP");
         Node body=envelope.child(SOAP,"Body");
         if(body==null||body.children.size()!=1)throw new IOException("Invalid SOAP body");
+        Node fault=body.child(SOAP,"Fault");
+        if(fault!=null){
+            Node code=fault.child(SOAP,"Code");
+            for(int i=0;code!=null&&i<4;i++){
+                String reason=value(code,SOAP,"Value");
+                if(reason.matches("([A-Za-z0-9_.-]+:)?(NotAuthorized|FailedAuthentication|InvalidSecurity)"))
+                    throw new CameraAccessDenied();
+                code=code.child(SOAP,"Subcode");
+            }
+            throw new IOException("SOAP fault");
+        }
         Node result=body.child(ns,name);if(result==null)throw new IOException("SOAP fault or wrong response");return result;
+    }
+    static void checkAccessFault(byte[] bytes)throws CameraAccessDenied{
+        try{response(bytes,SOAP,"Fault");}
+        catch(CameraAccessDenied rejected){throw rejected;}
+        catch(Exception ignored){/* All other HTTP 500 responses remain failures. */}
     }
     private static Node required(Node node,String ns,String name)throws IOException{
         Node found=node.child(ns,name);if(found==null)throw new IOException("Missing response element");return found;

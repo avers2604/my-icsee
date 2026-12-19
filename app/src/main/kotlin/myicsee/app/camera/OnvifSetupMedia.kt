@@ -18,7 +18,13 @@ internal class LegacyOnvifSetupMedia(
     password: String,
 ) : OnvifSetupMedia {
     private val delegate =
-        OnvifMediaClient(context, OnvifDiscovery.Result(candidate.host, candidate.service), user, password)
+        OnvifMediaClient(
+            context,
+            OnvifDiscovery.Result(candidate.host, candidate.service),
+            user,
+            password,
+            candidate.networkHandle?.let { CameraLan.requireNetwork(context, it) },
+        )
 
     override fun profiles() = delegate.profiles()
 

@@ -30,6 +30,8 @@ class LoginGate(
         }
     }
 
+    @Synchronized internal fun needsCredentials(): Boolean = rejected
+
     /** Only an idle, unblocked gate may be removed by its owning registry. */
     @Synchronized internal fun canDiscard(): Boolean = !active && !rejected && now() >= retryAt
 

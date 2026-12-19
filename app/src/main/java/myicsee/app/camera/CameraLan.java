@@ -78,6 +78,12 @@ final class CameraLan {
         throw new DiscoveryFailure(vpn(caps) ? R.string.discovery_vpn_lan : R.string.discovery_no_lan);
     }
 
+    static Network requireNetwork(android.content.Context context, long handle) throws DiscoveryFailure {
+        CameraLan lan = select(context.getSystemService(ConnectivityManager.class), null);
+        if (lan.network.getNetworkHandle() != handle) throw new DiscoveryFailure(R.string.discovery_changed);
+        return lan.network;
+    }
+
     void check(ConnectivityManager cm) throws DiscoveryFailure {
         LinkProperties properties = cm.getLinkProperties(network);
         if (properties == null || !direct(cm.getNetworkCapabilities(network))

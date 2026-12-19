@@ -36,6 +36,17 @@ fun main() {
     check(gates.retainedCount() <= 2)
     check(runCatching { gates.finish("unknown", LoginResult.SUCCESS) }.isFailure)
 
+    check(gates.needsCredentials("a"))
+    gates.credentialsChanged("b")
+    check(!gates.begin("a"))
+    gates.credentialsChanged("a")
+    check(!gates.needsCredentials("a") && gates.begin("a"))
+    gates.credentialsChanged("a")
+    check(!gates.begin("a"))
+    gates.finish("a", LoginResult.LOCKED)
+    gates.credentialsChanged("a")
+    check(!gates.begin("a"))
+
     val concurrent = HostLoginRegistry({ 0L }, 1)
     val start = java.util.concurrent.CountDownLatch(1)
     val winners = java.util.concurrent.atomic.AtomicInteger()

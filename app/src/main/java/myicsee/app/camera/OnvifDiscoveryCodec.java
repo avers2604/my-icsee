@@ -24,6 +24,9 @@ final class OnvifDiscoveryCodec {
     static byte[] deviceProbe(String id){
         return typedProbe(id, "tds", "device", "Device");
     }
+    static byte[] generalProbe(String id){
+        return typedProbe(id, "tds", "device", "");
+    }
     private static byte[] typedProbe(String id, String prefix, String service, String type){
         if(id==null||!id.matches("urn:uuid:[0-9a-f-]{36}"))throw new IllegalArgumentException("Invalid message id");
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"+
@@ -32,7 +35,8 @@ final class OnvifDiscoveryCodec {
             "<s:Header><a:MessageID>"+id+"</a:MessageID>"+
             "<a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To>"+
             "<a:Action>"+DISC+"/Probe</a:Action></s:Header>"+
-            "<s:Body><d:Probe><d:Types>"+prefix+":"+type+"</d:Types></d:Probe></s:Body></s:Envelope>")
+            "<s:Body><d:Probe>"+(type.isEmpty()?"":"<d:Types>"+prefix+":"+type+"</d:Types>")+
+            "</d:Probe></s:Body></s:Envelope>")
             .getBytes(StandardCharsets.UTF_8);
     }
     static String endpoint(String value,InetAddress sender){
@@ -57,6 +61,9 @@ final class OnvifDiscoveryCodec {
         return parseReplies(packet,length,Collections.singleton(expectedId),sender);
     }
     static List<String> parseReplies(byte[] packet,int length,Set<String> issued,InetAddress sender){
+        return parseReplies(packet,length,issued,sender,null);
+    }
+    static List<String> parseReplies(byte[] packet,int length,Set<String> issued,InetAddress sender,String generalId){
         if(packet==null||length<1||length>MAX_PACKET||length>packet.length||issued==null||issued.isEmpty()||!ConnectLan.privateV4(sender))
             return Collections.emptyList();
         try{
@@ -74,14 +81,19 @@ final class OnvifDiscoveryCodec {
             reader.setContentHandler(handler);reader.setErrorHandler(handler);
             reader.setEntityResolver((publicId,systemId)->{throw new SAXException("External entity denied");});
             reader.parse(new InputSource(new StringReader(xml)));
-            return handler.valid()?new ArrayList<>(handler.endpoints):Collections.emptyList();
+            if(!handler.valid())return Collections.emptyList();
+            // The untyped request can also reach printers. Require an ONVIF service path.
+            if(generalId!=null&&generalId.equals(handler.relationId))
+                handler.endpoints.removeIf(endpoint -> !URI.create(endpoint).getRawPath()
+                    .toLowerCase(Locale.ROOT).matches("/onvif([/_].*)?"));
+            return new ArrayList<>(handler.endpoints);
         }catch(Exception invalid){return Collections.emptyList();}
     }
     private static final class Handler extends DefaultHandler {
         final Set<String> expected;final InetAddress sender;
         final Set<String> endpoints=new LinkedHashSet<>();
         final List<String> path=new ArrayList<>();
-        StringBuilder text;String capture,addressing;int elements,relations,actions;boolean related,action;
+        StringBuilder text;String capture,addressing,relationId;int elements,relations,actions;boolean related,action;
         Handler(Set<String> expected,InetAddress sender){this.expected=expected;this.sender=sender;}
         String node(String ns,String name){return ns+"#"+name;}
         boolean is(String... nodes){return path.equals(Arrays.asList(nodes));}
@@ -106,7 +118,7 @@ final class OnvifDiscoveryCodec {
         @Override public void endElement(String ns,String name,String q)throws SAXException{
             if(capture!=null){
                 String value=text.toString().trim();
-                if("relation".equals(capture)){relations++;related=expected.contains(value);}
+                if("relation".equals(capture)){relations++;relationId=value;related=expected.contains(value);}
                 else if("action".equals(capture)){actions++;action=(DISC+"/ProbeMatches").equals(value);}
                 else for(String part:value.split("\\s+")){
                     String valid=endpoint(part,sender);

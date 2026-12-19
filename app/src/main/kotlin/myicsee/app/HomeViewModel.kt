@@ -2,6 +2,7 @@ package myicsee.app
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,20 +37,23 @@ internal class HomeViewModel(
     private val mutableState = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()
 
+    val discovery = DiscoveryState(viewModelScope, repository, mutableState)
+
     fun startSession() {
         repository.resume()
         gate.start()
-        mutableState.value = HomeUiState()
+        discovery.checkNetwork(getApplication())
     }
 
     fun stopSession() {
         gate.stop()
-        mutableState.value = HomeUiState()
+        mutableState.value = mutableState.value.copy(busy = discovery.running)
         repository.pause()
     }
 
     fun navigate(page: Int) {
         if (gate.isRunning() && !mutableState.value.busy && page in 0..EVENTS) {
+            if (page != ADD) discovery.choose(null, null)
             mutableState.value = mutableState.value.copy(page = page, message = 0)
         }
     }
@@ -63,6 +67,7 @@ internal class HomeViewModel(
     }
 
     fun beginOperation(): HomeOperationGate.Ticket? {
+        if (mutableState.value.busy) return null
         val ticket = gate.begin() ?: return null
         mutableState.value = mutableState.value.copy(busy = true, message = 0)
         return ticket
@@ -81,6 +86,7 @@ internal class HomeViewModel(
 
     fun savedSuccessfully(ticket: HomeOperationGate.Ticket) {
         if (gate.accepts(ticket)) {
+            discovery.choose(null, null)
             mutableState.value =
                 mutableState.value.copy(page = 0, filter = "", message = R.string.saved_ok)
         }
@@ -99,6 +105,8 @@ internal class SetupOperations(
     private val repository: CameraSetupPort,
     private val mutableState: MutableStateFlow<HomeUiState>,
 ) {
+    fun credentialsChanged(host: String) = repository.credentialsChanged(host)
+
     suspend fun refreshSaved(ticket: HomeOperationGate.Ticket) {
         ensureCurrent(ticket)
         val records = repository.saved()
@@ -130,13 +138,6 @@ internal class SetupOperations(
     suspend fun ensureCurrent(ticket: HomeOperationGate.Ticket) {
         currentCoroutineContext().ensureActive()
         if (!gate.accepts(ticket)) throw CancellationException("Home session ended")
-    }
-
-    suspend fun discover(ticket: HomeOperationGate.Ticket): List<Candidate> {
-        ensureCurrent(ticket)
-        val result = repository.discover()
-        ensureCurrent(ticket)
-        return result
     }
 
     suspend fun inspect(

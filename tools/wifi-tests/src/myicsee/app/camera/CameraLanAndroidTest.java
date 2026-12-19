@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.*;
 import java.io.IOException;
 import java.net.*;
+import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
@@ -160,12 +161,108 @@ public class CameraLanAndroidTest {
         assertEquals(1, cameras.size());
         assertEquals(PEER, cameras.get(0).host);
         assertEquals("http://" + PEER + ":8899/onvif/device_service", cameras.get(0).deviceService);
-        assertEquals(4, socket.sent.size());
+        assertEquals(6, socket.sent.size());
         assertTrue(socket.sent.get(0).contains("dn:NetworkVideoTransmitter"));
         assertTrue(socket.sent.get(1).contains("tds:Device"));
         assertTrue(shadowOf(direct).isSocketBound(socket));
         assertEquals(0, shadowOf(tunnel).boundSocketCount());
         assertTrue(socket.isClosed());
+    }
+
+    private static class FakeXm extends DatagramSocket {
+        int sent;
+        String peer = "192.168.8.23";
+        FakeXm() throws IOException { super((SocketAddress)null); }
+        @Override public void bind(SocketAddress address) {
+            assertEquals(34569, ((InetSocketAddress)address).getPort());
+        }
+        @Override public void send(DatagramPacket query) throws IOException {
+            assertEquals("255.255.255.255", query.getAddress().getHostAddress());
+            assertEquals(34569, query.getPort());
+            assertArrayEquals(XmDiscovery.query(), query.getData());
+            sent++;
+        }
+        @Override public void receive(DatagramPacket packet) throws IOException {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(getSoTimeout()));
+            byte[] body = ("{\"Ret\":100,\"NetWork.NetCommon\":{\"HostIP\":\"" + peer + "\"}}\n\0")
+                    .getBytes(StandardCharsets.UTF_8);
+            ByteBuffer.wrap(packet.getData()).order(ByteOrder.LITTLE_ENDIAN)
+                    .put((byte)255).put((byte)1).putShort((short)0).putLong(0)
+                    .putShort((short)0).putShort((short)1531).putInt(body.length).put(body);
+            packet.setLength(20 + body.length);
+            packet.setAddress(InetAddress.getByName(peer));
+        }
+    }
+
+    private static OnvifDiscovery dual(FakeSocket udp, FakeXm xm) {
+        return new OnvifDiscovery(new OnvifDiscovery.SocketProvider() {
+            @Override public MulticastSocket open() { return udp; }
+            @Override public DatagramSocket openXm() { return xm; }
+        });
+    }
+
+    @Test(timeout = 15000) public void vpnTwoCamerasDifferentProtocolsUseSamePhysicalLan() throws Exception {
+        Network tunnel = vpn();
+        Network direct = wifi();
+        FakeSocket udp = new FakeSocket();
+        udp.reply = true;
+        FakeXm xm = new FakeXm();
+        OnvifDiscovery discovery = dual(udp, xm);
+        List<OnvifDiscovery.Result> cameras = discovery.search(context);
+        assertEquals(2, cameras.size());
+        assertEquals(2, discovery.responders);
+        assertEquals(PEER, cameras.get(0).host);
+        assertEquals(xm.peer, cameras.get(1).host);
+        assertEquals("", cameras.get(1).deviceService);
+        assertEquals(direct.getNetworkHandle(), discovery.networkHandle);
+        assertEquals(direct, CameraLan.requireNetwork(context, discovery.networkHandle));
+        assertEquals(6, udp.sent.size());
+        assertFalse(udp.sent.get(2).contains("d:Types"));
+        assertEquals(2, xm.sent);
+        assertTrue(discovery.xmSent && discovery.vpnActive);
+        assertTrue(shadowOf(direct).isSocketBound(udp));
+        assertTrue(shadowOf(direct).isSocketBound(xm));
+        assertEquals(0, shadowOf(tunnel).boundSocketCount());
+        assertTrue(udp.isClosed() && xm.isClosed());
+    }
+
+    @Test(timeout = 15000) public void preferOnvifWhenBothDiscoverTheSameHost() throws Exception {
+        wifi();
+        FakeSocket udp = new FakeSocket();
+        udp.reply = true;
+        FakeXm xm = new FakeXm();
+        xm.peer = PEER;
+        List<OnvifDiscovery.Result> found = dual(udp, xm).search(context);
+        assertEquals(1, found.size());
+        assertEquals("http://" + PEER + ":8899/onvif/device_service", found.get(0).deviceService);
+    }
+
+    @Test(timeout = 15000) public void unavailableBroadcastDoesNotDiscardOnvif() throws Exception {
+        vpn();
+        wifi();
+        FakeSocket udp = new FakeSocket();
+        udp.reply = true;
+        FakeXm xm = new FakeXm() {
+            @Override public void send(DatagramPacket query) { throw new SecurityException("blocked"); }
+        };
+        OnvifDiscovery discovery = dual(udp, xm);
+        assertEquals(PEER, discovery.search(context).get(0).host);
+        assertFalse(discovery.xmSent);
+        assertTrue(xm.isClosed());
+    }
+
+    @Test(timeout = 15000) public void xmStillWorksWhenMulticastCannotBind() throws Exception {
+        vpn();
+        wifi();
+        FakeSocket udp = new FakeSocket() {
+            @Override public void bind(SocketAddress address) { throw new SecurityException("blocked"); }
+        };
+        FakeXm xm = new FakeXm();
+        OnvifDiscovery discovery = dual(udp, xm);
+        assertEquals(xm.peer, discovery.search(context).get(0).host);
+        assertTrue(discovery.xmSent);
+        assertFalse(discovery.onvifSent);
+        assertTrue(udp.isClosed() && xm.isClosed());
     }
 
     @Test public void blockedSocketStopsAndReportsVpnHint() throws Exception {
@@ -185,7 +282,7 @@ public class CameraLanAndroidTest {
         FakeSocket socket = new FakeSocket();
         assertEquals(R.string.discovery_vpn_empty, assertThrows(DiscoveryFailure.class,
                 () -> new OnvifDiscovery(() -> socket).search(context)).messageRes);
-        assertEquals(4, socket.sent.size());
+        assertEquals(6, socket.sent.size());
         assertTrue(socket.isClosed());
     }
 

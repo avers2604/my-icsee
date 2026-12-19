@@ -1,0 +1,82 @@
+package myicsee.app
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import myicsee.app.camera.CameraSearch
+import myicsee.app.camera.Candidate
+import myicsee.app.camera.ManualConnection
+
+private const val PORT_DIGITS = 5
+
+/** XM reports a host, not necessarily a working ONVIF endpoint. Make the port a user choice. */
+@Composable
+internal fun XmSetup(
+    camera: Candidate,
+    busy: Boolean,
+    choose: (Candidate?, String?) -> Unit,
+) {
+    var port by remember(camera) { mutableStateOf("8899") }
+    val endpoint =
+        ManualConnection.onvif("${camera.host}:$port")?.copy(networkHandle = camera.networkHandle)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        item {
+            Panel {
+                SectionHeading(R.drawable.ic_camera, R.string.xm_hint)
+                Text(camera.host)
+                Detail(R.string.xm_port_help)
+                OutlinedTextField(
+                    port,
+                    { if (it.length <= PORT_DIGITS && it.all(Char::isDigit)) port = it },
+                    Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.onvif_port)) },
+                    singleLine = true,
+                    isError = endpoint == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Button(
+                    onClick = { endpoint?.let { choose(it, null) } },
+                    enabled = !busy && endpoint != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.manual_next)) }
+                TextButton(onClick = { choose(null, null) }) { Text(stringResource(R.string.nav_back)) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchSummary(result: CameraSearch) {
+    if (result.cameras.isEmpty()) {
+        Detail(R.string.empty)
+        return
+    }
+    Text(
+        stringResource(R.string.search_counts, result.cameras.distinctBy { it.host }.size, result.responders),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    val method =
+        when {
+            !result.xmSent -> R.string.search_onvif_only
+            !result.onvifSent -> R.string.search_xm_only
+            else -> R.string.search_methods
+        }
+    Detail(method)
+    if (result.vpn) Detail(R.string.search_vpn)
+}

@@ -16,29 +16,22 @@ internal class CameraSetupRepository(
     private val context = context.applicationContext
     private val vault = CameraVault(this.context)
     private val runner = CameraSessionRunner()
+
+    // A user-started, six-second, password-free search may finish across a tab switch.
+    private val searchRunner = CameraSessionRunner().apply { resume() }
     private val gates = HostLoginRegistry(SystemClock::elapsedRealtime)
 
     override fun resume() = runner.resume()
 
     override fun pause() = runner.pause()
 
-    private fun <T> withAttempt(
-        host: String,
-        block: () -> T,
-    ): T {
-        if (!gates.begin(host)) throw IOException("Retry cooldown or login capacity")
-        var result = LoginResult.NETWORK_ERROR
-        try {
-            return block().also { result = LoginResult.SUCCESS }
-        } finally {
-            gates.finish(host, result)
-        }
-    }
+    override fun credentialsChanged(host: String) = gates.credentialsChanged(host)
 
-    override suspend fun discover(): List<Candidate> =
-        runner.execute { lease ->
-            runner.useClient(lease, OnvifDiscovery()) { client ->
-                client.search(context).map { Candidate(it.host, it.deviceService) }
+    override suspend fun discover(): CameraSearch =
+        searchRunner.execute { lease ->
+            searchRunner.useClient(lease, OnvifDiscovery()) { client ->
+                val found = client.search(context).map { Candidate(it.host, it.deviceService, client.networkHandle) }
+                CameraSearch(found, client.responders, client.vpnActive, client.xmSent, client.onvifSent)
             }
         }
 
@@ -48,7 +41,7 @@ internal class CameraSetupRepository(
         password: String,
     ): List<StreamChoice> =
         runner.execute { lease ->
-            withAttempt(candidate.host) {
+            gates.withAttempt(candidate.host) {
                 runner.useClient(lease, LegacyOnvifSetupMedia(context, candidate, user, password)) { client ->
                     client.profiles().map {
                         StreamChoice(
@@ -72,7 +65,7 @@ internal class CameraSetupRepository(
         selection: ProfileSelection,
     ): Boolean =
         runner.execute { lease ->
-            withAttempt(candidate.host) {
+            gates.withAttempt(candidate.host) {
                 runner.useClient(lease, LegacyOnvifSetupMedia(context, candidate, user, password)) { client ->
                     val profiles = client.profiles()
                     val token = selection.token
@@ -149,4 +142,26 @@ internal class CameraSetupRepository(
 
     override suspend fun delete(id: String): Boolean =
         runner.execute { lease -> runner.commit(lease) { vault.delete(id) } }
+}
+
+internal fun isDiscoveryNetworkAvailable(
+    context: Context,
+    handle: Long,
+): Boolean = runCatching { CameraLan.requireNetwork(context, handle) }.isSuccess
+
+private fun <T> HostLoginRegistry.withAttempt(
+    host: String,
+    block: () -> T,
+): T {
+    if (needsCredentials(host)) throw CameraAccessDenied()
+    if (!begin(host)) throw IOException("Retry cooldown or login capacity")
+    var result = LoginResult.NETWORK_ERROR
+    try {
+        return block().also { result = LoginResult.SUCCESS }
+    } catch (denied: CameraAccessDenied) {
+        result = LoginResult.REJECTED
+        throw denied
+    } finally {
+        finish(host, result)
+    }
 }

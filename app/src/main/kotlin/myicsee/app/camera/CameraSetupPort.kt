@@ -3,6 +3,17 @@ package myicsee.app.camera
 internal data class Candidate(
     val host: String,
     val service: String,
+    val networkHandle: Long? = null,
+) {
+    val needsPort get() = service.isEmpty()
+}
+
+internal data class CameraSearch(
+    val cameras: List<Candidate>,
+    val responders: Int,
+    val vpn: Boolean,
+    val xmSent: Boolean,
+    val onvifSent: Boolean,
 )
 
 internal data class StreamChoice(
@@ -36,7 +47,9 @@ internal interface CameraSessionLifecycle {
 
 /** Application-level setup boundary. No Android views, sockets or persisted credentials in results. */
 internal interface CameraSetupPort : CameraSessionLifecycle {
-    suspend fun discover(): List<Candidate>
+    fun credentialsChanged(host: String)
+
+    suspend fun discover(): CameraSearch
 
     suspend fun inspect(
         candidate: Candidate,

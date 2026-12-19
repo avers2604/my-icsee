@@ -40,5 +40,15 @@ class HostLoginRegistry(
         if (gate.canDiscard()) gates.remove(host)
     }
 
+    @Synchronized fun needsCredentials(host: String): Boolean = gates[host]?.needsCredentials() == true
+
+    /** An explicit edit clears rejection for that host only. Active requests and timeouts are untouched. */
+    @Synchronized fun credentialsChanged(host: String) {
+        val gate = gates[host] ?: return
+        if (!gate.needsCredentials()) return
+        gate.credentialsChanged()
+        if (gate.canDiscard()) gates.remove(host)
+    }
+
     @Synchronized internal fun retainedCount(): Int = gates.size
 }

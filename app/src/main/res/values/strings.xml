@@ -8,13 +8,23 @@
     <string name="discovery_vpn_lan">Wi-Fi is unavailable with the VPN active. Check Wi-Fi and allow local network access in the VPN settings.</string>
     <string name="discovery_no_ipv4">No private IPv4 address. Reconnect to your home Wi-Fi.</string>
     <string name="discovery_ambiguous">Multiple local networks available. Stay connected only to the camera network and try again.</string>
-    <string name="discovery_changed">The network changed during discovery. Rejoin the camera network and try again.</string>
+    <string name="discovery_changed">The local network changed. Rejoin the camera network and try again.</string>
     <string name="discovery_denied">Local network access denied. Check network permissions for My iCSee in phone settings.</string>
     <string name="discovery_socket">Could not send or receive ONVIF traffic. Check Wi-Fi and try again.</string>
     <string name="discovery_vpn_socket">Could not open a direct Wi-Fi connection. Allow LAN access in the VPN settings or exclude My iCSee from the VPN.</string>
     <string name="discovery_vpn_empty">No camera replied. Check LAN access in the VPN settings and enable ONVIF on the camera, or enter the address below.</string>
     <string name="discovery_unrecognized">Replies contained no usable ONVIF address. Enter the camera address and ONVIF port below.</string>
-    <string name="found">Discovered endpoints (not authenticated)</string>
+    <string name="camera_preview_paused">Preview paused. Tap Retry.</string>
+    <string name="camera_auth_required">The camera denied access. Check ONVIF permissions and enter the local camera credentials. No further request will be sent until you edit them.</string>
+    <string name="guest_access">Leave both fields empty if the camera allows guest access.</string>
+    <string name="search_counts">Devices found — %1$d. Devices that replied — %2$d.</string>
+    <string name="search_methods">Searched via ONVIF and iCSee / XM. Choose your camera.</string>
+    <string name="search_onvif_only">Only ONVIF discovery was available.</string>
+    <string name="search_xm_only">Only iCSee / XM discovery was available.</string>
+    <string name="search_vpn">VPN is on. Discovery used the local network.</string>
+    <string name="xm_hint">iCSee / XM · Check ONVIF port</string>
+    <string name="xm_port_help">XM reported the device without an ONVIF service. Check the suggested port 8899 against your camera settings or another app.</string>
+    <string name="onvif_port">ONVIF port</string>
 
     <string name="saved_cameras">My cameras</string>
     <string name="unreadable">Unreadable encrypted record</string>

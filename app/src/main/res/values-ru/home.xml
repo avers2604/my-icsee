@@ -29,7 +29,7 @@
     <string name="feed_view">Перейти к камерам</string>
     <string name="nav_back">Назад</string>
     <string name="find_lan">Поиск по Wi-Fi</string>
-    <string name="find_hint">Подключите телефон и камеру к одной сети. При включённом VPN приложение использует прямое подключение по Wi-Fi, если VPN это разрешает.</string>
+    <string name="find_hint">Подключите телефон и камеры к одной сети. Поиск ONVIF и iCSee / XM занимает около 6 секунд. Пароли не передаются.</string>
     <string name="manual_title">По адресу</string>
     <string name="manual_hint">Локальный IPv4 и порт ONVIF или полный адрес службы.</string>
     <string name="manual_stream_hint">Введите адрес потока без логина, пароля и параметров запроса. Для управления через ONVIF выберите ONVIF.</string>

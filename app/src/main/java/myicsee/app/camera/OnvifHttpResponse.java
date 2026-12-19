@@ -22,7 +22,18 @@ final class OnvifHttpResponse {
     static byte[] jpeg(InputStream raw)throws IOException{return read(raw,myicsee.core.SnapshotPolicy.MAX_BYTES,true);}
     private static byte[] read(InputStream raw,int maximum,boolean jpeg)throws IOException{
         BufferedInputStream in=new BufferedInputStream(raw);
-        if(!line(in,512).matches("HTTP/1\\.[01] 200( .*)?"))throw new IOException("SOAP HTTP status");
+        String status=line(in,512);
+        if(status.matches("HTTP/1\\.[01] (401|403)( .*)?"))throw new CameraAccessDenied();
+        boolean fault=!jpeg&&status.matches("HTTP/1\\.[01] 500( .*)?");
+        if(!fault&&!status.matches("HTTP/1\\.[01] 200( .*)?"))throw new IOException("SOAP HTTP status");
+        byte[] response=body(in,maximum,jpeg);
+        if(fault){
+            OnvifMediaCodec.checkAccessFault(response);
+            throw new IOException("SOAP HTTP status");
+        }
+        return response;
+    }
+    private static byte[] body(BufferedInputStream in,int maximum,boolean jpeg)throws IOException{
         Map<String,String> headers=new HashMap<>();int total=0;
         for(int i=0;;i++){
             String line=line(in,2048);total+=line.length();if(i>48||total>8192)throw new IOException("HTTP header bounds");

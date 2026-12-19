@@ -101,7 +101,10 @@ public final class CameraPreviewActivity extends Activity {
                 });
             }
         };
-        manager.registerDefaultNetworkCallback(callback);
+        manager.registerNetworkCallback(new NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),callback);
     }
     private void unregisterNetworkCallback(){
         networkEpoch.invalidate();
@@ -115,7 +118,7 @@ public final class CameraPreviewActivity extends Activity {
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
         getWindow().setDecorFitsSystemWindows(false);
         CameraVault vault=new CameraVault(this);
         String requested=getIntent().getStringExtra(EXTRA_ID);
@@ -352,9 +355,24 @@ public final class CameraPreviewActivity extends Activity {
         }
         retry.setEnabled(false);
     }
+    private boolean returning;
+    private Network resumeNetwork;
+
     @Override protected void onStart(){
         super.onStart();started=true;
-        if(camera!=null&&!isFinishing()&&initialArchive==null)open();
+        if(camera==null||isFinishing()||initialArchive!=null)return;
+        if(returning){
+            Network expected=resumeNetwork;
+            resumeNetwork=null;
+            // Do not retry a failed login or play on a newly joined LAN.
+            if(expected==null){retry.setEnabled(true);return;}
+            if(!expected.equals(CameraReachability.network(this,camera))){
+                stopWith(R.string.camera_preview_network);
+                return;
+            }
+            network=expected;
+        }
+        open();
     }
     private void open(){
         if(!started||camera==null)return;
@@ -725,5 +743,15 @@ public final class CameraPreviewActivity extends Activity {
         if(layout!=null)updateSystemBars();
         super.onPause();
     }
-    @Override protected void onStop(){started=false;pendingTalk=null;release();super.onStop();if(!isFinishing())finish();}
+    @Override protected void onStop(){
+        returning=true;
+        resumeNetwork=rendered&&player!=null&&(!dual||secondRendered)?network:null;
+        started=false;pendingTalk=null;
+        release();
+        if(pip!=null)pip.setEnabled(false);
+        if(status!=null&&resumeNetwork==null&&retry!=null&&!retry.isEnabled()){
+            status.setText(R.string.camera_preview_paused);
+        }
+        super.onStop();
+    }
 }

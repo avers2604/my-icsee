@@ -20,7 +20,10 @@ final class CameraVideoFrame extends FrameLayout {
     private Runnable analysisRetired;
     CameraVideoFrame(Context context){
         super(context);setBackgroundColor(0xff000000);
-        surface=new SurfaceView(context);surface.setSecure(true);
+        surface=new SurfaceView(context);
+        if(context instanceof Activity activity &&
+            (activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0)
+            surface.setSecure(true);
         addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
     }
     void videoSize(int width,int height,float pixelRatio){

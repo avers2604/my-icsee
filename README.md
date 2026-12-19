@@ -22,9 +22,9 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 3
+## Android 0.2.0 beta 4
 
-Wi-Fi discovery now checks for an available direct local network when Android uses a VPN or mobile data by default. Camera connections use the same local network selection rules. VPN policies can still block direct access. The optional Wi-Fi preview installs alongside earlier builds. The [quick start](docs/ANDROID-0.2.md) covers setup, troubleshooting and the simulated network tests.
+The Wi-Fi preview updates beta 3 when signed with the same test key. Discovery uses both ONVIF and local XM IP search on a direct LAN when available, including when a VPN is the default. A host seen only via XM needs a confirmed ONVIF endpoint or a known RTSP address. Guest setup works where the camera allows it. Search results and the selected camera survive ordinary app switches on the same network. Screenshots are enabled on the main screen and during live playback. Password entry and sensitive dialogs stay protected. The [quick start](docs/ANDROID-0.2.md) covers setup, troubleshooting and the simulated network tests.
 
 The Kotlin development branch includes Material 3 camera cards and appearance settings, manual ONVIF and RTSP setup, and a local event log linked to the SD archive. Compatible cameras handle human detection and motor tracking. The app reads back each confirmed change, groups camera-reported human events locally, and limits duplicate alerts. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
 

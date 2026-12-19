@@ -1,5 +1,6 @@
 package myicsee.app
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,10 +67,9 @@ internal fun SetupScreen(
     message: Int,
     operation: Operation,
 ) {
-    var cameras by remember { mutableStateOf(emptyList<Candidate>()) }
-    var candidate by remember { mutableStateOf<Candidate?>(null) }
-    var stream by remember { mutableStateOf<String?>(null) }
-    var searched by remember { mutableStateOf(false) }
+    val draft = model.discovery
+    val result = draft.result
+    val cameras = result?.cameras.orEmpty()
     val focus = LocalFocusManager.current
 
     fun choose(
@@ -76,14 +78,18 @@ internal fun SetupScreen(
     ) {
         focus.clearFocus()
         model.clearMessage()
-        candidate = device
-        stream = address
+        draft.choose(device, address)
     }
-    val target = candidate
-    val manual = stream
+    val target = draft.candidate
+    val manual = draft.stream
     if (target != null || manual != null) {
         BackHandler(enabled = !busy) { choose(null, null) }
+        if (target?.needsPort == true) {
+            XmSetup(target, busy, ::choose)
+            return
+        }
         val form = remember(target, manual) { SetupForm(model, target, manual) }
+        ProtectPassword(form.password.isNotEmpty())
         form.Credentials(busy, message, operation) { choose(null, null) }
         return
     }
@@ -99,12 +105,7 @@ internal fun SetupScreen(
                 Detail(R.string.find_hint)
                 Button(enabled = !busy, onClick = {
                     focus.clearFocus()
-                    searched = false
-                    cameras = emptyList()
-                    operation(R.string.error) { ticket ->
-                        cameras = model.setup.discover(ticket).distinctBy { it.host }
-                        searched = true
-                    }
+                    draft.search()
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = MaterialTheme.shapes.medium) {
                     Glyph(R.drawable.ic_search, size = 20)
                     Spacer(Modifier.width(8.dp))
@@ -112,14 +113,25 @@ internal fun SetupScreen(
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message != 0) Text(stringResource(message), color = MaterialTheme.colorScheme.error)
-                if (searched) Detail(if (cameras.isEmpty()) R.string.empty else R.string.found)
+                if (!busy && result != null) SearchSummary(result)
             }
         }
-        items(cameras, key = { it.host }) { camera ->
+        items(cameras, key = { it.service.ifEmpty { it.host } }) { camera ->
             FoundCamera(camera, busy) { choose(camera, null) }
         }
         item {
             ManualEntry(busy, ::choose)
+        }
+    }
+}
+
+@Composable
+private fun ProtectPassword(entered: Boolean) {
+    val window = (LocalContext.current as? MainActivity)?.window
+    DisposableEffect(window, entered) {
+        if (entered) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (entered) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }
@@ -139,7 +151,10 @@ private fun FoundCamera(
             Glyph(R.drawable.ic_camera, color = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
                 Text(camera.host, style = MaterialTheme.typography.titleMedium)
-                Text(camera.service, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    camera.service.ifEmpty { stringResource(R.string.xm_hint) },
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Glyph(R.drawable.ic_right, stringResource(R.string.configure))
         }
@@ -225,7 +240,7 @@ private class SetupForm(
         model.clearMessage()
     }
 
-    val valid get() = ':' !in user && (user.isNotBlank() || (stream != null && password.isEmpty()))
+    val valid get() = validCameraLogin(user, password)
 }
 
 @Composable
@@ -252,6 +267,7 @@ private fun SetupForm.Credentials(
                 SectionHeading(R.drawable.ic_camera, R.string.device_credentials)
                 Text(camera?.service ?: host, style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = change, enabled = !busy) { Text(stringResource(R.string.change_address)) }
+                Detail(R.string.guest_access)
                 LoginFields(busy)
                 Approval(busy)
                 val target = camera
@@ -296,7 +312,9 @@ private fun SetupForm.LoginFields(busy: Boolean) {
     OutlinedTextField(
         user,
         {
-            user = it.take(CREDENTIAL_LIMIT)
+            val value = it.take(CREDENTIAL_LIMIT)
+            if (value != user && camera != null) model.setup.credentialsChanged(host)
+            user = value
             invalidate()
             approved = false
         },
@@ -308,7 +326,9 @@ private fun SetupForm.LoginFields(busy: Boolean) {
     OutlinedTextField(
         password,
         {
-            password = it.take(CREDENTIAL_LIMIT)
+            val value = it.take(CREDENTIAL_LIMIT)
+            if (value != password && camera != null) model.setup.credentialsChanged(host)
+            password = value
             invalidate()
             approved = false
         },
@@ -319,7 +339,7 @@ private fun SetupForm.LoginFields(busy: Boolean) {
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
-    if (':' in user || (user.isBlank() && password.isNotEmpty())) {
+    if (!valid) {
         Text(stringResource(R.string.sign_in_error), color = MaterialTheme.colorScheme.error)
     }
 }

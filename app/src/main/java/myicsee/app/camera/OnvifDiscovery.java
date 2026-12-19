@@ -8,12 +8,15 @@ import java.net.*;
 import java.util.*;
 import myicsee.app.R;
 
-/** One foreground, user-started, bounded multicast discovery. No scanning or credentials. */
+/** Bounded, user-started discovery on one pinned LAN. No address sweep or authentication. */
 final class OnvifDiscovery implements AutoCloseable {
     static final int MAX_RESULTS = 16;
     private static final int MAX_PACKETS = 64;
     private static final int DURATION_MS = 6000;
-    private static final int[] SEND_AT_MS = {0, 350, 1050, 1750};
+    private static final int[] SEND_AT_MS = {0, 350, 800, 1500, 2300, 3400};
+    long networkHandle;
+    int responders;
+    boolean vpnActive, xmSent, onvifSent;
 
     static final class Result {
         final String host, deviceService;
@@ -26,12 +29,16 @@ final class OnvifDiscovery implements AutoCloseable {
 
     interface SocketProvider {
         MulticastSocket open() throws IOException;
+        default DatagramSocket openXm() throws IOException { return null; }
     }
 
     private final SocketProvider sockets;
 
     OnvifDiscovery() {
-        this(() -> new MulticastSocket(null));
+        this(new SocketProvider() {
+            @Override public MulticastSocket open() throws IOException { return new MulticastSocket(null); }
+            @Override public DatagramSocket openXm() throws IOException { return new DatagramSocket(null); }
+        });
     }
 
     OnvifDiscovery(SocketProvider sockets) {
@@ -39,7 +46,7 @@ final class OnvifDiscovery implements AutoCloseable {
     }
 
     private volatile boolean closed;
-    private DatagramSocket socket;
+    private DatagramSocket socket, xmSocket;
 
     private synchronized boolean own(DatagramSocket next) {
         if (closed) return false;
@@ -53,16 +60,19 @@ final class OnvifDiscovery implements AutoCloseable {
         CameraLan lan = null;
         try {
             lan = CameraLan.select(cm, null);
-            try (MulticastSocket udp = sockets.open()) {
-                if (!own(udp)) return Collections.emptyList();
-                InetAddress local = lan.local.getAddress();
-                // Bind an unconnected socket only. Replies arrive by unicast on its ephemeral port.
-                udp.bind(new InetSocketAddress(local, 0));
-                lan.network.bindSocket(udp);
-                NetworkInterface nic = NetworkInterface.getByInetAddress(local);
-                if (nic != null) udp.setNetworkInterface(nic);
-                udp.setTimeToLive(1);
-                return exchange(cm, lan, udp);
+            networkHandle = lan.network.getNetworkHandle();
+            vpnActive = lan.vpnActive;
+            try (WifiDiscoveryLock ignored = new WifiDiscoveryLock(context);
+                 DatagramSocket xm = openXm(lan)) {
+                MulticastSocket multicast = null;
+                try {
+                    multicast = openOnvif(lan);
+                } catch (IOException | SecurityException unavailable) {
+                    if (xm == null) throw unavailable;
+                }
+                try (MulticastSocket udp = multicast) {
+                    return exchange(cm, lan, udp, xm);
+                }
             }
         } catch (DiscoveryFailure cause) {
             throw cause;
@@ -79,50 +89,140 @@ final class OnvifDiscovery implements AutoCloseable {
             throw new DiscoveryFailure(cause instanceof SecurityException
                     ? R.string.discovery_denied : R.string.discovery_socket);
         } finally {
-            synchronized (this) { socket = null; }
+            synchronized (this) { socket = null; xmSocket = null; }
         }
     }
 
-    private List<Result> exchange(ConnectivityManager cm, CameraLan lan, DatagramSocket udp) throws IOException {
+    private MulticastSocket openOnvif(CameraLan lan) throws IOException {
+        MulticastSocket udp = sockets.open();
+        try {
+            if (!own(udp)) throw new SocketException("Cancelled");
+            InetAddress local = lan.local.getAddress();
+            udp.bind(new InetSocketAddress(local, 0));
+            lan.network.bindSocket(udp);
+            NetworkInterface nic = NetworkInterface.getByInetAddress(local);
+            if (nic != null) udp.setNetworkInterface(nic);
+            udp.setTimeToLive(1);
+            return udp;
+        } catch (IOException | RuntimeException error) {
+            udp.close();
+            throw error;
+        }
+    }
+
+    private DatagramSocket openXm(CameraLan lan) {
+        DatagramSocket xm = null;
+        try {
+            xm = sockets.openXm();
+            if (xm == null) return null;
+            xm.setReuseAddress(true);
+            xm.setBroadcast(true);
+            xm.bind(new InetSocketAddress(XmDiscovery.PORT));
+            lan.network.bindSocket(xm);
+            synchronized (this) {
+                if (closed) { xm.close(); return null; }
+                xmSocket = xm;
+            }
+            return xm;
+        } catch (IOException | SecurityException unavailable) {
+            if (xm != null) xm.close();
+            return null;
+        }
+    }
+
+    private boolean sendXm(DatagramSocket xm) {
+        try {
+            byte[] request = XmDiscovery.query();
+            InetAddress localBroadcast = InetAddress.getByAddress(new byte[]{-1,-1,-1,-1});
+            xm.send(new DatagramPacket(request, request.length, localBroadcast, XmDiscovery.PORT));
+            xmSent = true;
+            return true;
+        } catch (IOException | SecurityException denied) {
+            return false;
+        }
+    }
+
+    private static DatagramPacket receive(DatagramSocket socket, byte[] buffer, int timeout) throws IOException {
+        socket.setSoTimeout(timeout);
+        DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+        try {
+            socket.receive(packet);
+            return packet;
+        } catch (SocketTimeoutException wait) {
+            return null;
+        }
+    }
+
+    private List<Result> exchange(ConnectivityManager cm, CameraLan lan, DatagramSocket udp, DatagramSocket xm)
+            throws IOException {
         Map<String, Result> results = new LinkedHashMap<>();
-        String[] ids = {OnvifDiscoveryCodec.messageId(), OnvifDiscoveryCodec.messageId()};
-        byte[][] probes = {OnvifDiscoveryCodec.probe(ids[0]), OnvifDiscoveryCodec.deviceProbe(ids[1])};
-        Set<String> issued = new HashSet<>();
+        Set<String> xmHosts = new LinkedHashSet<>(), replies = new HashSet<>(), issued = new HashSet<>();
+        String[] ids = {OnvifDiscoveryCodec.messageId(), OnvifDiscoveryCodec.messageId(), OnvifDiscoveryCodec.messageId()};
+        byte[][] probes = {OnvifDiscoveryCodec.probe(ids[0]), OnvifDiscoveryCodec.deviceProbe(ids[1]),
+                OnvifDiscoveryCodec.generalProbe(ids[2])};
         InetAddress multicast = InetAddress.getByAddress(new byte[]{(byte)239, (byte)255, (byte)255, (byte)250});
         byte[] buffer = new byte[OnvifDiscoveryCodec.MAX_PACKET + 1];
         long start = SystemClock.elapsedRealtime();
         int sent = 0, packets = 0;
-        boolean localReply = false;
+        boolean listenXm = xm != null, xmTurn = false;
+        IOException onvifFailure = udp == null ? new IOException("Multicast unavailable") : null;
         while (!closed && packets < MAX_PACKETS && results.size() < MAX_RESULTS) {
             lan.check(cm);
             long elapsed = SystemClock.elapsedRealtime() - start;
             if (elapsed >= DURATION_MS) break;
             if (sent < SEND_AT_MS.length && elapsed >= SEND_AT_MS[sent]) {
                 int index = sent++ % probes.length;
-                byte[] request = probes[index];
-                udp.send(new DatagramPacket(request, request.length, multicast, 3702));
-                issued.add(ids[index]);
+                if (listenXm && index == 0) listenXm = sendXm(xm);
+                if (onvifFailure == null) {
+                    byte[] request = probes[index];
+                    try {
+                        udp.send(new DatagramPacket(request, request.length, multicast, 3702));
+                        onvifSent = true;
+                        issued.add(ids[index]);
+                    } catch (IOException | SecurityException denied) {
+                        onvifFailure = new IOException(denied);
+                    }
+                }
             }
-            udp.setSoTimeout((int)Math.min(350, DURATION_MS - elapsed));
-            DatagramPacket response = new DatagramPacket(buffer, buffer.length);
+            if (!listenXm && onvifFailure != null) break;
+            boolean fromXm = listenXm && (onvifFailure != null || xmTurn);
+            xmTurn = !xmTurn;
+            int wait = (int)Math.min(listenXm ? 130 : 300, DURATION_MS - elapsed);
+            DatagramPacket response;
             try {
-                udp.receive(response);
-            } catch (SocketTimeoutException wait) {
+                response = receive(fromXm ? xm : udp, buffer, wait);
+            } catch (IOException | SecurityException unavailable) {
+                if (fromXm) listenXm = false;
+                else onvifFailure = new IOException(unavailable);
                 continue;
             }
+            if (response == null) continue;
             packets++;
             InetAddress sender = response.getAddress();
             if (!ConnectLan.sameSubnet(lan.local.getAddress(), sender, lan.local.getPrefixLength())) continue;
-            localReply = true;
-            for (String endpoint : OnvifDiscoveryCodec.parseReplies(buffer, response.getLength(), issued, sender)) {
-                String host = sender.getHostAddress();
-                results.putIfAbsent(host, new Result(host, endpoint));
+            String host = sender.getHostAddress();
+            replies.add(host);
+            if (fromXm) {
+                if (XmDiscovery.matches(buffer, response.getLength(), sender)) xmHosts.add(host);
+                continue;
+            }
+            for (String endpoint : OnvifDiscoveryCodec.parseReplies(buffer, response.getLength(), issued, sender, ids[2])) {
+                if (results.size() >= MAX_RESULTS) break;
+                results.putIfAbsent(endpoint, new Result(host, endpoint));
+                xmHosts.remove(host);
             }
         }
         if (closed) return Collections.emptyList();
         lan.check(cm);
+        responders = replies.size();
+        for (String host : xmHosts) {
+            if (results.size() >= MAX_RESULTS) break;
+            if (results.values().stream().noneMatch(r -> r.host.equals(host)))
+                results.put(host, new Result(host, ""));
+        }
         if (results.isEmpty()) {
-            if (localReply) throw new DiscoveryFailure(R.string.discovery_unrecognized);
+            if (onvifFailure != null) throw onvifFailure;
+            if (!replies.isEmpty()) throw new DiscoveryFailure(R.string.discovery_unrecognized);
             if (lan.vpnActive) throw new DiscoveryFailure(R.string.discovery_vpn_empty);
         }
         return new ArrayList<>(results.values());
@@ -131,6 +231,8 @@ final class OnvifDiscovery implements AutoCloseable {
     @Override public synchronized void close() {
         closed = true;
         if (socket != null) socket.close();
+        if (xmSocket != null) xmSocket.close();
         socket = null;
+        xmSocket = null;
     }
 }
