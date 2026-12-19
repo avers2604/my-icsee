@@ -54,15 +54,9 @@ final class CameraPtzDialog implements AutoCloseable {
         heading=new LinearLayout(activity);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
-        Button done=new Button(activity);
-        heading.addView(done,new LinearLayout.LayoutParams(0,-2,1));
-        PlayerControls.tile(done,R.drawable.ic_back,R.string.nav_back);
-        done.setOnClickListener(v->back.run());
+        LiveLayout.panHeading(heading,camera.hasOnvif()?R.string.ptz_onvif_title:R.string.ptz_xm_title,back);
         status=new TextView(activity);
-        status.setTextColor(0xffb3c5d8);
-        status.setGravity(Gravity.CENTER);
-        status.setTextSize(14);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LiveLayout.hint(status);
         status.setText(camera.hasOnvif()?R.string.camera_ptz_loading:R.string.ptz_rtsp);
         panel.addView(status,new LinearLayout.LayoutParams(-1,-2));
         if(xm!=null){
@@ -140,7 +134,7 @@ final class CameraPtzDialog implements AutoCloseable {
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             stepPicker.setAdapter(adapter);
             stepPicker.setMinimumHeight(Math.round(48*activity.getResources().getDisplayMetrics().density));
-            heading.addView(stepPicker,new LinearLayout.LayoutParams(0,-2,1.3f));
+            if(steps.size()>1)form.addView(stepPicker,new LinearLayout.LayoutParams(-1,-2));
             form.removeView(status);
             touch=new PtzTouch(new PtzTouch.Motor(){
                 @Override public boolean continuous(){return selected()==OnvifMediaCodec.Step.PULSE;}

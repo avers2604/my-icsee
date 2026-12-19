@@ -16,21 +16,21 @@ import kotlin.math.roundToInt
 
 private const val GLYPH_DP = 20
 private const val GLYPH_GAP_DP = 7
-private const val GUTTER_DP = 4
-private const val HEADING_INSET_DP = 6
-private const val HEADING_TOP_DP = 14
+private const val GUTTER_DP = 3
+private const val HEADING_INSET_DP = 5
+private const val HEADING_TOP_DP = 12
 private const val ICON_INSET_DP = 12
 private const val LABEL_SP = 14f
-private const val RADIUS_DP = 15
+private const val RADIUS_DP = 14
 private const val RIPPLE_TINT = 0x4478efd6
-private const val TARGET_DP = 50
-private const val TILE_INSET_DP = 10
+private const val TARGET_DP = 48
+private const val TILE_INSET_DP = 8
 
 /** The video SurfaceView stays in place. Only the surrounding native controls are styled. */
 internal object PlayerControls {
-    private const val MINT = 0xff66e6c6.toInt()
-    private const val INK = 0xff042d28.toInt()
-    private const val NORMAL = 0xff192738.toInt()
+    private const val MINT = 0xff50dfcc.toInt()
+    private const val INK = 0xff05302f.toInt()
+    private const val NORMAL = 0xff162638.toInt()
     private val selected = intArrayOf(android.R.attr.state_selected)
     private val disabled = intArrayOf(-android.R.attr.state_enabled)
     private val pressed = intArrayOf(android.R.attr.state_focused)
@@ -46,7 +46,7 @@ internal object PlayerControls {
             TextView(parent.context).apply {
                 setText(label)
                 isAccessibilityHeading = true
-                setTextColor(0xffadbdcf.toInt())
+                setTextColor(0xffa3b7cb.toInt())
                 textSize = LABEL_SP
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(dp(HEADING_INSET_DP), dp(HEADING_TOP_DP), dp(HEADING_INSET_DP), dp(HEADING_INSET_DP))
@@ -70,6 +70,7 @@ internal object PlayerControls {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             letterSpacing = 0f
             minWidth = 0
+            minimumWidth = 0
             minHeight = dp(TARGET_DP)
             setPadding(dp(TILE_INSET_DP), dp(TILE_INSET_DP), dp(TILE_INSET_DP), dp(TILE_INSET_DP))
             val foreground =

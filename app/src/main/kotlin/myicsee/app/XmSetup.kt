@@ -3,9 +3,11 @@ package myicsee.app
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,7 +41,7 @@ internal fun XmSetup(
         item {
             Panel {
                 SectionHeading(R.drawable.ic_camera, camera.hint())
-                Text(camera.host)
+                Text(camera.host, style = MaterialTheme.typography.titleMedium)
                 Detail(if (camera.needsConfirmation) R.string.onvif_hint_help else R.string.xm_port_help)
                 OutlinedTextField(
                     port,
@@ -47,16 +49,21 @@ internal fun XmSetup(
                     Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.onvif_port)) },
                     singleLine = true,
-                    isError = endpoint == null,
+                    enabled = !busy,
+                    shape = MaterialTheme.shapes.small,
+                    isError = port.isNotEmpty() && endpoint == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
+                if (port.isNotEmpty() && endpoint == null) SetupError(R.string.setup_port_range)
                 Button(
                     onClick = { endpoint?.let { choose(it, null) } },
                     enabled = !busy && endpoint != null,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = MaterialTheme.shapes.medium,
                 ) { Text(stringResource(R.string.manual_next)) }
                 val stream = ManualConnection.x3Stream(camera.host)
                 if (stream != null) {
+                    HorizontalDivider()
                     Detail(R.string.x3_video)
                     TextButton(onClick = { choose(null, stream) }, enabled = !busy) {
                         Text(stringResource(R.string.x3_rtsp))
@@ -70,14 +77,6 @@ internal fun XmSetup(
 
 @Composable
 internal fun SearchSummary(result: CameraSearch) {
-    if (result.cameras.isEmpty()) {
-        Detail(R.string.empty)
-        return
-    }
-    Text(
-        stringResource(R.string.search_counts, result.cameras.distinctBy { it.host }.size, result.responders),
-        style = MaterialTheme.typography.titleSmall,
-    )
     val method =
         when {
             !result.xmSent -> R.string.search_onvif_only
@@ -85,7 +84,7 @@ internal fun SearchSummary(result: CameraSearch) {
             else -> R.string.search_methods
         }
     Detail(method)
-    if (result.onvifSent && result.xmSent) {
+    if (result.onvifSent || result.xmSent) {
         Text(
             stringResource(R.string.search_verified, result.onvifVerified, result.xmVerified),
             style = MaterialTheme.typography.bodyMedium,

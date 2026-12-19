@@ -33,7 +33,7 @@
     <string name="camera_name">Camera name</string>
     <string name="username">Camera username</string>
     <string name="password">Camera password</string>
-    <string name="local_warning">Use a trusted local network. Some camera protocols are not encrypted. Use a separate device account where available.</string>
+    <string name="local_warning">Use a trusted network. The camera may send unencrypted data.</string>
     <string name="approve_camera">This is my camera; I approve local requests to this address.</string>
     <string name="read_profiles">Read video profiles</string>
     <string name="no_profiles">No supported profiles returned.</string>
@@ -435,7 +435,7 @@
     <string name="ptz_xm">iCSee / XM pan and tilt</string>
     <string name="ptz_xm_consent">Camera %1$s, channel 1. Opening the pad starts one DVRIP login. The login is unencrypted. Use a trusted network. The motor may ignore Stop. Check that it can move freely.</string>
     <string name="ptz_xm_show">Open controls</string>
-    <string name="ptz_xm_ready">Hold an arrow for up to 3 s. Release to stop. The session closes after 15 s of inactivity.</string>
+    <string name="ptz_xm_ready">Hold an arrow for up to 3 s. Release to stop. Session ends after 15 s idle.</string>
     <string name="ptz_rtsp">RTSP carries video. For compatible cameras, select iCSee / XM control.</string>
     <string name="ptz_xm_uncertain">X2 · Move or Stop not confirmed. Check the motor. Reopen the pad for another command.</string>
     <string name="ptz_xm_offline">X1 · XM control or login unavailable. No movement sent.</string>
@@ -449,8 +449,8 @@
     <string name="ptz_stopping">Stopping…</string>
     <string name="ptz_hold_finished">Hold an arrow to turn. Check the video after releasing.</string>
     <string name="ptz_live_ready">Hold an arrow for up to 3 s. Release to stop.</string>
-    <string name="ptz_try_hold">Hold for up to 3 s. Release to stop. The camera has not confirmed PTZ support yet.</string>
-    <string name="ptz_service_timeout">P2 · The PTZ service address timed out. Try the standard path on the same port. Opening the pad will not start the motor.</string>
+    <string name="ptz_try_hold">Hold for up to 3 s. PTZ support is unconfirmed.</string>
+    <string name="ptz_service_timeout">P2 · No response for the PTZ address. Try the standard path on the same port.</string>
     <string name="ptz_direct">Open ONVIF controls directly</string>
     <string name="ptz_reload">Reconnect ONVIF</string>
     <string name="ptz_details">Steps and presets</string>

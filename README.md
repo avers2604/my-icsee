@@ -22,9 +22,13 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 7
+## Android 0.2.0 beta 8
 
-The Wi-Fi preview updates beta 3 through beta 6 with the same test key. Hold an arrow to pan or tilt and release to request Stop. ONVIF uses the selected lens and loads detailed steps and presets on request. The experimental XM pad uses one explicit login for successive movements on channel 1. Each hold is limited to three seconds. Confirm a clear path and check physical stopping on your camera.
+The design preview (`-PenablePreview=true -PdesignPreview=true`, package `myicsee.app.preview.design`) installs alongside the Wi-Fi build. It has separate storage and a separate test key. Keep the existing app and add the cameras again in the preview.
+
+Open live video from the camera tile. Pan, sound, talk and light are grouped below the video. The pad keeps the video visible. The setup page shows devices before diagnostics, with optional credentials and a separate search report. The event history groups notifications by date and offers a camera filter when more than one device has reported events.
+
+Hold an arrow to pan or tilt and release to request Stop. ONVIF uses the selected lens and loads detailed steps and presets on request. The experimental XM pad uses one explicit login for successive movements on channel 1. Each hold is limited to three seconds. Confirm a clear path and check physical stopping on your camera.
 
 XM discovery listens on both the query source port and UDP 34569 and tries two IPSEARCH framing versions. The UI distinguishes a busy camera connection, a network delay and an explicit login refusal. There are no automatic credential or motion retries. Physical compatibility with X3-WQ-B remains unverified.
 

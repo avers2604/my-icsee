@@ -2,7 +2,6 @@ package myicsee.app
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,17 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,11 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -63,14 +56,10 @@ import java.util.Date
 
 private const val CLOCK_ICON = 18
 private const val CLOSE_ICON = 16
-private const val PREVIEW_END = 0xFF182A49
+private const val PREVIEW_END = 0xFF192F4C
 private const val PREVIEW_MIDDLE = 0xFF142538
 private const val PREVIEW_MINT = 0xFF78EDD3
-private const val PREVIEW_START = 0xFF123C43
-private const val RING_COUNT = 6
-private const val RING_X = .92f
-private const val RING_Y = .95f
-private const val SNAPSHOT_BADGE = 0xFF173F45
+private const val PREVIEW_START = 0xFF104548
 private const val STAMP_BACKGROUND = 0xCF08131C
 private const val VIDEO_ASPECT_H = 9f
 private const val VIDEO_ASPECT_W = 16f
@@ -113,8 +102,8 @@ internal fun CameraCard(
     player: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, border = BorderStroke(1.dp, scheme.outlineVariant)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, scheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             card.Header(act)
             if (card.record.name != null) {
                 if (card.record.dualLens) LensPicker(card.lens, card.enabled, act.switch)
@@ -140,8 +129,8 @@ private fun CardState.Header(act: CardActions) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(shape = CircleShape, color = scheme.primaryContainer) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = MaterialTheme.shapes.small, color = scheme.primaryContainer) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Glyph(R.drawable.ic_camera, color = scheme.onPrimaryContainer)
             }
         }
@@ -154,7 +143,12 @@ private fun CardState.Header(act: CardActions) {
             )
             record.host?.let {
                 val suffix = if (record.onvif) "ONVIF" else stringResource(R.string.stream_only)
-                Text("$it  ·  $suffix", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                val kind = if (record.dualLens) "$suffix  ·  " + stringResource(R.string.dual_summary) else suffix
+                Text(
+                    if (it == record.name) kind else "$it  ·  $kind",
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         Options(act)
@@ -245,7 +239,7 @@ private fun CardState.Picture(
             still != null -> {
                 PictureFrame(still, ready, act.open)
             }
-            else -> SnapshotPrompt(ready) { act.preview(PreviewMode.STILL) }
+            else -> StreamPrompt(ready, act.open)
         }
         if (interval != null && request == null) {
             Surface(
@@ -256,7 +250,7 @@ private fun CardState.Picture(
                 color = scheme.primaryContainer,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp).heightIn(min = 40.dp),
+                    Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -292,6 +286,16 @@ private fun BoxScope.PictureFrame(
                     onClick = open,
                 ),
     )
+    Surface(
+        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+        shape = CircleShape,
+        color = Color(STAMP_BACKGROUND),
+        contentColor = Color.White,
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_play, size = 17)
+        }
+    }
     val config = LocalConfiguration.current
     val time =
         remember(still.receivedAt, config) {
@@ -337,73 +341,75 @@ private fun Actions(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Button(
-            act.open,
+        TextButton(
+            { act.preview(PreviewMode.STILL) },
             Modifier.weight(1f).heightIn(min = 48.dp),
             enabled = card.ready,
-            contentPadding = PaddingValues(8.dp),
+            contentPadding = PaddingValues(4.dp),
         ) {
-            Glyph(R.drawable.ic_play, size = CLOCK_ICON)
+            val empty = card.still == null
+            val label = if (empty) R.string.card_tap else R.string.home_preview_refresh
+            Glyph(if (empty) R.drawable.ic_still else R.drawable.ic_refresh, stringResource(label), CLOCK_ICON)
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.open_stream))
+            Text(stringResource(R.string.card_still))
         }
-        FilledTonalButton(
+        TextButton(
             { act.preview(PreviewMode.LIVE) },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             enabled = card.ready,
-            modifier = Modifier.heightIn(min = 48.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(4.dp),
         ) {
             Glyph(R.drawable.ic_time, stringResource(R.string.preview_live_limit), CLOCK_ICON)
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.card_short))
         }
         if (card.lens == 0) {
-            FilledTonalIconButton(onClick = act.tracking, enabled = card.ready) {
-                Glyph(R.drawable.ic_person, stringResource(R.string.appliance_ai))
+            TextButton(
+                act.tracking,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                enabled = card.ready,
+                contentPadding = PaddingValues(4.dp),
+            ) {
+                Glyph(R.drawable.ic_person, stringResource(R.string.appliance_ai), CLOCK_ICON)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.card_ai))
             }
-        }
-        IconButton(onClick = { act.preview(PreviewMode.STILL) }, enabled = card.ready) {
-            Glyph(R.drawable.ic_refresh, stringResource(R.string.home_preview_refresh))
         }
     }
 }
 
 @Composable
-private fun SnapshotPrompt(
+private fun StreamPrompt(
     enabled: Boolean,
-    load: () -> Unit,
+    open: () -> Unit,
 ) {
     val mint = Color(PREVIEW_MINT)
+    val label = stringResource(R.string.card_open_live)
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(listOf(Color(PREVIEW_START), Color(PREVIEW_MIDDLE), Color(PREVIEW_END))),
-            ).clickable(enabled = enabled, role = Role.Button, onClick = load),
+            .background(Brush.linearGradient(listOf(Color(PREVIEW_START), Color(PREVIEW_MIDDLE), Color(PREVIEW_END))))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = open),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            val width = 1.dp.toPx()
-            for (i in 1..RING_COUNT) {
-                drawCircle(
-                    mint.copy(alpha = .09f),
-                    radius = size.height * (.32f + i * .12f),
-                    center = Offset(size.width * RING_X, size.height * RING_Y),
-                    style = Stroke(width),
-                )
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Image(
+            painter =
+                androidx.compose.ui.res
+                    .painterResource(R.drawable.camera_finder),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds,
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                color = Color(SNAPSHOT_BADGE),
+                color = if (enabled) mint else Color.DarkGray,
                 shape = CircleShape,
-                border = BorderStroke(1.dp, mint.copy(alpha = .3f)),
             ) {
-                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-                    Glyph(R.drawable.ic_still, size = 26, color = mint)
+                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    Glyph(R.drawable.ic_play, size = 24, color = Color(VIDEO_BACKGROUND))
                 }
             }
-            Text(stringResource(R.string.card_tap), color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.open_stream), color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

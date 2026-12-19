@@ -21,6 +21,7 @@ final class XmPtzPanel implements AutoCloseable, PtzTouch.Motor {
     private XmPtzSession session;
     private TextView status;
     private LinearLayout panel;
+    private View dial;
     private Button retry;
     private boolean closed, compatibility, moving, stopping;
     private int problem;
@@ -103,19 +104,11 @@ final class XmPtzPanel implements AutoCloseable, PtzTouch.Motor {
         LinearLayout heading = new LinearLayout(host);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
-        Button done = new Button(host);
-        heading.addView(done,new LinearLayout.LayoutParams(0,-2,1));
-        PlayerControls.tile(done,R.drawable.ic_back,R.string.nav_back);
-        done.setOnClickListener(v -> back.run());
-        TextView title = new TextView(host);
-        title.setText(R.string.ptz_xm);
-        title.setGravity(Gravity.CENTER);
-        heading.addView(title,new LinearLayout.LayoutParams(0,-2,1.3f));
+        LiveLayout.panHeading(heading, R.string.ptz_xm_title, back);
         status = new TextView(host);
+        LiveLayout.hint(status);
         status.setText(R.string.ptz_connecting);
-        status.setGravity(Gravity.CENTER);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        touch.install(panel, actions);
+        dial = (View) touch.install(panel, actions).getParent();
         for (Button button : actions) button.setEnabled(false);
         panel.addView(status,new LinearLayout.LayoutParams(-1,-2));
     }
@@ -125,6 +118,7 @@ final class XmPtzPanel implements AutoCloseable, PtzTouch.Motor {
         touch.clear();
         stopping = moving = false;
         for (Button button : actions) button.setEnabled(false);
+        dial.setVisibility(View.GONE);
         problem = failure instanceof XmPtzSession.Unconfirmed ? R.string.ptz_xm_uncertain :
                 failure == null || failure instanceof DvripLightingClient.Cooldown ? R.string.ptz_reopen :
                 failure instanceof DvripLightingClient.LoginDenied ? R.string.dvrip_denied : R.string.ptz_xm_offline;

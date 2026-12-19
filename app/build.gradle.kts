@@ -12,18 +12,18 @@ android {
         applicationId = "myicsee.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.2.0-beta.7"
+        versionCode = 9
+        versionName = "0.2.0-beta.8"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
         buildTypes.create("preview") {
             initWith(buildTypes.getByName("release"))
             // Use a separate sandbox when testing Wi-Fi with a different development key.
-            applicationIdSuffix = if (providers.gradleProperty("wifiPreview").orNull == "true") {
-                ".preview.wifi"
-            } else {
-                ".preview"
+            applicationIdSuffix = when {
+                providers.gradleProperty("designPreview").orNull == "true" -> ".preview.design"
+                providers.gradleProperty("wifiPreview").orNull == "true" -> ".preview.wifi"
+                else -> ".preview"
             }
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false

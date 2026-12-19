@@ -29,7 +29,7 @@
     <string name="feed_view">Go to cameras</string>
     <string name="nav_back">Back</string>
     <string name="find_lan">Find on Wi-Fi</string>
-    <string name="find_hint">Join the same network as the cameras. ONVIF and iCSee / XM discovery takes about 6 seconds and sends no passwords.</string>
+    <string name="find_hint">Join the camera Wi-Fi network. Search takes about 6 seconds. No passwords are sent.</string>
     <string name="manual_title">Enter address</string>
     <string name="manual_hint">Enter the private IPv4 address and ONVIF port, or the full service URL.</string>
     <string name="manual_stream_hint">Use a stream URL without credentials or query parameters. For ONVIF controls, choose ONVIF.</string>
@@ -54,7 +54,6 @@
     <string name="player_pip">Mini player</string>
     <string name="player_lens_light">Light · ch. 0</string>
     <string name="player_lens_ai">AI · ch. 0 · β</string>
-    <string name="player_extra">More options</string>
     <string name="talk_denied">Allow microphone access to talk.</string>
     <string name="stream_only">RTSP only</string>
 </resources>

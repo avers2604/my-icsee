@@ -28,6 +28,9 @@ public class ControlPanelAndroidTest {
         form.layout(0, 0, form.getMeasuredWidth(), form.getMeasuredHeight());
         assertEquals(5, actions.size());
         Button stop = actions.get(2);
+        assertEquals(context.getString(myicsee.app.R.string.ptz_halt),stop.getText().toString());
+        assertEquals(1,stop.getLineCount());
+        assertTrue(stop.getPaint().measureText(stop.getText().toString()) < stop.getWidth());
         assertEquals(0xff042d28, stop.getCurrentTextColor());
         android.graphics.drawable.RippleDrawable ripple = (android.graphics.drawable.RippleDrawable) stop.getBackground();
         android.graphics.drawable.GradientDrawable face = (android.graphics.drawable.GradientDrawable) ripple.getDrawable(0);
@@ -95,8 +98,9 @@ public class ControlPanelAndroidTest {
             assertEquals(host.getString(myicsee.app.R.string.ptz_xm),choose.getText().toString());
             choose.performClick();
             captureAllowed().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
-            assertEquals(5,panel.getChildCount());
-            assertEquals(3,((LinearLayout)panel.getChildAt(2)).getChildCount());
+            assertTrue(panel.getChildCount()==3 || panel.getChildCount()==4);
+            if(panel.getChildCount()==4) assertEquals(View.GONE,panel.getChildAt(1).getVisibility());
+            assertEquals(5,((FrameLayout)panel.getChildAt(1)).getChildCount());
             assertEquals(0,host.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
         }
         assertSame(previous,scroll.getChildAt(0));

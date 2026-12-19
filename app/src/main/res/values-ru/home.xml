@@ -29,7 +29,7 @@
     <string name="feed_view">Перейти к камерам</string>
     <string name="nav_back">Назад</string>
     <string name="find_lan">Поиск по Wi-Fi</string>
-    <string name="find_hint">Подключите телефон и камеры к одной сети. Поиск ONVIF и iCSee / XM занимает около 6 секунд. Пароли не передаются.</string>
+    <string name="find_hint">Подключитесь к сети камеры. Поиск займёт около 6 секунд. Пароли не передаются.</string>
     <string name="manual_title">По адресу</string>
     <string name="manual_hint">Локальный IPv4 и порт ONVIF или полный адрес службы.</string>
     <string name="manual_stream_hint">Введите адрес потока без логина, пароля и параметров запроса. Для управления через ONVIF выберите ONVIF.</string>
@@ -54,7 +54,6 @@
     <string name="player_pip">Мини-плеер</string>
     <string name="player_lens_light">Подсветка · кан. 0</string>
     <string name="player_lens_ai">ИИ · кан. 0 · β</string>
-    <string name="player_extra">Дополнительно</string>
     <string name="talk_denied">Для разговора разрешите доступ к микрофону.</string>
     <string name="stream_only">Только RTSP</string>
 </resources>

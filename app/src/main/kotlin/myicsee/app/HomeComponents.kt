@@ -2,6 +2,7 @@ package myicsee.app
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -116,7 +117,7 @@ internal fun HomeHeader(
             else -> R.string.saved_cameras
         }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -125,11 +126,25 @@ internal fun HomeHeader(
                 Glyph(R.drawable.ic_back, stringResource(R.string.nav_back))
             }
         }
-        Text(
-            stringResource(heading),
-            Modifier.weight(1f).semantics { heading() },
-            style = if (page == ADD) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
-        )
+        Column(Modifier.weight(1f)) {
+            if (page == CAMERAS) {
+                Text(
+                    stringResource(R.string.brand),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Text(
+                stringResource(heading),
+                Modifier.semantics { heading() },
+                style =
+                    if (page == ADD || canSearch) {
+                        MaterialTheme.typography.headlineSmall
+                    } else {
+                        MaterialTheme.typography.headlineLarge
+                    },
+            )
+        }
         if (page == CAMERAS && canSearch) {
             IconButton(onClick = actions.search, enabled = enabled) {
                 Glyph(R.drawable.ic_search, stringResource(R.string.home_search))
@@ -150,8 +165,12 @@ internal fun HomeHeader(
 
 @Composable
 internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
@@ -202,7 +221,7 @@ private fun CameraIllustration() {
     androidx.compose.foundation.Image(
         painterResource(R.drawable.camera_welcome),
         contentDescription = null,
-        modifier = Modifier.fillMaxWidth().height(218.dp),
+        modifier = Modifier.fillMaxWidth().height(228.dp),
     )
 }
 
@@ -212,7 +231,7 @@ internal fun Welcome(
     add: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 14.dp),
+        Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -231,10 +250,15 @@ internal fun Welcome(
         Button(
             onClick = add,
             enabled = enabled,
-            modifier = Modifier.padding(top = 8.dp).heightIn(min = 54.dp),
+            modifier =
+                Modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .heightIn(min = 54.dp),
             shape = MaterialTheme.shapes.medium,
         ) {
-            Glyph(R.drawable.ic_plus)
+            Glyph(R.drawable.ic_wifi)
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.add_device))
         }

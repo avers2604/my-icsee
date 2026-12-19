@@ -1,0 +1,11 @@
+<resources>
+    <string name="setup_report">Отчёт о поиске</string>
+    <string name="setup_vpn">VPN включён</string>
+    <string name="setup_expanded">Развёрнуто</string>
+    <string name="setup_collapsed">Свёрнуто</string>
+    <string name="setup_onvif_port">ONVIF · Порт %1$d</string>
+    <string name="setup_methods">ONVIF · RTSP · X3-WQ-B</string>
+    <string name="setup_login">Логин и пароль</string>
+    <string name="setup_guest">Добавьте, если камера требует вход.</string>
+    <string name="setup_port_range">Порт должен быть от 1 до 65535.</string>
+</resources>

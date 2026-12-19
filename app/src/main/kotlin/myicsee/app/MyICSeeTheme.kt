@@ -13,42 +13,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val DAY_BACKGROUND = 0xFFF1F5F8
-private const val DAY_ON_BACKGROUND = 0xFF11202F
+private const val DAY_BACKGROUND = 0xFFEEF4F8
+private const val DAY_ON_BACKGROUND = 0xFF0F2337
 private const val DAY_ON_PRIMARY_CONTAINER = 0xFF005344
 private const val DAY_ON_SECONDARY_CONTAINER = 0xFF123D6C
-private const val DAY_ON_SURFACE = 0xFF11202F
+private const val DAY_ON_SURFACE = 0xFF0F2337
 private const val DAY_ON_SURFACE_VARIANT = 0xFF506276
 private const val DAY_OUTLINE = 0xFF708196
-private const val DAY_OUTLINE_VARIANT = 0xFFDAE4ED
-private const val DAY_PRIMARY = 0xFF006B5A
-private const val DAY_PRIMARY_CONTAINER = 0xFFCEF5E9
+private const val DAY_OUTLINE_VARIANT = 0xFFD7E3EB
+private const val DAY_PRIMARY = 0xFF006C65
+private const val DAY_PRIMARY_CONTAINER = 0xFFC5F5EC
 private const val DAY_SECONDARY = 0xFF275E99
 private const val DAY_SECONDARY_CONTAINER = 0xFFDFEDFF
 private const val DAY_SURFACE_CONTAINER = 0xFFF4F8FA
 private const val DAY_SURFACE_CONTAINER_HIGHEST = 0xFFE1EAF1
 private const val DAY_SURFACE_CONTAINER_LOW = 0xFFF8FBFD
 private const val DAY_SURFACE_VARIANT = 0xFFEBF1F6
-private const val NIGHT_BACKGROUND = 0xFF0A1019
+private const val NIGHT_BACKGROUND = 0xFF09121D
 private const val NIGHT_ERROR = 0xFFFFB4AE
-private const val NIGHT_ON_BACKGROUND = 0xFFF0F5FB
-private const val NIGHT_ON_PRIMARY = 0xFF042D28
-private const val NIGHT_ON_PRIMARY_CONTAINER = 0xFF92F0D8
+private const val NIGHT_ON_BACKGROUND = 0xFFF2F7FC
+private const val NIGHT_ON_PRIMARY = 0xFF05302F
+private const val NIGHT_ON_PRIMARY_CONTAINER = 0xFF7EEFE0
 private const val NIGHT_ON_SECONDARY = 0xFF002F58
 private const val NIGHT_ON_SECONDARY_CONTAINER = 0xFFCCE4FF
-private const val NIGHT_ON_SURFACE = 0xFFF0F5FB
-private const val NIGHT_ON_SURFACE_VARIANT = 0xFFADBDCF
+private const val NIGHT_ON_SURFACE = 0xFFF2F7FC
+private const val NIGHT_ON_SURFACE_VARIANT = 0xFFA3B7CB
 private const val NIGHT_OUTLINE = 0xFF8495A8
-private const val NIGHT_OUTLINE_VARIANT = 0xFF2A3849
-private const val NIGHT_PRIMARY = 0xFF66E6C6
-private const val NIGHT_PRIMARY_CONTAINER = 0xFF143D38
-private const val NIGHT_SECONDARY = 0xFF9DC8FF
-private const val NIGHT_SECONDARY_CONTAINER = 0xFF203950
-private const val NIGHT_SURFACE = 0xFF131D2A
-private const val NIGHT_SURFACE_CONTAINER = 0xFF162231
-private const val NIGHT_SURFACE_CONTAINER_HIGH = 0xFF1E2B3C
+private const val NIGHT_OUTLINE_VARIANT = 0xFF26394C
+private const val NIGHT_PRIMARY = 0xFF50DFCC
+private const val NIGHT_PRIMARY_CONTAINER = 0xFF103C3D
+private const val NIGHT_SECONDARY = 0xFF92C5FF
+private const val NIGHT_SECONDARY_CONTAINER = 0xFF1A3855
+private const val NIGHT_SURFACE = 0xFF131F2E
+private const val NIGHT_SURFACE_CONTAINER = 0xFF162535
+private const val NIGHT_SURFACE_CONTAINER_HIGH = 0xFF1A2C40
 private const val NIGHT_SURFACE_CONTAINER_HIGHEST = 0xFF273749
-private const val NIGHT_SURFACE_CONTAINER_LOW = 0xFF111A26
+private const val NIGHT_SURFACE_CONTAINER_LOW = 0xFF101C29
 private const val NIGHT_SURFACE_CONTAINER_LOWEST = 0xFF090F17
 private const val NIGHT_SURFACE_VARIANT = 0xFF213042
 
@@ -106,18 +106,18 @@ private val type =
         headlineLarge =
             TextStyle(
                 fontWeight = FontWeight.Bold,
-                fontSize = 31.sp,
-                lineHeight = 38.sp,
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
                 letterSpacing = (-0.8).sp,
             ),
         headlineSmall =
             TextStyle(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 23.sp,
+                fontSize = 22.sp,
                 lineHeight = 30.sp,
                 letterSpacing = (-0.4).sp,
             ),
-        titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 24.sp),
         labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
     )
 
@@ -131,10 +131,10 @@ internal fun MyICSeeTheme(
         typography = type,
         shapes =
             Shapes(
-                small = RoundedCornerShape(12.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(22.dp),
-                extraLarge = RoundedCornerShape(28.dp),
+                small = RoundedCornerShape(10.dp),
+                medium = RoundedCornerShape(14.dp),
+                large = RoundedCornerShape(18.dp),
+                extraLarge = RoundedCornerShape(22.dp),
             ),
         content = content,
     )

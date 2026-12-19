@@ -1,0 +1,14 @@
+<resources>
+    <string name="feed_sources_all">Все камеры</string>
+    <string name="feed_source_choose">Выбрать камеру</string>
+    <string name="feed_source_reset">Сбросить фильтры</string>
+    <string name="feed_person">Человек</string>
+    <string name="feed_other_alarm">Сигнал камеры</string>
+    <string name="feed_video_note">Камера сообщила о событии. В архиве можно проверить, сохранилось ли видео.</string>
+    <string name="feed_today">Сегодня</string>
+    <string name="feed_yesterday">Вчера</string>
+    <string name="options_fewer">Свернуть</string>
+    <string name="options_auto_hint">Включите автообновление в меню камеры. Оно работает для одного видимого объектива.</string>
+    <string name="options_device_info">Данные и события</string>
+    <string name="options_frame_info">Обновление кадров</string>
+</resources>

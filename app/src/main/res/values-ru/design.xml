@@ -1,0 +1,16 @@
+<resources>
+    <string name="brand">My iCSee</string>
+    <string name="quick_light">Свет</string>
+    <string name="quick_talk">Говорить</string>
+    <string name="quick_listen">Звук</string>
+    <string name="ptz_onvif_title">Поворот · ONVIF</string>
+    <string name="ptz_xm_title">Поворот · XM</string>
+    <string name="camera_details">Параметры камеры</string>
+    <string name="player_sections">Архив и события</string>
+    <string name="dual_summary">2 объектива</string>
+    <string name="card_still">Кадр</string>
+    <string name="card_open_live">Открыть эфир</string>
+    <string name="player_zone_short">Зоны</string>
+    <string name="card_ai">ИИ</string>
+    <string name="player_diagnostics_short">Проверка</string>
+</resources>

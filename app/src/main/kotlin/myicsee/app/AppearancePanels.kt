@@ -2,6 +2,7 @@ package myicsee.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,19 +12,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,15 +29,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import myicsee.core.HomeTheme
 
+private const val SAMPLE_TITLE_WIDTH = .65f
+private const val SAMPLE_BUTTON_WIDTH = .55f
 private const val LONG_INTERVAL = 120
 private const val NORMAL_INTERVAL = 60
 private const val SHORT_INTERVAL = 30
+private const val INTERVAL_MAX_SCALE = 1.3f
+private const val EXPANDED_CARET = -90f
+private const val CLOSED_CARET = 90f
 
 @Composable
 private fun ThemeChoices(
@@ -54,7 +59,7 @@ private fun ThemeChoices(
             HomeTheme.DARK to R.string.home_theme_dark,
         )
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        if (maxWidth < 294.dp || LocalDensity.current.fontScale > THEME_MAX_FONT_SCALE) {
+        if (maxWidth < 254.dp || LocalDensity.current.fontScale > THEME_MAX_FONT_SCALE) {
             Column {
                 options.forEach { (value, label) ->
                     Choice(stringResource(label), theme == value, enabled) { onTheme(value) }
@@ -72,7 +77,8 @@ private fun ThemeChoices(
                         ThemePreview(value, selected)
                         Text(
                             stringResource(label),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
                             color =
                                 if (selected) {
                                     MaterialTheme.colorScheme.primary
@@ -96,7 +102,7 @@ private fun ThemePreview(
 ) {
     val colors = MaterialTheme.colorScheme
     val line = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant)
-    Surface(Modifier.fillMaxWidth().height(80.dp), shape = MaterialTheme.shapes.medium, border = line) {
+    Surface(Modifier.fillMaxWidth().height(72.dp), shape = MaterialTheme.shapes.medium, border = line) {
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
                 if (theme != HomeTheme.DARK) ThemeSample(Modifier.weight(1f), Day)
@@ -108,7 +114,9 @@ private fun ThemePreview(
                     shape = CircleShape,
                     color = colors.primary,
                 ) {
-                    Box(contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_done) }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(R.drawable.ic_done, size = 16, color = colors.onPrimary) }
                 }
             }
         }
@@ -124,9 +132,14 @@ private fun ThemeSample(
         modifier.fillMaxHeight().background(scheme.background).padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(12.dp).background(scheme.primary, CircleShape))
-        Box(Modifier.fillMaxWidth().weight(1f).background(scheme.surfaceContainerHigh, MaterialTheme.shapes.small))
-        Box(Modifier.fillMaxWidth().height(7.dp).background(scheme.primaryContainer, CircleShape))
+        Box(Modifier.fillMaxWidth(SAMPLE_TITLE_WIDTH).height(4.dp).background(scheme.onSurfaceVariant, CircleShape))
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(scheme.secondaryContainer, MaterialTheme.shapes.small),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(R.drawable.ic_play, size = 16, color = scheme.onSecondaryContainer)
+        }
+        Box(Modifier.fillMaxWidth(SAMPLE_BUTTON_WIDTH).height(6.dp).background(scheme.primary, CircleShape))
     }
 }
 
@@ -148,38 +161,92 @@ internal fun SettingsPanels(options: HomeOptions) {
         Panel {
             SectionHeading(R.drawable.ic_time, R.string.obs_settings)
             Detail(R.string.preview_auto_interval)
-            val intervals = listOf(SHORT_INTERVAL, NORMAL_INTERVAL, LONG_INTERVAL)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                intervals.forEachIndexed { index, value ->
-                    SegmentedButton(
-                        selected = options.refreshSeconds == value,
-                        onClick = { options.onRefresh(value) },
-                        enabled = enabled,
-                        shape = SegmentedButtonDefaults.itemShape(index, intervals.size),
-                    ) {
-                        Text(stringResource(R.string.preview_auto_seconds, value))
-                    }
-                }
-            }
-            Detail(R.string.preview_auto_note)
+            RefreshChoices(options)
+            Detail(R.string.options_auto_hint)
         }
         Panel {
-            SectionHeading(R.drawable.ic_person, R.string.ai_local)
-            Detail(R.string.ai_processing)
-        }
-        Panel {
-            SectionHeading(R.drawable.ic_shield, R.string.home_privacy)
-            Detail(R.string.home_privacy_note)
-            var show by remember { mutableStateOf(false) }
-            TextButton(onClick = { show = !show }) {
-                Text(stringResource(if (show) R.string.nav_back else R.string.more_info))
+            SectionHeading(R.drawable.ic_shield, R.string.options_device_info)
+            InfoRow(R.drawable.ic_person, R.string.ai_local) {
+                Detail(R.string.ai_processing)
+                Detail(R.string.events_history_notice)
             }
-            if (show) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            InfoRow(R.drawable.ic_wifi, R.string.home_privacy) {
+                Detail(R.string.home_privacy_note)
                 Detail(R.string.local_warning)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            InfoRow(R.drawable.ic_still, R.string.options_frame_info) {
+                Detail(R.string.preview_auto_note)
                 Detail(R.string.home_preview_note)
                 Detail(R.string.preview_jpeg_note)
-                Detail(R.string.events_history_notice)
             }
         }
     }
+}
+
+@Composable
+private fun RefreshChoices(options: HomeOptions) {
+    val intervals = listOf(SHORT_INTERVAL, NORMAL_INTERVAL, LONG_INTERVAL)
+    val scheme = MaterialTheme.colorScheme
+    val enabled = options.settingsEnabled
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        if (maxWidth < 240.dp || LocalDensity.current.fontScale > INTERVAL_MAX_SCALE) {
+            Column {
+                intervals.forEach { value ->
+                    val label = stringResource(R.string.preview_auto_seconds, value)
+                    Choice(label, options.refreshSeconds == value, enabled) { options.onRefresh(value) }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                intervals.forEach { value ->
+                    val selected = options.refreshSeconds == value
+                    Surface(
+                        modifier =
+                            Modifier.weight(1f).selectable(selected, enabled, role = Role.RadioButton) {
+                                options.onRefresh(value)
+                            },
+                        shape = MaterialTheme.shapes.small,
+                        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        border = if (selected) BorderStroke(1.dp, scheme.primary) else null,
+                    ) {
+                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(R.string.preview_auto_seconds, value),
+                                style = MaterialTheme.typography.labelLarge,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(
+    icon: Int,
+    title: Int,
+    content: @Composable () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val action = stringResource(if (expanded) R.string.options_fewer else R.string.more_info)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = action, role = Role.Button) { expanded = !expanded },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Glyph(icon, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.rotate(if (expanded) EXPANDED_CARET else CLOSED_CARET)) {
+            Glyph(R.drawable.ic_right, size = 18, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (expanded) content()
 }

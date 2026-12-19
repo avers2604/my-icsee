@@ -1,0 +1,16 @@
+<resources>
+    <string name="brand">My iCSee</string>
+    <string name="quick_light">Light</string>
+    <string name="quick_talk">Talk</string>
+    <string name="quick_listen">Sound</string>
+    <string name="ptz_onvif_title">Pan &amp; tilt · ONVIF</string>
+    <string name="ptz_xm_title">Pan &amp; tilt · XM</string>
+    <string name="camera_details">Camera settings</string>
+    <string name="player_sections">Recordings and events</string>
+    <string name="dual_summary">2 lenses</string>
+    <string name="card_still">Snapshot</string>
+    <string name="card_open_live">Open live view</string>
+    <string name="player_zone_short">Zones</string>
+    <string name="card_ai">AI</string>
+    <string name="player_diagnostics_short">Check</string>
+</resources>

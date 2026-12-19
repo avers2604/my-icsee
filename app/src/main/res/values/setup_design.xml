@@ -1,0 +1,11 @@
+<resources>
+    <string name="setup_report">Search report</string>
+    <string name="setup_vpn">VPN active</string>
+    <string name="setup_expanded">Expanded</string>
+    <string name="setup_collapsed">Collapsed</string>
+    <string name="setup_onvif_port">ONVIF · Port %1$d</string>
+    <string name="setup_methods">ONVIF · RTSP · X3-WQ-B</string>
+    <string name="setup_login">Username and password</string>
+    <string name="setup_guest">Add if the camera requires sign-in.</string>
+    <string name="setup_port_range">Enter a port between 1 and 65535.</string>
+</resources>

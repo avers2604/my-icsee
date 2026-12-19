@@ -361,6 +361,13 @@ private class CameraPage(
 
     fun navigate(next: Int) {
         if (next == page || busy) return
+        val setup = model.discovery
+        val editing = setup.candidate != null || setup.stream != null
+        if (page == ADD && next == CAMERAS && editing) {
+            setup.choose(null, null)
+            model.clearMessage()
+            return
+        }
         cancelPreview()
         stills.clear()
         retention.clear()
@@ -560,7 +567,7 @@ private fun CameraPage.CameraList(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (message != 0) item { Message() }
         if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }

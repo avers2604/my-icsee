@@ -33,7 +33,7 @@
     <string name="camera_name">Название камеры</string>
     <string name="username">Логин камеры</string>
     <string name="password">Пароль камеры</string>
-    <string name="local_warning">Используйте доверенную локальную сеть. Некоторые протоколы камер не шифруются. По возможности используйте отдельную учётную запись устройства.</string>
+    <string name="local_warning">Только для доверенной сети. Камера может передавать данные без шифрования.</string>
     <string name="approve_camera">Это моя камера. Разрешаю локальные запросы к этому адресу.</string>
     <string name="read_profiles">Получить видеопрофили</string>
     <string name="no_profiles">Поддерживаемые профили не найдены.</string>
@@ -435,7 +435,7 @@
     <string name="ptz_xm">Поворот iCSee / XM</string>
     <string name="ptz_xm_consent">Камера %1$s, канал 1. При открытии пульта приложение один раз войдёт по DVRIP. Вход не зашифрован. Используйте доверенную сеть. Мотор может не выполнить команду остановки. Убедитесь, что ему ничто не мешает.</string>
     <string name="ptz_xm_show">Открыть пульт</string>
-    <string name="ptz_xm_ready">Удерживайте стрелку до 3 с. Отпустите для остановки. Сеанс закроется через 15 с без действий.</string>
+    <string name="ptz_xm_ready">Удерживайте стрелку до 3 с. Отпустите для остановки. Сеанс закроется через 15 с простоя.</string>
     <string name="ptz_rtsp">RTSP передаёт видео. Для совместимой камеры выберите управление iCSee / XM.</string>
     <string name="ptz_xm_uncertain">X2 · Камера не подтвердила движение или остановку. Проверьте мотор. Для новой команды откройте пульт снова.</string>
     <string name="ptz_xm_offline">X1 · Нет соединения с управлением XM или ответа на вход. Команда не отправлена.</string>
@@ -449,8 +449,8 @@
     <string name="ptz_stopping">Остановка…</string>
     <string name="ptz_hold_finished">Удерживайте стрелку для поворота. После отпускания проверьте остановку по видео.</string>
     <string name="ptz_live_ready">Удерживайте стрелку до 3 с. Отпустите для остановки.</string>
-    <string name="ptz_try_hold">Удерживайте стрелку до 3 с. Отпустите для остановки. Камера ещё не подтвердила поддержку поворота.</string>
-    <string name="ptz_service_timeout">P2 · Камера не сообщила адрес пульта вовремя. Можно открыть пульт по стандартному пути на том же порту. Движение начнётся только при нажатии стрелки.</string>
+    <string name="ptz_try_hold">Удерживайте стрелку до 3 с. Поддержка поворота ещё не подтверждена.</string>
+    <string name="ptz_service_timeout">P2 · Камера не сообщила адрес пульта. Попробуйте стандартный путь на том же порту.</string>
     <string name="ptz_direct">Открыть пульт ONVIF напрямую</string>
     <string name="ptz_reload">Заново подключить ONVIF</string>
     <string name="ptz_details">Шаги и сохранённые положения</string>
