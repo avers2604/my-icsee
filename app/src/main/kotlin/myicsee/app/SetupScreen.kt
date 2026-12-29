@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -84,6 +86,14 @@ internal fun SetupScreen(
     }
 
     val result = draft.result
+    LaunchedEffect(entry.expanded, busy, result) {
+        if (busy) {
+            list.scrollToItem(0)
+        } else if (entry.expanded) {
+            val position = 1 + (result?.cameras?.size ?: 0)
+            list.animateScrollToItem(position)
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         state = list,
@@ -93,6 +103,7 @@ internal fun SetupScreen(
         item("search") {
             SearchPanel(result, busy, message) {
                 focus.clearFocus()
+                entry.expanded = false
                 draft.search()
             }
         }
@@ -100,8 +111,8 @@ internal fun SetupScreen(
             items(result?.cameras.orEmpty(), key = { it.service.ifEmpty { it.host } }) { camera ->
                 FoundCamera(camera) { choose(camera, null) }
             }
-            if (result != null) item("report") { SearchReport(result) }
             item("address") { entry.ManualEntry(::choose) }
+            if (result != null) item("report") { SearchReport(result) }
         }
     }
 }
@@ -122,6 +133,7 @@ private class SetupForm(
     var approved by mutableStateOf(false)
     var choices by mutableStateOf(emptyList<StreamChoice>())
     var inspected by mutableStateOf(false)
+    var saving by mutableStateOf(false)
     var selected by mutableStateOf<String?>(null)
     var second by mutableStateOf<String?>(null)
 
@@ -157,8 +169,14 @@ private fun SetupForm.Credentials(
     val scroll = rememberLazyListState()
     val ready = !busy && approved && valid && message != R.string.camera_auth_required
     LaunchedEffect(inspected, message) {
-        if (message == R.string.camera_auth_required) loginOpen = true
-        if (inspected || message != 0) scroll.animateScrollToItem(1)
+        when {
+            message == R.string.camera_auth_required -> {
+                loginOpen = true
+                approved = false
+                scroll.animateScrollToItem(0)
+            }
+            inspected || message != 0 -> scroll.animateScrollToItem(1)
+        }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -169,8 +187,8 @@ private fun SetupForm.Credentials(
         item {
             Panel {
                 Address(busy, change)
-                LoginFields(busy)
-                Approval(busy)
+                LoginFields(busy, message == R.string.camera_auth_required)
+                Approval(busy || message == R.string.camera_auth_required)
                 val target = camera
                 if (target != null) {
                     Button(
@@ -178,6 +196,7 @@ private fun SetupForm.Credentials(
                         onClick = {
                             focus.clearFocus()
                             invalidate()
+                            saving = false
                             operation(R.string.setup_error) { ticket ->
                                 choices = model.setup.inspect(ticket, target, user, password)
                                 inspected = true
@@ -240,17 +259,23 @@ private fun SetupForm.Address(
 }
 
 @Composable
-private fun SetupForm.LoginFields(busy: Boolean) {
+private fun SetupForm.LoginFields(busy: Boolean, refused: Boolean) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         name,
         { name = it.take(NAME_LIMIT) },
         enabled = !busy,
         label = { Text(stringResource(R.string.camera_name)) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        isError = name.isBlank(),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (!loginOpen) {
+    if (name.isBlank()) SetupError(R.string.setup21_name_error)
+    if (refused) SetupError(R.string.camera_auth_required)
+    if (!loginOpen && !refused) {
         Surface(
             shape = MaterialTheme.shapes.small,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -275,14 +300,15 @@ private fun SetupForm.LoginFields(busy: Boolean) {
             }
         }
     } else {
-        AccessFields(busy)
+        AccessFields(busy, refused)
     }
 }
 
 @Composable
-private fun SetupForm.AccessFields(busy: Boolean) {
+private fun SetupForm.AccessFields(busy: Boolean, refused: Boolean) {
+    val focus = LocalFocusManager.current
     SectionHeading(R.drawable.ic_person, R.string.device_credentials)
-    Detail(R.string.guest_access)
+    if (!refused) Detail(R.string.guest_access)
     OutlinedTextField(
         user,
         {
@@ -295,6 +321,8 @@ private fun SetupForm.AccessFields(busy: Boolean) {
         enabled = !busy,
         label = { Text(stringResource(R.string.username)) },
         singleLine = true,
+        isError = !valid,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -313,10 +341,26 @@ private fun SetupForm.AccessFields(busy: Boolean) {
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
     )
-    if (!valid) {
-        Text(stringResource(R.string.sign_in_error), color = MaterialTheme.colorScheme.error)
+    if (!valid) SetupError(R.string.sign_in_error)
+    if (user.isNotEmpty() || password.isNotEmpty()) {
+        TextButton(
+            enabled = !busy,
+            onClick = {
+                focus.clearFocus()
+                user = ""
+                password = ""
+                approved = false
+                // Keep a rejected host blocked until the user actually edits the login.
+                if (!refused) {
+                    if (camera != null) model.setup.credentialsChanged(host)
+                    loginOpen = false
+                    invalidate()
+                }
+            },
+        ) { Text(stringResource(R.string.setup21_clear_login)) }
     }
 }
 
@@ -351,8 +395,11 @@ private fun LazyListScope.profiles(
 ) {
     with(form) {
         item {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (message != 0) SetupError(message)
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Detail(if (saving) R.string.setup21_saving else R.string.setup21_lookup)
+            }
+            if (message != 0 && message != R.string.camera_auth_required) SetupError(message)
             if (inspected) {
                 Text(
                     stringResource(if (choices.isEmpty()) R.string.no_profiles else R.string.select_profile),
@@ -399,6 +446,7 @@ private fun SetupForm.Save(
         enabled = ready && name.isNotBlank(),
         onClick = {
             focus.clearFocus()
+            saving = true
             operation(R.string.setup_error) { ticket ->
                 val saved =
                     if (stream != null) {

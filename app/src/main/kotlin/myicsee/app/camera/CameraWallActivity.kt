@@ -16,6 +16,11 @@ import myicsee.app.MyICSeeTheme
 
 /** No stream requests until the user presses Play. Returning to the wall never retries a failed login. */
 internal class CameraWallActivity : ComponentActivity() {
+    companion object {
+        const val FIRST_PAIR = "selected_camera_ids"
+        const val FIRST_LENSES = "selected_camera_lenses"
+    }
+
     private var tiles by mutableStateOf<List<CameraWallTile>?>(null)
     private var choices: List<WallSource> = emptyList()
     private var resumed by mutableStateOf(false)
@@ -34,9 +39,10 @@ internal class CameraWallActivity : ComponentActivity() {
             choices = wallChoices(CameraSetupRepository(this@CameraWallActivity).saved())
             val group = WallAdmission()
             tiles =
-                wallPair(choices).mapIndexed { index, source ->
-                    CameraWallTile(this@CameraWallActivity, index, source, group)
-                }
+                selectedWallPair(choices, intent.getStringArrayExtra(FIRST_PAIR), intent.getIntArrayExtra(FIRST_LENSES))
+                    .mapIndexed { index, source ->
+                        CameraWallTile(this@CameraWallActivity, index, source, group)
+                    }
         }
     }
 

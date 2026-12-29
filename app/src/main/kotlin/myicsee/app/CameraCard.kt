@@ -2,7 +2,6 @@ package myicsee.app
 
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +85,7 @@ internal data class CardState(
     val interval: Int?,
     val enabled: Boolean,
     val debug: Boolean,
+    val pinned: Boolean = false,
 ) {
     val ready get() = enabled && record.name != null
 }
@@ -95,6 +96,8 @@ internal data class CardActions(
     val toggleAuto: () -> Unit,
     val cancel: () -> Unit,
     val open: () -> Unit,
+    val archive: () -> Unit,
+    val pin: () -> Unit,
     val diagnose: () -> Unit,
     val rename: () -> Unit,
     val remove: () -> Unit,
@@ -110,11 +113,11 @@ internal fun CameraCard(
     player: @Composable () -> Unit,
 ) {
     if (live != null && card.record.name != null && card.record.host != null) {
-        HomeLiveCard(card, act, live) { card.Options(act, live.editRoute, live) }
+        HomeLiveCard(card, act, live) { card.Options(act, live.editRoute, true) }
         return
     }
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, scheme.outlineVariant)) {
+    Surface(shape = MaterialTheme.shapes.large, color = scheme.surface) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val context = LocalContext.current
             var vpnDialog by remember(card.record.id) { mutableStateOf(false) }
@@ -165,28 +168,25 @@ private fun CardState.Header(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(shape = MaterialTheme.shapes.small, color = scheme.primaryContainer) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_camera, color = scheme.onPrimaryContainer)
-            }
-        }
         Column(Modifier.weight(1f)) {
-            Text(
-                record.name ?: stringResource(R.string.unreadable),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            record.host?.let {
-                val suffix = if (record.onvif) "ONVIF" else stringResource(R.string.stream_only)
-                val kind = if (record.dualLens) "$suffix  ·  " + stringResource(R.string.dual_summary) else suffix
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pinned) Glyph(R.drawable.ic_pin21, stringResource(R.string.home21_pinned), 16, scheme.primary)
                 Text(
-                    if (it == record.name) kind else "$it  ·  $kind",
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
+                    record.name ?: stringResource(R.string.unreadable),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (ready || record.name != null) {
+                val text =
+                    if (record.dualLens) R.string.home21_two
+                    else if (record.onvif) R.string.home21_still
+                    else R.string.stream_only
+                Text(stringResource(text), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
         }
+        if (record.name != null) ArchiveButton(this@Header, act)
         Options(act, vpn)
     }
 }
@@ -195,14 +195,29 @@ private fun CardState.Header(
 private fun CardState.Options(
     act: CardActions,
     vpn: () -> Unit,
-    live: HomePicture? = null,
+    live: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     var menu by remember(lens, enabled) { mutableStateOf(false) }
+    var details by remember(record.id) { mutableStateOf(false) }
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            title = { Text(record.name.orEmpty()) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(record.host.orEmpty())
+                    Text(if (record.onvif) "ONVIF · RTSP" else stringResource(R.string.stream_only))
+                    if (record.dualLens) Text(stringResource(R.string.home21_two))
+                }
+            },
+            confirmButton = { TextButton({ details = false }) { Text(stringResource(android.R.string.ok)) } },
+        )
+    }
     Box {
         IconButton(onClick = { menu = true }, enabled = enabled) {
-            Glyph(R.drawable.ic_more, stringResource(R.string.camera_menu))
+            Glyph(R.drawable.ic_more, record.name?.let { stringResource(R.string.home21_more, it) } ?: stringResource(R.string.camera_menu))
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             @Composable fun action(
@@ -221,17 +236,10 @@ private fun CardState.Options(
                 )
             }
             if (record.name != null) {
-                if (live != null) {
-                    if (record.dualLens) {
-                        val other = 1 - lens
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.card_lens, other + 1)) },
-                            leadingIcon = { Glyph(R.drawable.ic_overlay_swap) },
-                            onClick = { menu = false; act.switch(other) },
-                        )
-                    }
+                action(if (pinned) R.string.home21_unpin else R.string.home21_pin, R.drawable.ic_pin21, act.pin)
+                action(R.string.player_archive, R.drawable.ic_archive, act.archive)
+                if (live) {
                     if (lens == 0) action(R.string.appliance_ai, R.drawable.ic_person, act.tracking)
-                    action(R.string.home_live_pause, R.drawable.ic_home_pause, live.pause)
                 } else {
                     if (record.onvif) {
                         action(R.string.card_jpeg, R.drawable.ic_still) { act.preview(PreviewMode.JPEG) }
@@ -242,6 +250,7 @@ private fun CardState.Options(
                         act.toggleAuto,
                     )
                 }
+                action(R.string.home21_detail, R.drawable.ic_camera) { details = true }
                 action(R.string.home_vpn_name, R.drawable.ic_wifi, vpn)
                 action(R.string.cloud_title, R.drawable.ic_cloud_link) {
                     context.startActivity(

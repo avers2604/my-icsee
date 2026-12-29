@@ -1,0 +1,25 @@
+<resources>
+    <string name="feed21_unread">New</string>
+    <string name="feed21_unread_count">New · %1$d</string>
+    <string name="feed21_unreviewed">Unreviewed</string>
+    <string name="feed21_reset">Reset</string>
+    <string name="feed21_recent">Last 7 days</string>
+    <string name="feed21_episodes">Episodes in 7 days</string>
+    <string name="feed21_details">Event details</string>
+    <string name="feed21_open">Open archive</string>
+    <string name="feed21_check">Check for a recording in the archive</string>
+    <string name="feed21_channel">Channel %1$d</string>
+    <string name="feed21_signals">Signals · %1$d</string>
+    <string name="feed21_no_matches">No matching events</string>
+    <string name="feed21_all_read">No new events</string>
+    <string name="feed21_no_camera">Connect a camera</string>
+    <string name="feed21_empty_add">Add a camera to receive its events.</string>
+    <string name="feed21_empty_watch">Open a camera and start monitoring under Events. Alerts are stored on your phone for up to 7 days.</string>
+    <string name="feed21_live_wait">Monitoring is on</string>
+    <string name="feed21_live_detail">Camera alerts will appear here.</string>
+    <string name="feed21_failed">Some events are unavailable</string>
+    <string name="feed21_failure_hint">Could not read the journal. Tap refresh at the top to try again.</string>
+    <string name="feed21_stop">Stop monitoring · %1$s</string>
+    <string name="feed21_save_failed">Could not save your change. Please try again.</string>
+    <string name="feed21_save">Saving…</string>
+</resources>

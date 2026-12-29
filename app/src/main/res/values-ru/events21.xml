@@ -1,0 +1,25 @@
+<resources>
+    <string name="feed21_unread">Новые</string>
+    <string name="feed21_unread_count">Новые · %1$d</string>
+    <string name="feed21_unreviewed">Не просмотрено</string>
+    <string name="feed21_reset">Сбросить</string>
+    <string name="feed21_recent">За 7 дней</string>
+    <string name="feed21_episodes">Эпизоды за 7 дней</string>
+    <string name="feed21_details">Подробности события</string>
+    <string name="feed21_open">Открыть архив</string>
+    <string name="feed21_check">Проверить запись в архиве</string>
+    <string name="feed21_channel">Канал %1$d</string>
+    <string name="feed21_signals">Сигналов · %1$d</string>
+    <string name="feed21_no_matches">Ничего не найдено</string>
+    <string name="feed21_all_read">Новых событий нет</string>
+    <string name="feed21_no_camera">Подключите камеру</string>
+    <string name="feed21_empty_add">Добавьте камеру, чтобы получать от неё события.</string>
+    <string name="feed21_empty_watch">Откройте камеру и включите наблюдение в разделе «События». Сигналы хранятся на телефоне до 7 дней.</string>
+    <string name="feed21_live_wait">Наблюдение включено</string>
+    <string name="feed21_live_detail">Здесь появятся сигналы от камер.</string>
+    <string name="feed21_failed">Часть событий недоступна</string>
+    <string name="feed21_failure_hint">Не удалось прочитать журнал. Обновите список кнопкой вверху.</string>
+    <string name="feed21_stop">Остановить наблюдение · %1$s</string>
+    <string name="feed21_save_failed">Не удалось сохранить отметку. Повторите попытку.</string>
+    <string name="feed21_save">Сохранение…</string>
+</resources>

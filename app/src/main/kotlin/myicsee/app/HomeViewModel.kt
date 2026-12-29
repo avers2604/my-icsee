@@ -37,6 +37,17 @@ internal class HomeViewModel(
     private val mutableState = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()
 
+    var listIndex = 0
+    var listOffset = 0
+    private val pinned = application.getSharedPreferences("camera_order", 0)
+    private val pin = androidx.compose.runtime.mutableStateOf(pinned.getString("first", null))
+    val firstCamera get() = pin.value
+
+    fun pinFirst(id: String?) {
+        pin.value = id
+        pinned.edit().putString("first", id).apply()
+    }
+
     val lenses = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     val refusals = myicsee.app.camera.HomeRefusals()
     val discovery = DiscoveryState(viewModelScope, repository, mutableState)

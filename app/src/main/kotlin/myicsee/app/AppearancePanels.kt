@@ -30,9 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import myicsee.core.HomeTheme
@@ -102,7 +105,7 @@ private fun ThemePreview(
 ) {
     val colors = MaterialTheme.colorScheme
     val line = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant)
-    Surface(Modifier.fillMaxWidth().height(72.dp), shape = MaterialTheme.shapes.medium, border = line) {
+    Surface(Modifier.fillMaxWidth().height(64.dp), shape = MaterialTheme.shapes.medium, border = line) {
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
                 if (theme != HomeTheme.DARK) ThemeSample(Modifier.weight(1f), Day)
@@ -144,58 +147,111 @@ private fun ThemeSample(
 }
 
 @Composable
-internal fun SettingsPanels(options: HomeOptions) {
-    val enabled = options.settingsEnabled
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (options.settingsError) {
-            Text(
-                stringResource(R.string.appearance_io_error),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Panel {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val prefs = remember(context) { context.getSharedPreferences("home_modes", 0) }
-            var startLive by remember(prefs) { mutableStateOf(prefs.getBoolean("live_start", true)) }
-            SectionHeading(R.drawable.ic_camera, R.string.cap_start)
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                for (choice in listOf(true, false)) {
-                    Choice(stringResource(if (choice) R.string.cap_live else R.string.cap_still), choice == startLive, enabled) {
-                        prefs.edit().putBoolean("live_start", choice).apply()
-                        startLive = choice
+private fun StartupMode(
+    live: Boolean,
+    enabled: Boolean,
+    choose: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val entries = listOf(true to R.string.cap_live, false to R.string.cap_still)
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        if (maxWidth < 242.dp || LocalDensity.current.fontScale > 1.18f) {
+            Column {
+                entries.forEach { (value, label) ->
+                    Choice(stringResource(label), live == value, enabled) { choose(value) }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().background(scheme.surfaceVariant, MaterialTheme.shapes.medium).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                entries.forEach { (value, label) ->
+                    val selected = live == value
+                    val tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+                    Surface(
+                        modifier = Modifier.weight(1f)
+                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { choose(value) },
+                        shape = MaterialTheme.shapes.small,
+                        color = if (selected) scheme.primary else scheme.surfaceVariant,
+                    ) {
+                        Row(
+                            Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Glyph(if (value) R.drawable.ic_play else R.drawable.ic_still, size = 18, color = tint)
+                            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = tint)
+                        }
                     }
                 }
             }
-            Detail(R.string.cap_start_hint)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsPanels(options: HomeOptions) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("home_modes", 0) }
+    var startLive by remember(prefs) { mutableStateOf(prefs.getBoolean("live_start", true)) }
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (options.settingsError) SetupError(R.string.appearance_io_error)
+        Panel {
+            SectionHeading(R.drawable.ic_camera, R.string.cap_start)
+            StartupMode(startLive, options.settingsEnabled) { live ->
+                if (startLive != live) {
+                    prefs.edit().putBoolean("live_start", live).apply()
+                    startLive = live
+                }
+            }
+            Detail(if (startLive) R.string.mode21_live else R.string.mode21_stills)
+            HorizontalDivider(color = scheme.outlineVariant)
+            InfoRow(
+                R.drawable.ic_time,
+                R.string.mode21_shots,
+                summary = stringResource(R.string.mode21_period, options.refreshSeconds),
+                initiallyExpanded = !startLive,
+            ) {
+                RefreshChoices(options)
+                Detail(R.string.options_auto_hint)
+            }
         }
         Panel {
             SectionHeading(R.drawable.ic_moon, R.string.home_appearance)
-            ThemeChoices(options.theme, enabled, options.onTheme)
-            Detail(R.string.home_theme_note)
+            ThemeChoices(options.theme, options.settingsEnabled, options.onTheme)
+            Detail(R.string.mode21_video_theme)
         }
         Panel {
-            SectionHeading(R.drawable.ic_time, R.string.obs_settings)
-            Detail(R.string.preview_auto_interval)
-            RefreshChoices(options)
-            Detail(R.string.options_auto_hint)
-        }
-        Panel {
-            SectionHeading(R.drawable.ic_shield, R.string.options_device_info)
+            SectionHeading(R.drawable.ic_shield, R.string.mode21_device)
             InfoRow(R.drawable.ic_person, R.string.ai_local) {
                 Detail(R.string.ai_processing)
                 Detail(R.string.events_history_notice)
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = scheme.outlineVariant)
             InfoRow(R.drawable.ic_wifi, R.string.home_privacy) {
                 Detail(R.string.home_privacy_note)
                 Detail(R.string.local_warning)
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = scheme.outlineVariant)
             InfoRow(R.drawable.ic_still, R.string.options_frame_info) {
                 Detail(R.string.preview_auto_note)
                 Detail(R.string.home_preview_note)
                 Detail(R.string.preview_jpeg_note)
             }
+        }
+        val version = remember(context) {
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+        }
+        if (!version.isNullOrBlank()) {
+            Text(
+                stringResource(R.string.mode21_info, version),
+                Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -209,7 +265,7 @@ private fun RefreshChoices(options: HomeOptions) {
         if (maxWidth < 240.dp || LocalDensity.current.fontScale > INTERVAL_MAX_SCALE) {
             Column {
                 intervals.forEach { value ->
-                    val label = stringResource(R.string.preview_auto_seconds, value)
+                    val label = stringResource(R.string.mode21_period, value)
                     Choice(label, options.refreshSeconds == value, enabled) { options.onRefresh(value) }
                 }
             }
@@ -229,7 +285,7 @@ private fun RefreshChoices(options: HomeOptions) {
                     ) {
                         Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                stringResource(R.string.preview_auto_seconds, value),
+                                stringResource(R.string.mode21_period, value),
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = TextAlign.Center,
                             )
@@ -245,20 +301,27 @@ private fun RefreshChoices(options: HomeOptions) {
 private fun InfoRow(
     icon: Int,
     title: Int,
+    summary: String? = null,
+    initiallyExpanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    val state = stringResource(if (expanded) R.string.setup_expanded else R.string.setup_collapsed)
     val action = stringResource(if (expanded) R.string.options_fewer else R.string.more_info)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClickLabel = action, role = Role.Button) { expanded = !expanded },
+            .clickable(onClickLabel = action, role = Role.Button) { expanded = !expanded }
+            .semantics { stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Glyph(icon, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        if (!expanded && summary != null) {
+            Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
         Box(Modifier.rotate(if (expanded) EXPANDED_CARET else CLOSED_CARET)) {
             Glyph(R.drawable.ic_right, size = 18, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -1,0 +1,35 @@
+<resources>
+    <string name="home21_live">Live</string>
+    <string name="home21_still">Stills</string>
+    <string name="home21_pair">Together</string>
+    <string name="home21_pinned">Pinned</string>
+    <string name="home21_pin">Pin to top</string>
+    <string name="home21_unpin">Unpin</string>
+    <string name="home21_archive">Recordings for %1$s</string>
+    <string name="home21_more">Options for %1$s</string>
+    <string name="home21_lens">Lens %1$d · switch to %2$d</string>
+    <string name="home21_lens_label">%1$d / 2</string>
+    <string name="home21_connect">Connecting</string>
+    <string name="home21_recover">Reconnecting</string>
+    <string name="home21_ok">Live</string>
+    <string name="home21_lite">Live · light</string>
+    <string name="home21_off">Open live view</string>
+    <string name="home21_why">Details</string>
+    <string name="home21_lost">Camera is not responding</string>
+    <string name="home21_wifi">Check your connection to the camera network</string>
+    <string name="home21_route">Check your home VPN</string>
+    <string name="home21_network">Connection</string>
+    <string name="home21_auth">Camera denied access</string>
+    <string name="home21_format">Could not open this stream</string>
+    <string name="home21_locked">Could not read the saved camera</string>
+    <string name="home21_repair">Open player</string>
+    <string name="home21_clear">Clear search</string>
+    <string name="home21_noresults">Check the name or IP address.</string>
+    <string name="home21_detail">Camera details</string>
+    <string name="home21_two">Dual lens</string>
+    <string name="home21_hero">Keep home in view</string>
+    <string name="home21_start">Find a camera on Wi-Fi or enter its address. No account is needed to watch at home.</string>
+    <string name="home21_home">My cameras</string>
+    <string name="home21_header_small">Cameras</string>
+    <string name="home21_count">Saved cameras · %1$d</string>
+</resources>

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,16 +74,16 @@ import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraAccessDenied
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
+import myicsee.app.camera.CameraWallActivity
 import myicsee.app.camera.CardPreviewView
 import myicsee.app.camera.DiscoveryFailure
-import myicsee.app.camera.CameraWallActivity
 import myicsee.app.camera.HevcDiagnosticActivity
 import myicsee.app.camera.HomeBoard
 import myicsee.app.camera.HomeVpn
-import myicsee.app.camera.homeHeights
 import myicsee.app.camera.OnvifFailure
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.TrackingSheet
+import myicsee.app.camera.homeHeights
 import myicsee.app.camera.trackingProfile
 import myicsee.app.camera.wallChoices
 import myicsee.app.camera.wallPair
@@ -481,7 +483,16 @@ private fun CameraScreen(
     val scope = rememberCoroutineScope()
     val home by model.state.collectAsStateWithLifecycle()
     val edits = remember { CameraEdits().apply { showSearch = home.filter.isNotEmpty() } }
-    val listState = key(home.page) { rememberLazyListState() }
+    val listState = rememberLazyListState(model.listIndex, model.listOffset)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                if (model.state.value.page == CAMERAS && model.state.value.filter.isBlank()) {
+                    model.listIndex = index
+                    model.listOffset = offset
+                }
+            }
+    }
     val previews = remember(previewEpoch) { PreviewFrames() }
     val screen = CameraPage(model, host, PageSession(scope, edits), home, previews, listState)
     with(screen) {
@@ -587,7 +598,7 @@ private fun CameraPage.Layout(
                     !busy,
                     hasSpace && saved.isNotEmpty(),
                     saved.isNotEmpty(),
-                    HeaderActions(::navigate, ::searchToggle, host.liveHome, ::toggleLive) { reload++ },
+                    HeaderActions(::navigate, ::searchToggle, saved.size) { reload++ },
                 )
                 when (page) {
                     EVENTS -> EventScreen(saved, reload) { navigate(CAMERAS) }
@@ -611,7 +622,8 @@ private fun CameraPage.CameraList(
     previewEpoch: Int,
     refreshSeconds: Int,
 ) {
-    val filtered = remember(saved, filter) { HomePolicy.filter(saved, filter, SavedCamera::name, SavedCamera::host) }
+    val ordered = remember(saved, model.firstCamera) { orderCameras(saved, model.firstCamera) }
+    val filtered = remember(ordered, filter) { HomePolicy.filter(ordered, filter, SavedCamera::name, SavedCamera::host) }
     if (showSearch) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
@@ -619,7 +631,8 @@ private fun CameraPage.CameraList(
             filter,
             model::search,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).focusRequester(focus),
+            shape = MaterialTheme.shapes.large,
             placeholder = { Text(stringResource(R.string.home_search)) },
             trailingIcon = {
                 IconButton(
@@ -635,16 +648,29 @@ private fun CameraPage.CameraList(
         LaunchedEffect(saved) { model.refusals.retain(saved) }
         RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
     }
-    val wall = !showSearch && wallPair(wallChoices(saved)).isNotEmpty()
-    val inset = if (live) 10.dp else 16.dp
-    val gap = if (live) 10.dp else 14.dp
+    val pair = remember(ordered) { wallPair(wallChoices(ordered)) }
+    if (!showSearch && saved.isNotEmpty()) {
+        CameraModes(live, previewAllowed && !blocked, pair.size == 2 && activePreview == null, ::toggleLive) {
+            host.board.stop()
+            cancelPreview()
+            host.startActivity(
+                Intent(host, CameraWallActivity::class.java)
+                    .putExtra(CameraWallActivity.FIRST_PAIR, pair.map { it.camera.id }.toTypedArray())
+                    .putExtra(CameraWallActivity.FIRST_LENSES, pair.map { lenses[it.camera.id] ?: 0 }.toIntArray()),
+            )
+        }
+    }
+    val inset = 14.dp
+    val gap = 12.dp
+    val scale = LocalDensity.current.fontScale
+    val cardTop = maxOf(54f, 36f * scale + 12f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = (maxWidth - inset * 2).value
-        val room = (maxHeight - 12.dp - (if (message == 0) 0.dp else 58.dp)).value
+        val room = (maxHeight - 18.dp - (if (message == 0) 0.dp else 58.dp)).value
         val heights =
             if (live) {
                 val paired = filtered.size == 2
-                val available = (room - if (paired) 106f else 48f).coerceAtLeast(112f)
+                val available = (room - if (paired) 2 * cardTop + gap.value else cardTop).coerceAtLeast(112f)
                 val aspects = filtered.map { record -> host.board.aspect(record.id, lenses[record.id] ?: 0) }
                 if (paired) {
                     homeHeights(width, available, aspects)
@@ -657,21 +683,23 @@ private fun CameraPage.CameraList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = inset, end = inset, top = 4.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = inset, end = inset, top = 7.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             if (message != 0) item { Message() }
             if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }
-            if (saved.isNotEmpty() && filtered.isEmpty()) item { Detail(R.string.home_no_matches) }
+            if (saved.isNotEmpty() && filtered.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Glyph(R.drawable.ic_search, size = 38, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.home_no_matches), style = MaterialTheme.typography.titleMedium)
+                    Detail(R.string.home21_noresults)
+                    Button(onClick = ::searchToggle) { Text(stringResource(R.string.home21_clear)) }
+                }
+            }
             itemsIndexed(filtered, key = { _, record -> "saved-" + record.id }) { index, record ->
                 Record(record, previewAllowed, previewEpoch, refreshSeconds, heights.getOrNull(index)?.dp)
-            }
-            if (wall) item(key = "wall") {
-                WallEntry(previewAllowed && !blocked && activePreview == null) {
-                    host.board.stop()
-                    cancelPreview()
-                    host.startActivity(Intent(host, CameraWallActivity::class.java))
-                }
             }
             if (!hasSpace) item { Detail(R.string.at_capacity) }
         }
@@ -725,6 +753,7 @@ private fun CameraPage.Record(
     CameraCard(
         CardState(
             record = record,
+            pinned = model.firstCamera == record.id,
             lens = lens,
             still = if (previewAllowed) stills[k] else null,
             failed = failedPreviews[k] == true,
@@ -742,7 +771,6 @@ private fun CameraPage.Record(
                 height = it,
                 retry = host.board::retry,
                 editRoute = { edits.route = record },
-                pause = ::toggleLive,
             )
         },
     ) {
@@ -770,14 +798,15 @@ private fun CameraPage.actions(
 ): CardActions {
     val context = host
 
-    fun launch(activity: Class<*>) {
+    fun launch(activity: Class<*>, archive: Boolean = false) {
         if (!host.previewEnabled() || host.isFinishing) return
         host.board.stop()
         cancelPreview()
         context.startActivity(
             Intent(context, activity)
                 .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
-                .putExtra(CameraPreviewActivity.EXTRA_LENS, k.lens),
+                .putExtra(CameraPreviewActivity.EXTRA_LENS, k.lens)
+                .apply { if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true) },
         )
     }
     return CardActions(
@@ -803,6 +832,13 @@ private fun CameraPage.actions(
         },
         cancel = ::cancelPreview,
         open = { launch(CameraPreviewActivity::class.java) },
+        archive = { launch(CameraPreviewActivity::class.java, archive = true) },
+        pin = {
+            cancelPreview()
+            model.pinFirst(record.id.takeIf { it != model.firstCamera })
+            if (showSearch) searchToggle()
+            listState.requestScrollToItem(0)
+        },
         diagnose = { launch(HevcDiagnosticActivity::class.java) },
         rename = {
             cancelPreview()
@@ -862,6 +898,7 @@ private fun CameraPage.CameraDialogs() {
                             }
                             failedPreviews.keys.filter { it.id == record.id }.forEach { failedPreviews.remove(it) }
                             lenses.remove(record.id)
+                            if (model.firstCamera == record.id) model.pinFirst(null)
                             model.setup.refreshSaved(ticket)
                             if (model.state.value.saved
                                     .isEmpty()

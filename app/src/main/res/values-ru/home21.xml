@@ -1,0 +1,35 @@
+<resources>
+    <string name="home21_live">Эфир</string>
+    <string name="home21_still">Снимки</string>
+    <string name="home21_pair">Вместе</string>
+    <string name="home21_pinned">Закреплена</string>
+    <string name="home21_pin">Закрепить первой</string>
+    <string name="home21_unpin">Открепить</string>
+    <string name="home21_archive">Архив камеры «%1$s»</string>
+    <string name="home21_more">Действия с камерой «%1$s»</string>
+    <string name="home21_lens">Объектив %1$d · переключить на %2$d</string>
+    <string name="home21_lens_label">%1$d / 2</string>
+    <string name="home21_connect">Подключение</string>
+    <string name="home21_recover">Восстановление</string>
+    <string name="home21_ok">В эфире</string>
+    <string name="home21_lite">Эфир · экономный</string>
+    <string name="home21_off">Открыть эфир</string>
+    <string name="home21_why">Подробнее</string>
+    <string name="home21_lost">Камера не отвечает</string>
+    <string name="home21_wifi">Проверьте подключение к сети камеры</string>
+    <string name="home21_route">Проверьте домашний VPN</string>
+    <string name="home21_network">Подключение</string>
+    <string name="home21_auth">Камера не разрешила просмотр</string>
+    <string name="home21_format">Не удалось открыть этот поток</string>
+    <string name="home21_locked">Не удалось прочитать данные камеры</string>
+    <string name="home21_repair">Открыть плеер</string>
+    <string name="home21_clear">Сбросить поиск</string>
+    <string name="home21_noresults">Проверьте название или IP-адрес.</string>
+    <string name="home21_detail">Данные камеры</string>
+    <string name="home21_two">Два объектива</string>
+    <string name="home21_hero">Дом под присмотром</string>
+    <string name="home21_start">Добавьте камеру по Wi-Fi или укажите её адрес. Для просмотра дома учётная запись не нужна.</string>
+    <string name="home21_home">Мои камеры</string>
+    <string name="home21_header_small">Камеры</string>
+    <string name="home21_count">Сохранено камер · %1$d</string>
+</resources>

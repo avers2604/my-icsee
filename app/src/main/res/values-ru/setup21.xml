@@ -1,0 +1,27 @@
+<resources>
+    <string name="mode21_live">При следующем запуске откроется эфир без звука. На экране видно до двух камер.</string>
+    <string name="mode21_stills">При следующем запуске камеры будут ждать вашего нажатия. Снимки и короткий просмотр доступны в карточке.</string>
+    <string name="mode21_shots">Обновление снимков</string>
+    <string name="mode21_period">%1$d с</string>
+    <string name="mode21_video_theme">Плеер всегда тёмный.</string>
+    <string name="mode21_device">О приложении и данных</string>
+    <string name="mode21_info">Версия %1$s</string>
+    <string name="setup21_scan">Подключите телефон к сети камеры. Поиск занимает около 6 секунд и не передаёт пароли.</string>
+    <string name="setup21_again">Повторить поиск</string>
+    <string name="setup21_missing">Нет ответа от камер</string>
+    <string name="setup21_check">Проверьте питание камеры и подключение к одной сети. Если знаете IP, введите его вручную.</string>
+    <string name="setup21_settings">Открыть настройки Wi-Fi</string>
+    <string name="setup21_access">Разрешения приложения</string>
+    <string name="setup21_protocols">ONVIF, RTSP или модель X3-WQ-B</string>
+    <string name="setup21_continue">Выберите камеру</string>
+    <string name="setup21_rtsp">Вставьте локальный адрес видео без логина, пароля и параметров запроса.</string>
+    <string name="setup21_x3">Используется поток /1 на порту 554. Для выбора объективов попробуйте ONVIF.</string>
+    <string name="setup21_ip">Введите локальный IPv4 камеры без порта. Например, 192.168.1.10.</string>
+    <string name="setup21_bad_stream">Проверьте адрес RTSP и путь видео. Укажите логин и пароль на следующем шаге.</string>
+    <string name="setup21_nosecrets">Удалите логин и пароль из адреса. Для них есть отдельные поля на следующем шаге.</string>
+    <string name="setup21_clear">Очистить адрес</string>
+    <string name="setup21_name_error">Укажите имя камеры.</string>
+    <string name="setup21_clear_login">Очистить данные входа</string>
+    <string name="setup21_lookup">Запрашиваем видеопрофили…</string>
+    <string name="setup21_saving">Сохраняем камеру…</string>
+</resources>

@@ -26,8 +26,8 @@ internal object LiveLayout {
     private const val MIN_ROW_DP = 288
     private const val LIVE_DOT_DP = 7
     private const val LABEL_SP = 12f
-    private const val BUTTON_DP = 76
-    private const val BUTTON_INSET = 10
+    private const val BUTTON_DP = 72
+    private const val BUTTON_INSET = 8
     private const val EDGE_DP = 3
     private const val ICON_GAP = 6
     private const val TITLE_SP = 16f
@@ -101,6 +101,28 @@ internal object LiveLayout {
                 setTextColor(if (active) ACCENT else SUBTLE)
                 setCompoundDrawablesRelative(dot.takeIf { active }, null, null, null)
             }
+        }
+    }
+
+    fun note(view: TextView, @StringRes label: Int) {
+        with(view) {
+            setText(label)
+            setTextColor(SUBTLE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 7))
+        }
+    }
+
+    fun lensCaption(view: TextView, @StringRes label: Int) {
+        with(view) {
+            setText(label)
+            setTextColor(SUBTLE)
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setBackgroundColor(0xff101c29.toInt())
+            setPadding(dp(context, 16), dp(context, 5), dp(context, 16), dp(context, 5))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
     }
 

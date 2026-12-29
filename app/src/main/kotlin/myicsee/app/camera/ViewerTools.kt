@@ -141,8 +141,7 @@ internal class ViewerTools(
         replayControl.label(actions.replay, active().replay)
         actions.photo.isEnabled = live
         actions.record.isEnabled = live || capture.recording
-        actions.record.setText(if (capture.recording) R.string.capture_stop else R.string.capture_video)
-        actions.record.isSelected = capture.recording
+        actions.showRecording(capture.recording)
         actions.zoom.isEnabled = live
         actions.detect.isEnabled = live
         actions.info.visible(live)
@@ -190,23 +189,41 @@ internal class ViewerActions(
     val detect = Button(host)
     val options = Button(host)
 
-    fun attach(parent: LinearLayout) {
+    fun prepareCapture() {
+        LiveLayout.quick(photo, R.drawable.ic_still, R.string.capture_photo, false)
+        LiveLayout.quick(record, R.drawable.ic_record17, R.string.capture_video, false)
+        PlayerControls.recording(record, false)
+        showRecording(false)
+    }
+
+    fun showRecording(on: Boolean) {
+        if (record.isSelected != on) {
+            record.isSelected = on
+            val icon = if (on) R.drawable.ic_player21_stop else R.drawable.ic_record17
+            record.setCompoundDrawablesRelativeWithIntrinsicBounds(0, icon, 0, 0)
+        }
+        record.setText(if (on) R.string.player21_record_stop else R.string.capture_video)
+        val label = host.getString(if (on) R.string.capture_stop else R.string.player21_record_hint)
+        record.contentDescription = label
+        record.tooltipText = label
+    }
+
+    fun attachStats(parent: LinearLayout) {
         val pad = LiveLayout.dp(host, BAND_INSET)
         info.setPadding(pad, pad, pad, pad)
         info.textSize = INDICATOR_SIZE
         info.setTextColor(0xff84e3d1.toInt())
         info.visible(false)
         parent.addView(info)
-        parent.addView(LiveLayout.QuickRow(host, photo, record, zoom, detect))
-        LiveLayout.quick(photo, R.drawable.ic_still, R.string.capture_photo, false)
-        LiveLayout.quick(record, R.drawable.ic_record17, R.string.capture_video, true)
-        LiveLayout.quick(zoom, R.drawable.ic_search, R.string.zoom_live, false)
-        LiveLayout.quick(detect, R.drawable.ic_motion, R.string.vision_phone, false)
     }
 }
 
 internal fun LivePreviewUi.audioState(on: Boolean) {
     audio.isSelected = on
-    audio.setText(if (on) R.string.audio_disable else R.string.quick_listen)
+    audio.setText(if (on) R.string.player21_listening else R.string.quick_listen)
+    audio.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        0, if (on) R.drawable.ic_audio else R.drawable.ic_player21_muted, 0, 0,
+    )
     audio.contentDescription = audio.context.getString(if (on) R.string.audio_disable else R.string.audio_enable)
+    audio.stateDescription = audio.context.getString(if (on) R.string.player21_sound_on else R.string.player21_sound_off)
 }

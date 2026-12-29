@@ -33,7 +33,8 @@ internal object PlayerControls {
     private const val NORMAL = 0xff162638.toInt()
     private val selected = intArrayOf(android.R.attr.state_selected)
     private val disabled = intArrayOf(-android.R.attr.state_enabled)
-    private val pressed = intArrayOf(android.R.attr.state_focused)
+    private val focused = intArrayOf(android.R.attr.state_focused)
+    private val selectedFocus = intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected)
     private val other = intArrayOf()
 
     private fun View.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
@@ -86,17 +87,20 @@ internal object PlayerControls {
             ) = GradientDrawable().apply {
                 cornerRadius = button.dp(RADIUS_DP).toFloat()
                 setColor(color)
-                if (focused) setStroke(button.dp(2), MINT)
+                if (focused) setStroke(button.dp(3), if (color == MINT) 0xfff8fffe.toInt() else MINT)
             }
-            val states =
-                StateListDrawable().apply {
-                    addState(selected, face(MINT))
-                    addState(disabled, face(0xff121c28.toInt()))
-                    addState(pressed, face(if (prominent) MINT else NORMAL, true))
-                    addState(other, face(if (prominent) MINT else NORMAL))
-                }
+            // Keep the fill in sync with the label even before the first press.
             backgroundTintList = null
-            background = RippleDrawable(ColorStateList.valueOf(RIPPLE_TINT), states, null)
+            background = StateListDrawable().apply {
+                addState(selectedFocus, face(MINT, true))
+                addState(selected, face(MINT))
+                addState(disabled, face(0xff121c28.toInt()))
+                addState(focused, face(if (prominent) MINT else NORMAL, true))
+                addState(other, face(if (prominent) MINT else NORMAL))
+            }
+            button.foreground = RippleDrawable(ColorStateList.valueOf(RIPPLE_TINT), null, face(-1))
+            refreshDrawableState()
+            background.setState(drawableState)
             if (icon != 0) {
                 val glyph = context.getDrawable(icon)?.mutate()
                 glyph?.setTintList(foreground)
@@ -110,6 +114,35 @@ internal object PlayerControls {
                 layoutParams = it
             }
         }
+    }
+
+    /** The red treatment denotes an active recording. The idle camera uses a small coral glyph. */
+    fun recording(button: Button, timer: Boolean) {
+        val coral = 0xffffb6ac.toInt()
+        val dark = 0xff451511.toInt()
+        val muted = 0xff9aabbc.toInt()
+        val palette = ColorStateList(
+            arrayOf(selected, disabled, other),
+            intArrayOf(dark, muted, if (timer) coral else LiveLayout.TEXT),
+        )
+        fun face(color: Int, outline: Boolean = false) = GradientDrawable().apply {
+            cornerRadius = button.dp(RADIUS_DP).toFloat()
+            setColor(color)
+            if (outline) setStroke(button.dp(3), 0xfff8fffe.toInt())
+        }
+        val colors = StateListDrawable().apply {
+            addState(selectedFocus, face(coral, true))
+            addState(selected, face(coral))
+            addState(disabled, face(0xff121c28.toInt()))
+            addState(focused, face(if (timer) dark else NORMAL, true))
+            addState(other, face(if (timer) dark else NORMAL))
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(0x55ffb6ac), colors, null)
+        button.setTextColor(palette)
+        button.compoundDrawableTintList = ColorStateList(
+            arrayOf(selected, disabled, other),
+            intArrayOf(dark, muted, coral),
+        )
     }
 
     @JvmStatic fun tile(

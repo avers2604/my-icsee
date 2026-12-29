@@ -52,7 +52,7 @@ class HomeScreenAndroidTest {
             val fixture = object : CameraSetupPort by original {
                 override suspend fun saved() = listOf(
                     SavedCamera("a", "Гараж", "192.168.10.1", false),
-                    SavedCamera("b", "Балкон", "192.168.10.2", false),
+                    SavedCamera("b", "Балкон", "192.168.10.2", true),
                 )
             }
             ReflectionHelpers.setField(model.setup, "repository", fixture)
@@ -74,6 +74,18 @@ class HomeScreenAndroidTest {
             }
         }
         awaitBoth()
+        rule.onNodeWithContentDescription("Архив камеры «Гараж»").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Объектив 1 · переключить на 2").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(1, rule.activity.board["b"]?.source?.lens) }
+        awaitBoth()
+        rule.onNodeWithContentDescription("Действия с камерой «Балкон»").performClick()
+        rule.onNodeWithText("Закрепить первой").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertEquals("b", ViewModelProvider(rule.activity)[HomeViewModel::class.java].firstCamera)
+        }
+        rule.onNodeWithContentDescription("Закреплена").assertIsDisplayed()
         rule.onNodeWithContentDescription("Приостановить эфир на главной").performClick()
         rule.runOnIdle {
             assertNull(rule.activity.board["a"])

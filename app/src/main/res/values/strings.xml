@@ -319,7 +319,7 @@
     <string name="home_preview_refresh">Refresh preview</string>
     <string name="home_preview_frame">Captured camera still</string>
     <string name="home_preview_failed">Preview unavailable. Check the local connection or open the player.</string>
-    <string name="home_preview_note">Up to two muted cameras play automatically on Home. Pause above the list to use stills and short previews. Leaving the screen stops playback.</string>
+    <string name="home_preview_note">Up to two muted cameras play automatically on Home. Choose Stills above the list for stills and short previews. Leaving the screen stops playback.</string>
     <string name="preview_auto_interval">Auto-refresh interval</string>
     <string name="preview_auto_seconds">%1$d s</string>
     <string name="preview_auto_start">Auto-refresh this lens</string>

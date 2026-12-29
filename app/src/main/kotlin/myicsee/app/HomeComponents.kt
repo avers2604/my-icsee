@@ -2,7 +2,6 @@ package myicsee.app
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,9 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -36,12 +35,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private const val ADD_ICON = 25
@@ -79,7 +81,8 @@ internal fun HomeBar(
                 enabled = enabled,
                 onClick = { navigate(index) },
                 icon = { Glyph(icon, size = 24) },
-                label = { Text(stringResource(label)) },
+                label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium) },
                 colors =
                     NavigationBarItemDefaults.colors(
                         selectedIconColor = scheme.primary,
@@ -99,8 +102,7 @@ internal fun HomeBar(
 internal class HeaderActions(
     val navigate: (Int) -> Unit,
     val search: () -> Unit,
-    val liveHome: Boolean,
-    val toggleHome: () -> Unit,
+    val count: Int,
     val reload: () -> Unit,
 )
 
@@ -112,15 +114,17 @@ internal fun HomeHeader(
     canSearch: Boolean,
     actions: HeaderActions,
 ) {
+    val scale = LocalDensity.current.fontScale
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / scale < 350
     val heading =
         when (page) {
             ADD -> R.string.add_device
             SETTINGS -> R.string.home_tab_settings
             EVENTS -> R.string.my_events
-            else -> if (canSearch) R.string.home_tab_cameras else R.string.saved_cameras
+            else -> if (compact && canSearch) R.string.home21_header_small else R.string.home21_home
         }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 50.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -129,35 +133,26 @@ internal fun HomeHeader(
                 Glyph(R.drawable.ic_back, stringResource(R.string.nav_back))
             }
         }
-        Column(Modifier.weight(1f)) {
-            if (page == CAMERAS && !canSearch) {
-                Text(
-                    stringResource(R.string.brand),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(
                 stringResource(heading),
-                Modifier.semantics { heading() },
-                maxLines = if (page == CAMERAS) 1 else 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                style =
-                    if (page == ADD || canSearch) {
-                        MaterialTheme.typography.headlineSmall
-                    } else {
-                        MaterialTheme.typography.headlineLarge
-                    },
+                Modifier.weight(1f, fill = false).semantics { heading() },
+                maxLines = if (scale > 1.25f || page != CAMERAS) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                style = if (page == ADD || compact) MaterialTheme.typography.headlineSmall
+                    else MaterialTheme.typography.headlineLarge,
             )
-        }
-        if (page == CAMERAS && canSearch) {
-            IconButton(onClick = actions.toggleHome, enabled = enabled) {
-                if (actions.liveHome) {
-                    Glyph(R.drawable.ic_home_pause, stringResource(R.string.home_live_pause))
-                } else {
-                    Glyph(R.drawable.ic_play, stringResource(R.string.home_live_resume))
+            if (page == CAMERAS && canSearch && scale <= 1.18f) {
+                val count = stringResource(R.string.home21_count, actions.count)
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text(actions.count.toString(), Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        .semantics { contentDescription = count },
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
+        }
+        if (page == CAMERAS && canSearch) {
             IconButton(onClick = actions.search, enabled = enabled) {
                 Glyph(R.drawable.ic_search, stringResource(R.string.home_search))
             }
@@ -180,7 +175,7 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
@@ -233,7 +228,7 @@ private fun CameraIllustration() {
     androidx.compose.foundation.Image(
         painterResource(R.drawable.camera_welcome),
         contentDescription = null,
-        modifier = Modifier.fillMaxWidth().height(228.dp),
+        modifier = Modifier.fillMaxWidth().height(if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 715) 160.dp else 220.dp),
     )
 }
 
@@ -249,12 +244,12 @@ internal fun Welcome(
     ) {
         CameraIllustration()
         Text(
-            stringResource(R.string.new_camera),
+            stringResource(R.string.home21_hero),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
         Text(
-            stringResource(R.string.first_hint),
+            stringResource(R.string.home21_start),
             Modifier.widthIn(max = 330.dp),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,23 +269,5 @@ internal fun Welcome(
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.add_device))
         }
-    }
-}
-
-@Composable
-internal fun WallEntry(
-    enabled: Boolean,
-    open: () -> Unit,
-) {
-    FilledTonalButton(
-        onClick = open,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Glyph(R.drawable.ic_wall)
-        Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.wall_open), Modifier.weight(1f))
-        Glyph(R.drawable.ic_right)
     }
 }

@@ -96,6 +96,12 @@ internal class LivePreviewUi(
     val modes = MODES.associateWith { Button(host) }
     private val grid = host.column()
     private val gridControls = host.column()
+    val more = Button(host)
+    val advanced = host.column()
+    val lensHint = TextView(host)
+    private val moreHint = TextView(host)
+    val firstCaption = TextView(host)
+    private var archivePaused = false
     private val header = LinearLayout(host)
     private val name = TextView(host)
     private val pad = LiveLayout.dp(host, OUTER_DP)
@@ -110,13 +116,16 @@ internal class LivePreviewUi(
     init {
         layout.setBackgroundColor(LiveLayout.PAPER)
         layout.setPadding(0, pad, 0, pad)
-        controlPanel.setPadding(pad, 0, pad, 0)
+        controlPanel.setPadding(pad, pad / 2, pad, pad)
+        scroll.isVerticalScrollBarEnabled = true
+        scroll.isSmoothScrollingEnabled = true
         addHeader()
         layout.fillHeight(overlay.stage)
         overlay.stage.addView(body, 0)
         body.addView(grid)
         body.addView(scroll)
         scroll.addView(controlPanel)
+        addRecovery()
         addLensControls()
         addActions()
         addModes()
@@ -162,20 +171,20 @@ internal class LivePreviewUi(
         header.addView(visionStop, LayoutParams(side, side))
         header.addView(actions.stop, LayoutParams(WRAP_CONTENT, side))
         actions.stop.apply {
+            PlayerControls.style(this, 0, 0)
+            PlayerControls.recording(this, true)
             visible(false)
-            setAllCaps(false)
+            setSingleLine()
             textSize = 14f
-            setTextColor(0xFFFFB8AE.toInt())
-            setBackgroundColor(0xFF552423.toInt())
+            tooltipText = host.getString(R.string.capture_stop)
         }
         header.addView(focusButton, LayoutParams(side, side))
         PlayerControls.iconButton(focusButton, R.drawable.ic_expand, R.string.preview_fullscreen)
     }
 
     private fun addLensControls() {
-        controlPanel.addView(lensToggle)
-        PlayerControls.tile(lensToggle, R.drawable.ic_camera, 0)
         controlPanel.addView(lensControls)
+        lensControls.visible(false)
         lensControls.fillWidth(wholeSelect)
         PlayerControls.tile(wholeSelect, 0, R.string.frame_all)
         wholeSelect.visible(false)
@@ -185,59 +194,102 @@ internal class LivePreviewUi(
         PlayerControls.tile(secondSelect, 0, R.string.lens_select_second)
     }
 
-    private fun addActions() {
+    private fun addRecovery() {
         val buttons = host.column()
         controlPanel.addView(buttons)
-        buttons.addView(repair)
-        PlayerControls.style(repair, R.drawable.ic_quality, R.string.repair_title, true)
+        buttons.addPair(retry, repair)
+        PlayerControls.style(retry, R.drawable.ic_refresh, R.string.camera_preview_retry, true)
+        PlayerControls.tile(repair, R.drawable.ic_quality, R.string.repair_title)
         repair.visible(false)
-        buttons.addView(rememberStream)
-        PlayerControls.style(rememberStream, R.drawable.ic_camera, R.string.repair_save, true)
-        rememberStream.visible(false)
-        buttons.addView(restoreStream)
-        PlayerControls.style(restoreStream, R.drawable.ic_quality, R.string.repair_reset, true)
-        restoreStream.visible(false)
-        buttons.addView(retry)
-        PlayerControls.style(retry, R.drawable.ic_refresh, R.string.camera_preview_retry, false)
         showRetry(false)
-        PlayerControls.heading(buttons, R.string.player_actions)
-        buttons.addView(LiveLayout.QuickRow(host, control, audio, talk, light))
+        buttons.addPair(rememberStream, restoreStream)
+        PlayerControls.style(rememberStream, R.drawable.ic_camera, R.string.repair_save, true)
+        PlayerControls.tile(restoreStream, R.drawable.ic_refresh, R.string.repair_reset)
+        rememberStream.visible(false)
+        restoreStream.visible(false)
+    }
+
+    private fun addActions() {
+        // Keep capture beside PTZ and listening. Never hide the microphone while transmitting.
+        controlPanel.addView(LiveLayout.QuickRow(host, control, audio, actions.photo, actions.record))
         LiveLayout.quick(control, R.drawable.ic_ptz, R.string.player_ptz, true)
-        LiveLayout.quick(audio, R.drawable.ic_audio, R.string.quick_listen, false)
-        audio.contentDescription = host.getString(R.string.audio_enable)
+        LiveLayout.quick(audio, R.drawable.ic_player21_muted, R.string.quick_listen, false)
+        audioState(false)
+        actions.prepareCapture()
+        controlPanel.addView(LiveLayout.QuickRow(host, archive, events, talk, light))
+        LiveLayout.quick(archive, R.drawable.ic_archive, R.string.player_archive, false)
+        archive.tooltipText = host.getString(R.string.player21_archive_hint)
+        LiveLayout.quick(events, R.drawable.ic_events, R.string.my_events, false)
         LiveLayout.quick(talk, R.drawable.ic_mic, R.string.quick_talk, false)
         talk.contentDescription = host.getString(R.string.talk_start)
         LiveLayout.quick(light, R.drawable.ic_bulb, R.string.quick_light, false)
-        actions.attach(buttons)
-        PlayerControls.heading(buttons, R.string.player_sections)
-        buttons.addPair(archive, events)
-        PlayerControls.heading(buttons, R.string.camera_details)
-        buttons.addPair(quality, ai)
-        buttons.addPair(zones, settings)
+        controlPanel.addView(lensHint)
+        LiveLayout.note(lensHint, R.string.player21_lens_limit)
+        lensHint.visible(false)
+        controlPanel.addPair(lensToggle, quality)
+        PlayerControls.tile(lensToggle, R.drawable.ic_camera, 0)
         PlayerControls.tile(quality, R.drawable.ic_quality, R.string.player_quality)
-        PlayerControls.tile(archive, R.drawable.ic_archive, R.string.player_archive)
-        PlayerControls.tile(events, R.drawable.ic_events, R.string.my_events)
+        controlPanel.addPair(actions.replay, actions.zoom)
+        PlayerControls.tile(actions.replay, R.drawable.ic_player21_replay, R.string.replay_title)
+        actions.replay.tooltipText = host.getString(R.string.player21_replay_hint)
+        PlayerControls.tile(actions.zoom, R.drawable.ic_search, R.string.zoom_live)
+        controlPanel.addView(more)
+        PlayerControls.tile(more, R.drawable.ic_more, R.string.player21_advanced)
+        controlPanel.addView(moreHint)
+        LiveLayout.note(moreHint, R.string.player21_hint)
+        controlPanel.addView(advanced)
+        more.setOnClickListener { expandActions(advanced.visibility != View.VISIBLE) }
+        expandActions(false)
+        PlayerControls.heading(advanced, R.string.player21_analytics)
+        advanced.addPair(actions.detect, ai)
+        PlayerControls.tile(actions.detect, R.drawable.ic_motion, R.string.vision_phone)
         PlayerControls.tile(ai, R.drawable.ic_person, R.string.player_ai)
-        PlayerControls.tile(settings, R.drawable.ic_settings, R.string.player_settings)
-        LiveLayout.fitLabel(settings, R.string.player_settings, R.string.player_diagnostics_short)
-        PlayerControls.tile(zones, R.drawable.ic_zone, R.string.player_zone_short)
-        zones.contentDescription = host.getString(R.string.player_zones)
-        buttons.addPair(actions.replay, actions.widget)
-        PlayerControls.tile(actions.replay, R.drawable.ic_record17, R.string.replay_title)
+        advanced.addView(zones)
+        PlayerControls.tile(zones, R.drawable.ic_zone, R.string.player_zones)
+        PlayerControls.heading(advanced, R.string.player21_image)
+        advanced.addView(actions.widget)
         PlayerControls.tile(actions.widget, R.drawable.ic_camera, R.string.widget_button)
-        buttons.addView(actions.capabilities)
-        PlayerControls.tile(actions.capabilities, R.drawable.ic_settings, R.string.cap_title)
-        buttons.addView(actions.options)
-        PlayerControls.tile(actions.options, R.drawable.ic_refresh, R.string.view_options)
         pip?.let {
-            buttons.addView(it)
+            advanced.addView(it)
             PlayerControls.tile(it, R.drawable.ic_pip, R.string.camera_pip)
             it.isEnabled = false
         }
+        PlayerControls.heading(advanced, R.string.player21_service)
+        advanced.addView(actions.capabilities)
+        PlayerControls.tile(actions.capabilities, R.drawable.ic_wifi, R.string.cap_title)
+        advanced.addView(actions.options)
+        PlayerControls.tile(actions.options, R.drawable.ic_events, R.string.view_options)
+        advanced.addView(settings)
+        PlayerControls.tile(settings, R.drawable.ic_settings, R.string.player_settings)
+        actions.attachStats(advanced)
+    }
+
+    private fun expandActions(show: Boolean) {
+        advanced.visible(show)
+        moreHint.visible(!show)
+        more.setText(if (show) R.string.player21_collapse else R.string.player21_advanced)
+        more.stateDescription = host.getString(if (show) R.string.player21_more_open else R.string.player21_more_closed)
+        more.contentDescription =
+            if (show) more.text else host.getString(R.string.player21_advanced) + ". " + moreHint.text
+        if (show) {
+            scroll.post {
+                if (advanced.isShown && controlPanel.parent === scroll) {
+                    scroll.smoothScrollTo(0, more.top.coerceAtLeast(0))
+                }
+            }
+        }
+    }
+
+    fun collapseActions(): Boolean {
+        if (advanced.visibility != View.VISIBLE || controlPanel.parent !== scroll) return false
+        expandActions(false)
+        if (!scroll.isInTouchMode) more.requestFocus()
+        scroll.smoothScrollTo(0, 0)
+        return true
     }
 
     private fun addModes() {
-        controlPanel.addView(gridControls)
+        advanced.addView(gridControls)
         PlayerControls.heading(gridControls, R.string.player_modes)
         val row = LinearLayout(host)
         gridControls.addView(row)
@@ -253,9 +305,12 @@ internal class LivePreviewUi(
 
     val overlayAvailable get() = focused && !host.isInPictureInPictureMode
 
-    fun showRetry(enabled: Boolean) {
+    fun showRetry(enabled: Boolean, fromArchive: Boolean = false) {
+        archivePaused = enabled && (fromArchive || archivePaused)
+        retry.setText(if (archivePaused) R.string.player21_play else R.string.camera_preview_retry)
         retry.isEnabled = enabled
         retry.visible(enabled)
+        if (enabled && fromArchive && !scroll.isInTouchMode) retry.requestFocus()
     }
 
     fun arrange(
@@ -333,6 +388,7 @@ internal class LivePreviewUi(
         choose: (Int) -> Unit,
     ) {
         arrange(host.resources.configuration, mode, dual)
+        expandActions(false)
         scroll.scrollTo(0, 0)
         gridControls.visible(cameras.size > 1)
         grid.removeAllViews()
@@ -352,9 +408,12 @@ internal class LivePreviewUi(
         pip?.isEnabled = false
         first = CameraVideoFrame(host)
         if (dual) {
-            grid.addView(TextView(host).apply { setText(R.string.lens_first_label) })
+            grid.addView(firstCaption)
+            LiveLayout.lensCaption(firstCaption, R.string.player21_lens1)
             grid.fillHeight(first)
-            secondStatus = TextView(host).apply { setText(R.string.second_lens_optional) }.also { grid.addView(it) }
+            secondStatus = TextView(host).apply {
+                LiveLayout.lensCaption(this, R.string.player21_lens2)
+            }.also { grid.addView(it) }
             second = CameraVideoFrame(host).also { grid.fillHeight(it) }
         } else {
             addTiles(cameras, selected, mode, choose)
@@ -408,6 +467,7 @@ internal fun LivePreviewUi.presentRegion(
     region: FrameRegion,
     visible: Boolean,
 ) {
+    lensToggle.contentDescription = null
     lensToggle.setText(
         when {
             !region.split -> R.string.frame_choose
@@ -434,22 +494,27 @@ internal fun LivePreviewUi.presentLenses(
     secondReady: Boolean,
 ) {
     val visible = dual && full
-    lensToggle.text =
+    lensToggle.contentDescription =
         layout.context.getString(if (dual) R.string.live_lens_only else R.string.live_lens_both, index + 1)
+    lensToggle.text = if (dual) layout.context.getString(R.string.player21_single, index + 1)
+        else layout.context.getString(R.string.player21_both)
     wholeSelect.visible(false)
     lensControls.visible(visible)
     firstSelect.isEnabled = visible && firstReady && index != 0
     secondSelect.isEnabled = visible && secondReady && index != 1
     firstSelect.isSelected = index == 0
     secondSelect.isSelected = index == 1
-    firstSelect.setText(if (index == 0) R.string.lens_first_active else R.string.lens_select_first)
-    secondSelect.setText(if (index == 1) R.string.lens_second_active else R.string.lens_select_second)
+    firstSelect.setText(R.string.player21_lens1)
+    secondSelect.setText(R.string.player21_lens2)
+    firstCaption.setTextColor(if (index == 0) LiveLayout.ACCENT else LiveLayout.SUBTLE)
+    secondStatus?.setTextColor(if (index == 1) LiveLayout.ACCENT else LiveLayout.SUBTLE)
 }
 
 internal fun LivePreviewUi.deviceControls(
     device: Boolean,
     dual: Boolean,
 ) {
+    lensHint.visible(!device)
     light.isEnabled = device
     ai.isEnabled = device
     talk.isEnabled = device

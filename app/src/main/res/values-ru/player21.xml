@@ -1,0 +1,23 @@
+<resources>
+    <string name="player21_advanced">Ещё действия</string>
+    <string name="player21_collapse">Свернуть действия</string>
+    <string name="player21_hint">ИИ, зоны, подключение и виджет</string>
+    <string name="player21_image">Просмотр</string>
+    <string name="player21_analytics">Обнаружение</string>
+    <string name="player21_service">Подключение и настройки</string>
+    <string name="player21_replay_hint">Заранее включите предзапись, чтобы сохранить последние 10 или 30 секунд.</string>
+    <string name="player21_record_hint">Записать до 60 секунд без звука</string>
+    <string name="player21_record_stop">Стоп</string>
+    <string name="player21_listening">Слушаю</string>
+    <string name="player21_sound_on">Звук включён</string>
+    <string name="player21_sound_off">Звук выключен</string>
+    <string name="player21_lens_limit">Для света и передачи голоса выберите первый объектив.</string>
+    <string name="player21_lens1">Объектив 1</string>
+    <string name="player21_lens2">Объектив 2</string>
+    <string name="player21_single">Только №%1$d</string>
+    <string name="player21_both">Оба объектива</string>
+    <string name="player21_play">Вернуться в эфир</string>
+    <string name="player21_more_open">Развёрнуто</string>
+    <string name="player21_more_closed">Свёрнуто</string>
+    <string name="player21_archive_hint">Открыть записи на карте памяти камеры</string>
+</resources>

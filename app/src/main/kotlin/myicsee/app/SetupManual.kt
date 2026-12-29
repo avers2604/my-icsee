@@ -1,15 +1,18 @@
 package myicsee.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -19,8 +22,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -36,8 +41,8 @@ internal enum class EntryMode(
     val sample: String,
 ) {
     ONVIF("ONVIF", R.string.manual_hint, "192.168.1.10:80"),
-    RTSP("RTSP", R.string.manual_stream_hint, "rtsp://192.168.1.10:554/live"),
-    X3("X3-WQ-B", R.string.x3_hint, "192.168.1.10"),
+    RTSP("RTSP", R.string.setup21_rtsp, "rtsp://192.168.1.10:554/live"),
+    X3("X3-WQ-B", R.string.setup21_x3, "192.168.1.10"),
 }
 
 // Session-local state only. Navigation to the sign-in form does not discard the typed address.
@@ -52,8 +57,18 @@ internal class ManualDraft {
 
     fun select(type: EntryMode) {
         if (type == mode) return
+        // Preserve only a validated local IPv4 address, never userinfo or arbitrary URL components.
+        val host = when (mode) {
+            EntryMode.ONVIF -> ManualConnection.onvif(raw)?.host
+            EntryMode.X3 -> ManualConnection.x3Stream(raw)?.let { java.net.URI.create(it).host }
+            EntryMode.RTSP -> ManualConnection.stream(raw)?.let { java.net.URI.create(it).host }
+        }
         mode = type
-        change("")
+        change(when {
+            host == null -> ""
+            type == EntryMode.RTSP -> "rtsp://$host:554/"
+            else -> host
+        })
     }
 
     fun change(value: String) {
@@ -82,7 +97,7 @@ internal fun ManualDraft.ManualEntry(choose: (Candidate?, String?) -> Unit) {
             Disclosure(
                 R.drawable.ic_edit,
                 R.string.manual_title,
-                if (expanded) null else R.string.setup_methods,
+                if (expanded) null else R.string.setup21_protocols,
                 expanded,
             ) {
                 focus.clearFocus()
@@ -99,8 +114,8 @@ internal fun ManualDraft.ManualEntry(choose: (Candidate?, String?) -> Unit) {
                         select(it)
                     }
                     Detail(mode.hint)
-                    AddressField()
-                    FilledTonalButton(
+                    AddressField { next(choose) }
+                    Button(
                         onClick = { next(choose) },
                         enabled = raw.isNotBlank(),
                         shape = MaterialTheme.shapes.medium,
@@ -119,8 +134,23 @@ private fun ModeSelector(
     mode: EntryMode,
     select: (EntryMode) -> Unit,
 ) {
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        if (maxWidth < 242.dp || LocalDensity.current.fontScale > 1.24f) {
+            Column {
+                EntryMode.entries.forEach { entry ->
+                    Choice(entry.label, mode == entry, true) { select(entry) }
+                }
+            }
+        } else {
+            ModeTabs(mode, select)
+        }
+    }
+}
+
+@Composable
+private fun ModeTabs(mode: EntryMode, select: (EntryMode) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (type in EntryMode.entries) {
             val current = type == mode
             Surface(
@@ -143,7 +173,7 @@ private fun ModeSelector(
 }
 
 @Composable
-private fun ManualDraft.AddressField() {
+private fun ManualDraft.AddressField(onNext: () -> Unit) {
     val label = if (mode == EntryMode.X3) R.string.x3_ip else R.string.manual_url
     OutlinedTextField(
         value = raw,
@@ -153,8 +183,21 @@ private fun ManualDraft.AddressField() {
         label = { Text(stringResource(label)) },
         singleLine = true,
         placeholder = { Text(mode.sample) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (raw.isNotBlank()) onNext() }),
+        trailingIcon = if (raw.isEmpty()) null else {
+            { IconButton(onClick = { change("") }) { Glyph(R.drawable.ic_close, stringResource(R.string.setup21_clear)) } }
+        },
         isError = invalid,
     )
-    if (invalid) SetupError(R.string.manual_invalid)
+    if (invalid) {
+        SetupError(
+            when {
+                '@' in raw -> R.string.setup21_nosecrets
+                mode == EntryMode.X3 -> R.string.setup21_ip
+                mode == EntryMode.RTSP -> R.string.setup21_bad_stream
+                else -> R.string.manual_invalid
+            },
+        )
+    }
 }

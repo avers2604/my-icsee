@@ -1,7 +1,12 @@
 package myicsee.app
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -35,6 +44,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import myicsee.app.camera.CameraSearch
 import myicsee.app.camera.Candidate
@@ -47,54 +57,103 @@ internal fun SearchPanel(
     message: Int,
     search: () -> Unit,
 ) {
-    val found =
-        result
-            ?.cameras
-            .orEmpty()
-            .distinctBy { it.host }
-            .size
+    val found = result?.cameras.orEmpty().distinctBy { it.host }.size
+    val hasResults = !busy && found > 0
+    val initial = !busy && message == 0 && result == null
     Panel {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SetupGlyph(R.drawable.ic_wifi)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.find_lan),
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (busy) {
-                    SearchStatus(stringResource(R.string.scanning))
-                } else if (result != null && found > 0) {
-                    SearchStatus(stringResource(R.string.search_counts, found, result.responders))
+        if (hasResults) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.setup21_continue),
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    SearchStatus(stringResource(R.string.search_counts, found, requireNotNull(result).responders))
                 }
-            }
-            if (!busy && found > 0) {
                 FilledTonalIconButton(onClick = search, modifier = Modifier.size(48.dp)) {
                     Glyph(R.drawable.ic_refresh, stringResource(R.string.discover))
                 }
             }
+        } else {
+            if (initial || busy) SearchBeacon()
+            Text(
+                stringResource(if (result != null && !busy && message == 0) R.string.setup21_missing else R.string.find_lan),
+                Modifier.fillMaxWidth().semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
         }
         when {
-            busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            message != 0 -> SetupError(message)
-            result == null -> Detail(R.string.find_hint)
-            found == 0 -> Detail(R.string.empty)
+            busy -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                SearchStatus(stringResource(R.string.scanning))
+            }
+            message != 0 -> {
+                SetupError(message)
+                NetworkCorrection(message)
+            }
+            !hasResults -> Text(
+                stringResource(if (initial) R.string.setup21_scan else R.string.setup21_check),
+                Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
-        if (!busy && found == 0) {
+        if (!busy && !hasResults) {
             Button(
                 onClick = search,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = MaterialTheme.shapes.medium,
             ) {
-                Glyph(R.drawable.ic_search, size = 20)
+                Glyph(if (initial) R.drawable.ic_search else R.drawable.ic_refresh, size = 20)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.discover))
+                Text(
+                    stringResource(if (initial) R.string.discover else R.string.setup21_again),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SearchBeacon() {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(100.dp)) {
+            drawCircle(scheme.primary.copy(alpha = .06f))
+            drawCircle(scheme.primary.copy(alpha = .20f), radius = 49.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(scheme.primary.copy(alpha = .34f), radius = 38.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(scheme.primary, radius = 27.dp.toPx())
+        }
+        Glyph(R.drawable.ic_wifi, size = 30, color = scheme.onPrimary)
+    }
+}
+
+@Composable
+private fun NetworkCorrection(message: Int) {
+    val context = LocalContext.current
+    val (label, intent) = when (message) {
+        R.string.discovery_no_lan, R.string.discovery_no_ipv4, R.string.discovery_changed ->
+            R.string.setup21_settings to Intent(Settings.ACTION_WIFI_SETTINGS)
+        R.string.discovery_denied, R.string.lan_needed ->
+            R.string.setup21_access to Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            )
+        else -> return
+    }
+    if (intent.resolveActivity(context.packageManager) != null) {
+        TextButton(
+            onClick = { runCatching { context.startActivity(intent) } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text(stringResource(label), textAlign = TextAlign.Center) }
     }
 }
 
@@ -114,7 +173,11 @@ internal fun SetupError(
 ) {
     Text(
         stringResource(message),
-        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.error.copy(alpha = .10f), MaterialTheme.shapes.small)
+            .padding(12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodyMedium,
     )

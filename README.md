@@ -22,11 +22,17 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 20
+## Android 0.2.0 beta 21
+
+[Обновление интерфейса и проверка на телефоне](docs/ANDROID-BETA21.md)
+
+The Android home preview keeps package `myicsee.app.preview.home` and advances to version code 22. Use the same signing identity as the installed beta 20 for an in-place update. The new camera list exposes lens switching, archive access and pinning. The player separates frequent actions from advanced settings. Events can be filtered by review state and source.
+
+## Android 0.2.0 beta 20 (previous preview)
 
 [Что изменилось и как проверить на двух камерах](docs/ANDROID-BETA20.md) · [Домашний шлюз для My TV](tools/home-bridge/README.md)
 
-The home preview builds as `myicsee.app.preview.home` with version code 21. A local rebuild needs the same signing identity as the installed copy to update it in place. Signing keys are excluded from this source distribution. Build with JDK 17, Gradle 8.9 and Android SDK 35.
+The beta 20 home preview was distributed as `myicsee.app.preview.home` with version code 21. A local rebuild needs the same signing identity as the installed copy to update it in place. Signing keys are excluded from this source distribution. Build with JDK 17, Gradle 8.9 and Android SDK 35.
 
 ```sh
 gradle -PenablePreview=true -PhomePreview=true :app:assemblePreview

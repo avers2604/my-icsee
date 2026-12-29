@@ -13,7 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val DAY_BACKGROUND = 0xFFEEF4F8
+private const val DAY_BACKGROUND = 0xFFF1F5F7
 private const val DAY_ON_BACKGROUND = 0xFF0F2337
 private const val DAY_ON_PRIMARY_CONTAINER = 0xFF005344
 private const val DAY_ON_SECONDARY_CONTAINER = 0xFF123D6C
@@ -21,15 +21,15 @@ private const val DAY_ON_SURFACE = 0xFF0F2337
 private const val DAY_ON_SURFACE_VARIANT = 0xFF506276
 private const val DAY_OUTLINE = 0xFF708196
 private const val DAY_OUTLINE_VARIANT = 0xFFD7E3EB
-private const val DAY_PRIMARY = 0xFF006C65
+private const val DAY_PRIMARY = 0xFF00695D
 private const val DAY_PRIMARY_CONTAINER = 0xFFC5F5EC
 private const val DAY_SECONDARY = 0xFF275E99
 private const val DAY_SECONDARY_CONTAINER = 0xFFDFEDFF
 private const val DAY_SURFACE_CONTAINER = 0xFFF4F8FA
 private const val DAY_SURFACE_CONTAINER_HIGHEST = 0xFFE1EAF1
 private const val DAY_SURFACE_CONTAINER_LOW = 0xFFF8FBFD
-private const val DAY_SURFACE_VARIANT = 0xFFEBF1F6
-private const val NIGHT_BACKGROUND = 0xFF09121D
+private const val DAY_SURFACE_VARIANT = 0xFFE0E8EF
+private const val NIGHT_BACKGROUND = 0xFF0A111C
 private const val NIGHT_ERROR = 0xFFFFB4AE
 private const val NIGHT_ON_BACKGROUND = 0xFFF2F7FC
 private const val NIGHT_ON_PRIMARY = 0xFF05302F
@@ -40,17 +40,17 @@ private const val NIGHT_ON_SURFACE = 0xFFF2F7FC
 private const val NIGHT_ON_SURFACE_VARIANT = 0xFFA3B7CB
 private const val NIGHT_OUTLINE = 0xFF8495A8
 private const val NIGHT_OUTLINE_VARIANT = 0xFF26394C
-private const val NIGHT_PRIMARY = 0xFF50DFCC
-private const val NIGHT_PRIMARY_CONTAINER = 0xFF103C3D
+private const val NIGHT_PRIMARY = 0xFF64E6CB
+private const val NIGHT_PRIMARY_CONTAINER = 0xFF123834
 private const val NIGHT_SECONDARY = 0xFF92C5FF
 private const val NIGHT_SECONDARY_CONTAINER = 0xFF1A3855
-private const val NIGHT_SURFACE = 0xFF131F2E
-private const val NIGHT_SURFACE_CONTAINER = 0xFF162535
+private const val NIGHT_SURFACE = 0xFF141F2E
+private const val NIGHT_SURFACE_CONTAINER = 0xFF162334
 private const val NIGHT_SURFACE_CONTAINER_HIGH = 0xFF1A2C40
 private const val NIGHT_SURFACE_CONTAINER_HIGHEST = 0xFF273749
 private const val NIGHT_SURFACE_CONTAINER_LOW = 0xFF101C29
 private const val NIGHT_SURFACE_CONTAINER_LOWEST = 0xFF090F17
-private const val NIGHT_SURFACE_VARIANT = 0xFF213042
+private const val NIGHT_SURFACE_VARIANT = 0xFF203043
 
 internal val Night =
     darkColorScheme(
@@ -106,7 +106,7 @@ private val type =
         headlineLarge =
             TextStyle(
                 fontWeight = FontWeight.Bold,
-                fontSize = 28.sp,
+                fontSize = 26.sp,
                 lineHeight = 34.sp,
                 letterSpacing = (-0.8).sp,
             ),
@@ -117,8 +117,10 @@ private val type =
                 lineHeight = 30.sp,
                 letterSpacing = (-0.4).sp,
             ),
-        titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 24.sp),
-        labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+        titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp),
+        labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+        labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+        bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
     )
 
 @Composable

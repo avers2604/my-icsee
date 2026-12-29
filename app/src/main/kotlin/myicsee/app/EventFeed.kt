@@ -2,7 +2,6 @@ package myicsee.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,21 +39,22 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +77,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private const val ARROW_SIZE = 18
-private const val MARKER_SIZE = 36
-private const val MARKER_OFFSET = 14
-private const val HALF = 0.5f
 private const val CARET_ANGLE = 90f
 
 internal data class FeedEntry(
@@ -136,7 +136,9 @@ internal fun EventScreen(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext
-    var feed by remember(saved, revision) { mutableStateOf<EventFeed?>(null) }
+    // Keep filters and scroll position while a manual refresh reads the same devices.
+    var feed by remember(saved) { mutableStateOf<EventFeed?>(null) }
+    var refreshing by remember(saved, revision) { mutableStateOf(true) }
     val journalRevision by CameraEventStore.revision.collectAsStateWithLifecycle()
     LaunchedEffect(saved, revision, journalRevision) {
         val firstRead = feed == null
@@ -156,17 +158,17 @@ internal fun EventScreen(
                 }
                 EventFeed(entries, partial)
             }
+        refreshing = false
     }
     val current = feed
     if (current == null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        RunningObservers(saved)
-        Timeline(current, cameras, saved) { item ->
-            EventArchiveLink.intent(context, item.camera.id, item.event)?.let { context.startActivity(it) }
-        }
+    if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Timeline(current, cameras, saved) { item ->
+        // The private archive screen still asks before any request or observation handoff.
+        EventArchiveLink.intent(context, item.camera.id, item.event)?.let { context.startActivity(it) }
     }
 }
 
@@ -176,18 +178,55 @@ private fun RunningObservers(saved: List<SavedCamera>) {
     val running by CameraObservationService.running.collectAsStateWithLifecycle()
     for (camera in saved) {
         val owner = running[camera.id] ?: continue
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
             Text(
                 stringResource(R.string.events20_active, owner.slot, camera.name.orEmpty()),
-                Modifier.weight(1f),
+                Modifier.weight(1f).padding(start = 8.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge,
             )
-            TextButton(onClick = { CameraObservationService.stopSession(context, owner) }) {
+            val stopLabel = stringResource(R.string.feed21_stop, camera.name.orEmpty())
+            TextButton(
+                onClick = { CameraObservationService.stopSession(context, owner) },
+                modifier = Modifier.semantics { contentDescription = stopLabel },
+            ) {
                 Text(stringResource(R.string.events_stop))
             }
         }
+    }
+}
+
+/** The New tab is a view of individual signals, independent of the People episode summary. */
+internal enum class FeedTab(val label: Int, val kind: AlarmKind? = null) {
+    ALL(R.string.feed_all),
+    NEW(R.string.feed21_unread),
+    PEOPLE(R.string.feed_people, AlarmKind.HUMAN),
+    MOTION(R.string.feed_motion, AlarmKind.MOTION),
+    OTHER(R.string.feed_other, AlarmKind.OTHER),
+}
+
+internal fun EventFeed.forTab(
+    tab: FeedTab,
+    cameraId: String?,
+    zone: ZoneId,
+): Map<LocalDate, List<FeedEntry>> {
+    val source = if (tab == FeedTab.NEW) copy(entries = entries.filterNot { it.event.reviewed }) else this
+    return source.filtered(cameraId, tab.kind, zone)
+}
+
+/** A different camera, channel or edge at the same instant is a distinct event.
+ * Identical repeated alerts are possible, so tie-break them without using a row's position in the feed.
+ */
+internal fun feedKeys(rows: List<FeedEntry>): List<String> {
+    val occurrences = mutableMapOf<String, Int>()
+    return rows.map { row ->
+        val event = row.event
+        val id = "${row.camera.id}|${event.receivedAtMs}|${event.channel}|${event.kind}|${event.active}"
+        val n = occurrences.getOrDefault(id, 0)
+        occurrences[id] = n + 1
+        "$id|$n"
     }
 }
 
@@ -201,45 +240,67 @@ internal fun Timeline(
     val zone = ZoneId.systemDefault()
     val locale = LocalConfiguration.current.locales[0]
     val dates = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
-    val sources = remember(feed) { feed.entries.map { it.camera }.distinctBy { it.id } }
-    var kind by remember { mutableStateOf<AlarmKind?>(null) }
-    var camera by remember(sources) { mutableStateOf<SavedCamera?>(null) }
+    val sources = remember(saved, feed) {
+        (saved + feed.entries.map { it.camera }).filter { it.name != null }.distinctBy { it.id }
+    }
+    var tab by rememberSaveable { mutableStateOf(FeedTab.ALL) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = sources.firstOrNull { it.id == selectedId }
+    val filtered = camera != null || tab != FeedTab.ALL
     var selection by remember(saved) { mutableStateOf<FeedEntry?>(null) }
-    val grouped = remember(feed, kind, zone, camera) { feed.filtered(camera?.id, kind, zone) }
-    Column(Modifier.fillMaxSize()) {
-        if (sources.isNotEmpty()) TimelineFilters(kind) { kind = it }
-        key(kind, camera?.id) {
-            LazyColumn(
-                Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            ) {
-                if (sources.isNotEmpty()) {
-                    item { SourceFilter(sources, camera, kind) { camera = it } }
+    val running by CameraObservationService.running.collectAsStateWithLifecycle()
+    val grouped = remember(feed, tab, zone, camera) { feed.forTab(tab, camera?.id, zone) }
+    val identities = remember(grouped) { grouped.mapValues { feedKeys(it.value) } }
+    val unread = remember(feed, camera) {
+        feed.entries.count { !it.event.reviewed && (camera == null || camera.id == it.camera.id) }
+    }
+    val reset = {
+        tab = FeedTab.ALL
+        selectedId = null
+    }
+    key(tab, camera?.id) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        ) {
+            if (running.isNotEmpty()) item(key = "running") { RunningObservers(saved) }
+            if (feed.entries.isNotEmpty()) {
+                item(key = "source") {
+                    SourceFilter(sources, camera, tab, filtered, reset) { selectedId = it?.id }
                 }
-                if (feed.partial) {
-                    item { Text(stringResource(R.string.feed_failed), color = MaterialTheme.colorScheme.error) }
+                item(key = "types") { TimelineFilters(tab, unread) { tab = it } }
+            }
+            if (feed.partial && feed.entries.isNotEmpty()) {
+                item(key = "partial") {
+                    Text(
+                        stringResource(R.string.feed_failed),
+                        Modifier.padding(vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
-                if (feed.entries.isEmpty()) {
-                    item { EmptyTimeline(cameras) }
-                } else if (grouped.isEmpty()) {
-                    item {
-                        Panel {
-                            Detail(R.string.feed_empty_filter)
-                            TextButton(onClick = {
-                                kind = null
-                                camera = null
-                            }) {
-                                Text(stringResource(R.string.feed_source_reset))
-                            }
-                        }
+            }
+            if (feed.entries.isEmpty()) {
+                item(key = "empty") {
+                    val (title, hint) = when {
+                        feed.partial -> R.string.feed21_failed to R.string.feed21_failure_hint
+                        saved.isEmpty() -> R.string.feed21_no_camera to R.string.feed21_empty_add
+                        running.isNotEmpty() -> R.string.feed21_live_wait to R.string.feed21_live_detail
+                        else -> R.string.feed_none to R.string.feed21_empty_watch
                     }
+                    EmptyTimeline(title, hint, R.string.feed_view, cameras)
                 }
-                grouped.forEach { (day, rows) ->
-                    item { EventDate(day, dates, rows.size) }
-                    itemsIndexed(rows) { index, row ->
-                        val marker = Marker(index == 0, index == rows.lastIndex)
-                        EventCard(row, zone, marker) { selection = row }
-                    }
+            } else if (grouped.isEmpty()) {
+                item(key = "empty-filter") {
+                    val title = if (tab == FeedTab.NEW) R.string.feed21_all_read else R.string.feed21_no_matches
+                    EmptyTimeline(title, null, R.string.feed_source_reset, reset)
+                }
+            }
+            grouped.forEach { (day, rows) ->
+                item(key = "date-$day") { EventDate(day, dates, rows.size) }
+                val keys = identities.getValue(day)
+                itemsIndexed(rows, key = { index, _ -> keys[index] }) { _, row ->
+                    EventCard(row, zone, select = { selection = row }, open = { archive(row) })
                 }
             }
         }
@@ -253,71 +314,69 @@ internal fun Timeline(
 }
 
 @Composable
-private fun EmptyTimeline(cameras: () -> Unit) {
+private fun EmptyTimeline(
+    title: Int,
+    hint: Int?,
+    action: Int,
+    click: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 12.dp),
+        Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Surface(shape = CircleShape, color = scheme.primaryContainer) {
-            Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_events, size = MARKER_SIZE, color = scheme.onPrimaryContainer)
+            Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_events, size = 30, color = scheme.onPrimaryContainer)
             }
         }
-        Text(
-            stringResource(R.string.feed_none),
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(R.string.feed_hint),
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        FilledTonalButton(onClick = cameras, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.feed_view))
+        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        if (hint != null) {
+            Text(
+                stringResource(hint),
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        FilledTonalButton(onClick = click, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(action))
         }
     }
 }
 
 @Composable
 private fun TimelineFilters(
-    kind: AlarmKind?,
-    select: (AlarmKind?) -> Unit,
+    tab: FeedTab,
+    unread: Int,
+    select: (FeedTab) -> Unit,
 ) {
-    val labels =
-        listOf(
-            null to R.string.feed_all,
-            AlarmKind.HUMAN to R.string.feed_people,
-            AlarmKind.MOTION to R.string.feed_motion,
-            AlarmKind.OTHER to R.string.feed_other,
-        )
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .selectableGroup()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val compact = LocalConfiguration.current.screenWidthDp < 420 && LocalDensity.current.fontScale <= 1.15f
+    // Start at the selected filter if large text pushes it outside the viewport.
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = tab.ordinal)
+    LazyRow(
+        Modifier.fillMaxWidth().selectableGroup(),
+        state = state,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
     ) {
-        labels.forEach { (value, label) ->
-            val selected = kind == value
+        items(FeedTab.entries, key = { it.name }) { item ->
+            val selected = tab == item
             Box(
-                Modifier
-                    .widthIn(min = 48.dp)
-                    .heightIn(min = 48.dp)
-                    .selectable(selected, role = Role.RadioButton) { select(value) },
+                Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+                    .selectable(selected, role = Role.RadioButton) { select(item) },
                 contentAlignment = Alignment.Center,
             ) {
-                val fill = if (selected) colors.primary else colors.surface
+                val label = if (item == FeedTab.NEW && unread > 0) {
+                    stringResource(R.string.feed21_unread_count, unread)
+                } else stringResource(item.label)
                 Text(
-                    stringResource(label),
-                    Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 8.dp),
+                    label,
+                    Modifier.background(if (selected) colors.primary else colors.surface, CircleShape)
+                        .padding(horizontal = if (compact) 8.dp else 13.dp, vertical = 8.dp),
                     color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 )
             }
         }
@@ -328,22 +387,46 @@ private fun TimelineFilters(
 private fun SourceFilter(
     sources: List<SavedCamera>,
     camera: SavedCamera?,
-    kind: AlarmKind?,
+    tab: FeedTab,
+    filtered: Boolean,
+    reset: () -> Unit,
     select: (SavedCamera?) -> Unit,
 ) {
-    val summary = if (kind == AlarmKind.HUMAN) R.string.ai_event_summary else R.string.ai_notice
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (sources.size > 1) {
-            Box(Modifier.weight(1f)) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (sources.size > 1 || camera != null) {
                 SourceMenu(sources, camera, select)
+            } else {
+                Text(
+                    sources.firstOrNull()?.name.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        if (filtered) {
+            TextButton(onClick = reset, modifier = Modifier.heightIn(min = 48.dp)) {
+                Glyph(R.drawable.ic_close, size = 16)
+                Text(stringResource(R.string.feed21_reset), Modifier.padding(start = 4.dp))
+            }
+        } else {
+            Text(
+                stringResource(R.string.feed21_recent),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+    if (tab == FeedTab.PEOPLE) {
         Text(
-            stringResource(summary),
-            Modifier.weight(1f).padding(vertical = 6.dp),
-            style = MaterialTheme.typography.bodySmall,
+            stringResource(R.string.feed21_episodes),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = if (sources.size > 1) TextAlign.End else TextAlign.Start,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -409,34 +492,47 @@ private fun EventDate(
     )
 }
 
-private data class Marker(
-    val first: Boolean,
-    val last: Boolean,
-) {
-    @Composable
-    fun Indicator(
-        kind: AlarmKind,
-        active: Boolean,
-    ) {
-        val scheme = MaterialTheme.colorScheme
-        val badge =
-            when {
-                !active -> scheme.surfaceVariant
-                kind == AlarmKind.HUMAN -> scheme.primaryContainer
-                else -> scheme.secondaryContainer
-            }
-        val icon =
-            when (kind) {
-                AlarmKind.HUMAN -> R.drawable.ic_person
-                AlarmKind.MOTION -> R.drawable.ic_motion
-                AlarmKind.OTHER -> R.drawable.ic_events
-            }
-        Surface(
-            modifier = Modifier.padding(top = MARKER_OFFSET.dp),
-            shape = CircleShape,
-            color = badge,
+private fun FeedEntry.title(): Int = when (event.kind) {
+    AlarmKind.HUMAN -> R.string.feed_person
+    AlarmKind.MOTION -> R.string.feed_motion
+    AlarmKind.OTHER -> R.string.feed_other_alarm
+}
+
+@Composable
+private fun SignalIcon(event: AlarmEvent) {
+    val scheme = MaterialTheme.colorScheme
+    val badge = when {
+        !event.active -> scheme.surfaceVariant
+        event.kind == AlarmKind.HUMAN -> scheme.primaryContainer
+        event.kind == AlarmKind.MOTION -> scheme.secondaryContainer
+        else -> scheme.surfaceContainerHighest
+    }
+    val tint = when {
+        !event.active -> scheme.onSurfaceVariant
+        event.kind == AlarmKind.HUMAN -> scheme.onPrimaryContainer
+        event.kind == AlarmKind.MOTION -> scheme.onSecondaryContainer
+        else -> scheme.onSurfaceVariant
+    }
+    val icon = when (event.kind) {
+        AlarmKind.HUMAN -> R.drawable.ic_person
+        AlarmKind.MOTION -> R.drawable.ic_motion
+        AlarmKind.OTHER -> R.drawable.ic_events
+    }
+    Box(Modifier.size(40.dp)) {
+        Box(Modifier.size(40.dp).background(badge, CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(icon, size = 22, color = tint)
+        }
+        val state = if (event.reviewed) R.string.events20_read else R.string.feed21_unreviewed
+        val description = stringResource(state)
+        Box(
+            Modifier.align(Alignment.TopEnd).background(scheme.surface, CircleShape)
+                .padding(2.dp).semantics { stateDescription = description },
         ) {
-            Box(Modifier.size(MARKER_SIZE.dp), contentAlignment = Alignment.Center) { Glyph(icon, size = 20) }
+            if (event.reviewed) {
+                Glyph(R.drawable.ic_done, size = 14, color = scheme.onSurfaceVariant)
+            } else {
+                Box(Modifier.size(9.dp).background(scheme.primary, CircleShape))
+            }
         }
     }
 }
@@ -445,56 +541,69 @@ private data class Marker(
 private fun EventCard(
     row: FeedEntry,
     zone: ZoneId,
-    marker: Marker,
     select: () -> Unit,
+    open: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val event = row.event
-    val label =
-        when (event.kind) {
-            AlarmKind.HUMAN -> if (row.episode == null) R.string.feed_person else R.string.ai_episodes
-            AlarmKind.MOTION -> R.string.feed_motion
-            AlarmKind.OTHER -> R.string.feed_other_alarm
-        }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val inset = MARKER_SIZE.dp.toPx() * HALF
-                val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
-                val center = MARKER_OFFSET.dp.toPx() + inset
-                val start = if (marker.first) center else 0f
-                val end = if (marker.last) center else size.height
-                drawLine(scheme.outlineVariant, Offset(x, start), Offset(x, end), 2.dp.toPx())
-            }.clickable(onClickLabel = stringResource(R.string.events_archive), role = Role.Button, onClick = select),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val scheme = MaterialTheme.colorScheme
+    val clock = remember(zone) { DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone) }
+    val time = clock.format(Instant.ofEpochMilli(event.receivedAtMs))
+    val largeType = LocalDensity.current.fontScale > 1.25f || LocalConfiguration.current.screenWidthDp < 340
+    val archiveAvailable = ObservationPolicy.archiveStart(event.receivedAtMs, zone) != null
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surface,
     ) {
-        marker.Indicator(event.kind, event.active)
-        Surface(Modifier.weight(1f).padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
-                    Text(row.camera.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                    EventTime(row, zone)
-                    if (event.reviewed) {
-                        Text(
-                            stringResource(R.string.events20_read),
-                            color = scheme.primary,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    row.episode?.takeIf { it.reports > 1 }?.let {
-                        Text(
-                            stringResource(R.string.ai_signals, it.reports),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = stringResource(R.string.feed21_details), role = Role.Button, onClick = select)
+                .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SignalIcon(event)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (largeType) {
+                    Text(time, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                }
+                Text(
+                    stringResource(row.title()),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (event.reviewed) scheme.onSurfaceVariant else scheme.onSurface,
+                )
+                Text(
+                    row.camera.name.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val channel = event.channel?.takeIf { row.camera.dualLens }?.let {
+                    stringResource(R.string.feed21_channel, it)
+                }
+                val report = row.episode?.takeIf { it.reports > 1 }?.let {
+                    stringResource(R.string.feed21_signals, it.reports)
+                }
+                val end = if (!event.active) stringResource(R.string.events_end) else null
+                val meta = listOfNotNull(channel, report, end)
+                if (meta.isNotEmpty()) {
+                    Text(meta.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!largeType) Text(time, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                if (archiveAvailable) {
+                    TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Glyph(R.drawable.ic_archive, stringResource(R.string.feed21_check), size = 19)
+                        if (!largeType) {
+                            Text(
+                                stringResource(R.string.player_archive),
+                                Modifier.padding(start = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                     }
                 }
-                Glyph(R.drawable.ic_right, size = ARROW_SIZE, color = scheme.onSurfaceVariant)
             }
         }
     }
@@ -544,8 +653,13 @@ private fun EventArchive(
     var saving by remember(row) { mutableStateOf(false) }
     var failed by remember(row) { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.events_archive)) },
+        onDismissRequest = { if (!saving) dismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SignalIcon(row.event)
+                Text(stringResource(row.title()), style = MaterialTheme.typography.headlineSmall)
+            }
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -553,11 +667,14 @@ private fun EventArchive(
             ) {
                 Text(row.camera.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
                 EventTime(row, zone)
+                row.episode?.takeIf { it.reports > 1 }?.let {
+                    Text(stringResource(R.string.ai_signals, it.reports), style = MaterialTheme.typography.bodySmall)
+                }
                 if (start != null) {
                     Text(stringResource(R.string.events20_approx, start.format(clock)))
                 }
                 Detail(R.string.feed_video_note)
-                if (failed) Detail(R.string.feed_failed)
+                if (failed) Text(stringResource(R.string.feed21_save_failed), color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !saving, onClick = {
                     saving = true
                     scope.launch {
@@ -569,12 +686,17 @@ private fun EventArchive(
                         if (ok) dismiss()
                     }
                 }) {
-                    Text(stringResource(if (row.event.reviewed) R.string.events20_unread else R.string.events20_review))
+                    val action = when {
+                        saving -> R.string.feed21_save
+                        row.event.reviewed -> R.string.events20_unread
+                        else -> R.string.events20_review
+                    }
+                    Text(stringResource(action))
                 }
                 if (alternatives.isNotEmpty()) {
                     Detail(R.string.events20_angles)
                     alternatives.forEach { other ->
-                        TextButton(enabled = start != null, onClick = { open(other) }) {
+                        TextButton(enabled = !saving && start != null, onClick = { open(other) }) {
                             Text(other.camera.name.orEmpty())
                         }
                     }
@@ -582,10 +704,10 @@ private fun EventArchive(
             }
         },
         confirmButton = {
-            TextButton(enabled = start != null, onClick = { open(row) }) {
-                Text(stringResource(R.string.feed_open))
+            FilledTonalButton(enabled = !saving && start != null, onClick = { open(row) }) {
+                Text(stringResource(R.string.feed21_open))
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

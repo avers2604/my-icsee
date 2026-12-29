@@ -1,0 +1,23 @@
+<resources>
+    <string name="player21_advanced">More actions</string>
+    <string name="player21_collapse">Hide actions</string>
+    <string name="player21_hint">AI, zones, connection and widget</string>
+    <string name="player21_image">Viewing</string>
+    <string name="player21_analytics">Detection</string>
+    <string name="player21_service">Connection and settings</string>
+    <string name="player21_replay_hint">Turn on the buffer in advance to save up to 30 seconds of video before you tap Save.</string>
+    <string name="player21_record_hint">Record up to 60 seconds without sound</string>
+    <string name="player21_record_stop">Stop</string>
+    <string name="player21_listening">Sound on</string>
+    <string name="player21_sound_on">Sound on</string>
+    <string name="player21_sound_off">Sound off</string>
+    <string name="player21_lens_limit">Select the first lens to use the light and microphone.</string>
+    <string name="player21_lens1">Lens 1</string>
+    <string name="player21_lens2">Lens 2</string>
+    <string name="player21_single">Only %1$d</string>
+    <string name="player21_both">Both lenses</string>
+    <string name="player21_play">Return to live</string>
+    <string name="player21_more_open">Expanded</string>
+    <string name="player21_more_closed">Collapsed</string>
+    <string name="player21_archive_hint">Open recordings on the camera memory card</string>
+</resources>

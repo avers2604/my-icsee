@@ -49,3 +49,17 @@ internal class WallAdmission(
         return Ticket(source).also { sessions.add(it) }
     }
 }
+
+/** Resolve both selections against current saved profiles. An intent cannot add an endpoint. */
+internal fun selectedWallPair(
+    choices: List<WallSource>,
+    ids: Array<String>?,
+    lenses: IntArray?,
+): List<WallSource> {
+    if (ids?.size != 2 || lenses?.size != 2) return wallPair(choices)
+    val pair = ids.indices.map { index ->
+        choices.singleOrNull { it.camera.id == ids[index] && it.lens == lenses[index] }
+            ?: return wallPair(choices)
+    }
+    return if (pair.first().distinctFrom(pair.last())) pair else wallPair(choices)
+}

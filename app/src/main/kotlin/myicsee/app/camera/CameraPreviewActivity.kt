@@ -4,8 +4,8 @@ import android.content.res.Configuration
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
-import android.view.MotionEvent
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -28,6 +28,7 @@ internal class CameraPreviewActivity :
         const val EXTRA_LENS = "camera_lens"
         private const val GRID_MODE = "camera_grid_mode"
         private const val SHOW_BOTH = "show_both"
+        const val EXTRA_QUICK_ARCHIVE = "quick_archive"
         const val EXTRA_ARCHIVE_DAY = "archive_day"
         const val EXTRA_ARCHIVE_CHANNEL = "archive_channel"
         private const val LAST_CHANNEL = 63
@@ -50,6 +51,7 @@ internal class CameraPreviewActivity :
     val interactive get() = started && resumed && !isFinishing && !pipRequested && !isInPictureInPictureMode
     private var lease: PlaybackAdmission.Lease? = null
     private var dialog: AutoCloseable? = null
+    private var quickArchive = false
     private var initialArchive: LocalDate? = null
     private var initialChannel: Int? = null
     private var initialSecond: Int? = null
@@ -82,6 +84,8 @@ internal class CameraPreviewActivity :
             return
         }
         camera = cameras[selected]
+        quickArchive = savedInstanceState == null && initialArchive == null &&
+            intent.getBooleanExtra(EXTRA_QUICK_ARCHIVE, false)
         if (routeExplicitLaunch(savedInstanceState)) {
             finish()
             return
@@ -109,7 +113,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun routeExplicitLaunch(saved: Bundle?): Boolean =
-        saved == null && initialArchive == null && intent.hasExtra(EXTRA_ID) && CloudRouter.maybeStart(this, camera)
+        saved == null && !quickArchive && initialArchive == null && intent.hasExtra(EXTRA_ID) && CloudRouter.maybeStart(this, camera)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -265,7 +269,8 @@ internal class CameraPreviewActivity :
             automatic.cancel()
             release()
             ui.status.setText(R.string.archive_live_paused)
-            ui.showRetry(true)
+            ui.showRetry(true, fromArchive = true)
+            ui.scroll.scrollTo(0, 0)
             val archive =
                 if (day == null) {
                     DvripArchiveDialog(this, camera)
@@ -438,7 +443,7 @@ internal class CameraPreviewActivity :
     override fun onStart() {
         super.onStart()
         started = true
-        if (!::ui.isInitialized || isFinishing || initialArchive != null) return
+        if (!::ui.isInitialized || isFinishing || quickArchive || initialArchive != null) return
         val expected = resumeNetwork
         val allowed = resumeStreams
         resumeNetwork = null
@@ -681,6 +686,7 @@ internal class CameraPreviewActivity :
         when {
             focusMode && !isInPictureInPictureMode -> applyFocus(false)
             dialog is CameraPtzDialog -> closeControls()
+            ::ui.isInitialized && ui.collapseActions() -> Unit
             else -> {
                 if (::tools.isInitialized) tools.clearGestures()
                 finish()
@@ -693,6 +699,14 @@ internal class CameraPreviewActivity :
         resumed = true
         if (!::ui.isInitialized) return
         updateSystemBars()
+        if (quickArchive) {
+            // The archive must own the first session, without a speculative live connection.
+            if (interactive) {
+                quickArchive = false
+                openArchive(null, null, null)
+            }
+            return
+        }
         val day = initialArchive ?: return
         if (interactive) {
             initialArchive = null
