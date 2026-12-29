@@ -42,6 +42,7 @@ internal class CameraWallTile(
     val active get() = frame != null
     private var stream: LiveCameraStream? = null
     private var watch: PreviewRoute? = null
+    private var routeLoss: (() -> Unit)? = null
     private var job: Job? = null
     private var waiting: Job? = null
     var aspect by mutableStateOf<Double?>(null)
@@ -53,6 +54,11 @@ internal class CameraWallTile(
     private var recoveryJob: Job? = null
     private var stableJob: Job? = null
     private val recovery = TileRecovery()
+    private val handoff = TileHandoff()
+    var connection by mutableStateOf<TileNetwork?>(null)
+        private set
+    var switching by mutableStateOf(false)
+        private set
     private var seen = false
     var recovering by mutableStateOf(false)
         private set
@@ -121,14 +127,19 @@ internal class CameraWallTile(
         owner: CameraProfile,
         profile: CameraProfile,
         request: WallAdmission.Ticket,
+        expected: Network? = null,
     ) {
         val lost =
             if (HomeVpn.selected(host, profile.id)) R.string.home_vpn_lost else R.string.camera_preview_network
-        val route = PreviewRoute(host) { if (ticket === request) fail(lost) }
+        val lostCallback: () -> Unit = {
+            if (ticket === request) changeRoute(owner, profile, request, lost)
+        }
+        routeLoss = lostCallback
+        val route = PreviewRoute(host, lostCallback)
         watch = route
         val network =
             try {
-                route.watch(profile, null)
+                route.watch(profile, expected)
             } catch (_: RuntimeException) {
                 null
             }
@@ -137,10 +148,15 @@ internal class CameraWallTile(
             return
         }
         original = profile
-        val remote = runCatching {
+        val endpoint = runCatching {
             CameraLan.endpoint(host, checkNotNull(ConnectLan.parsePrivateV4(profile.host())), owner.id)
-        }.getOrNull()?.let { it.network == network && it.remote } == true
-        val lighter = if (remote) vpnLightTiles(host, owner.id) else lightTiles(host, owner.id)
+        }.getOrNull()
+        if (endpoint == null || endpoint.network != network) {
+            fail(lost)
+            return
+        }
+        connection = endpoint.connectionLabel(host)
+        val lighter = if (endpoint.remote) vpnLightTiles(host, owner.id) else lightTiles(host, owner.id)
         val trial = if (profile.hasOnvif() && lighter) {
             val query = TileProfileRequest()
             lookup = query
@@ -160,6 +176,47 @@ internal class CameraWallTile(
             null
         }
         if (ticket === request) play(trial ?: profile, network, compatible = false)
+    }
+
+    private fun changeRoute(
+        owner: CameraProfile,
+        profile: CameraProfile,
+        request: WallAdmission.Ticket,
+        @StringRes lost: Int,
+    ) {
+        // Only the already approved partner can receive this profile. A new LAN with the same
+        // subnet does not qualify. Other tiles keep their decoder and route throughout.
+        val next = approvedAlternative(host, profile, watch?.network)
+        val foreground = !host.isFinishing && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (next == null || !handoff.take(
+                rendered = seen,
+                automatic = automaticPlayback(host, owner.id),
+                resumed = foreground,
+                approved = home?.reason(source) == null && !switching,
+            )
+        ) {
+            fail(lost)
+            return
+        }
+        switching = true
+        buffering = true
+        connection = null
+        stableJob?.cancel()
+        recoveryJob?.cancel()
+        job?.cancel()
+        watch?.close()
+        watch = null
+        val previous = stream
+        stream = null
+        previous?.close()
+        job = host.lifecycleScope.launch {
+            if (ticket !== request) return@launch
+            if (!automaticPlayback(host, owner.id) || !PairedRoutes.enabled(host, owner.id)) {
+                fail(lost)
+                return@launch
+            }
+            connect(owner, profile, request, next)
+        }
     }
 
     private fun refuseLight() {
@@ -182,7 +239,7 @@ internal class CameraWallTile(
             return
         }
         if (network != watch?.network || network != CameraReachability.network(host, profile)) {
-            fail(if (HomeVpn.selected(host, profile.id)) R.string.home_vpn_lost else R.string.camera_preview_network)
+            routeLoss?.invoke() ?: fail(R.string.camera_preview_network)
             return
         }
         val player = LiveCameraStream(index, this)
@@ -199,11 +256,15 @@ internal class CameraWallTile(
         stableJob?.cancel()
         stableJob = null
         recovery.reset()
+        handoff.reset()
+        connection = null
+        switching = false
         recovering = false
         lightweight = false
         seen = false
         current = null
         original = null
+        routeLoss = null
         waiting?.cancel()
         waiting = null
         job?.cancel()
@@ -229,7 +290,7 @@ internal class CameraWallTile(
     ) {
         val announce = seen && !LiveFailure.accessIssue(message) && message != R.string.stream_light_denied
         stop()
-        home?.note(source, message)
+        (home ?: HomeRefusals.session).note(source, message)
         error = message
         if (announce) StreamAlerts.lost(host, source.camera.id, source.lens, source.camera.dualLens)
     }
@@ -241,6 +302,12 @@ internal class CameraWallTile(
         if (this.stream !== stream) return
         if (lightweight && LiveFailure.accessIssue(message)) {
             refuseLight()
+            return
+        }
+        // The player can observe a lost network before Android dispatches onLost.
+        // The same gate rechecks the approved destination and limits both paths together.
+        if (handoff.routeError(message)) {
+            routeLoss?.invoke() ?: fail(message)
             return
         }
         val request = ticket
@@ -275,6 +342,13 @@ internal class CameraWallTile(
             frame?.keepScreenOn = home == null
             buffering = false
             recovering = false
+            switching = false
+            if (home == null && !seen) {
+                // Wall playback always starts with a user action. Wait for a rendered frame
+                // before changing the next Home selection or clearing an earlier refusal.
+                HomeRefusals.session.retry(source)
+                HomeLenses(host).remember(source.camera, source.lens)
+            }
             seen = true
             StreamAlerts.restored(host, source.camera.id, source.lens)
             stableJob?.cancel()
@@ -282,7 +356,10 @@ internal class CameraWallTile(
             stableJob = host.lifecycleScope.launch {
                 delay(STABLE_MS)
                 if (this@CameraWallTile.stream !== stream || !stream.ready) return@launch
-                if (steadyVideo(started, stream.videoClock.get(), SystemClock.elapsedRealtime())) recovery.reset()
+                if (steadyVideo(started, stream.videoClock.get(), SystemClock.elapsedRealtime())) {
+                    recovery.reset()
+                    handoff.reset()
+                }
             }
         }
     }

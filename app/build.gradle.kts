@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -32,8 +34,8 @@ android {
             ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.2.0-beta.21"
+        versionCode = 23
+        versionName = "0.2.0-beta.22"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
@@ -146,4 +148,31 @@ tasks.register("writeRuntimeInventory") {
         destination.get().asFile.apply { parentFile.mkdirs(); writeText(rows.joinToString("\n", postfix="\n")) }
         println("Resolved Maven coordinates: "+rows.size)
     }
+}
+
+// Keep the vendor repository and binary out of all local builds.
+if (enableXm) {
+    val xmArchive = configurations.detachedConfiguration(
+        dependencies.create("com.jftechsoft.funsdk:funsdk:${libs.versions.xmfunsdk.get()}@aar")
+    ).apply { isTransitive = false }
+    val verifyXm = tasks.register("verifyFunSdkArtifact") {
+        group = "verification"
+        inputs.files(xmArchive)
+        doLast {
+            val digest = MessageDigest.getInstance("SHA-256")
+            xmArchive.singleFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            check(actual == "d5588297f70afd973bc90c200e6f6eb5b05126fb6882893cdc9b6b561dc376f6") {
+                "Unexpected FunSDK AAR. Verify the selected release before building."
+            }
+        }
+    }
+    tasks.named("preBuild").configure { dependsOn(verifyXm) }
 }

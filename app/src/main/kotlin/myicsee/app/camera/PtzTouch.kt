@@ -46,6 +46,13 @@ internal class PtzTouch(
     private var changeAt = 0L
     private var expires = 0L
 
+    // A short hold is one command, including on the floating video surface.
+    var shortHold = false
+        set(value) {
+            if (value != field) release()
+            field = value
+        }
+
     @SuppressLint("ClickableViewAccessibility")
     fun install(
         panel: LinearLayout,
@@ -114,7 +121,7 @@ internal class PtzTouch(
 
     private fun move(
         direction: Direction,
-        limit: Long = HOLD_MS,
+        limit: Long = if (shortHold) PtzPulse.TAP_MS.toLong() else HOLD_MS,
     ) {
         val button = arrows[direction]
         if (button == null || !button.isEnabled || !motor.start(direction)) {
@@ -184,6 +191,7 @@ internal class PtzTouch(
             next == old -> Unit
             next == null || arrows[next]?.isEnabled != true -> release()
             old == null -> move(next)
+            shortHold -> release()
             else -> {
                 switchingTo = next
                 changeAt = SystemClock.uptimeMillis()

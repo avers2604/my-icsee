@@ -1,0 +1,13 @@
+<resources>
+    <string name="sd22_search">Найти</string>
+    <string name="sd22_time">Время по часам камеры</string>
+    <string name="sd22_hint">ЧЧММ или ЧЧММСС</string>
+    <string name="sd22_error">Введите время от 00:00:00 до 23:59:59, например 1830 или 18:30:45.</string>
+    <string name="sd22_gap">В загруженном списке нет записи на %1$s.</string>
+    <string name="sd22_before">Раньше · %1$s</string>
+    <string name="sd22_after">Позже · %1$s</string>
+    <string name="sd22_back">−1 мин</string>
+    <string name="sd22_reset">Сброс</string>
+    <string name="sd22_forward">+1 мин</string>
+    <string name="sd22_invalid">Укажите поправку от −86 400 до +86 400 секунд в пределах доступных дат.</string>
+</resources>

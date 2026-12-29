@@ -50,6 +50,12 @@ internal fun homeHeights(
 
 /** Retain only sanitized refusals across scrolls, configuration changes and foreground transitions. */
 internal class HomeRefusals {
+    companion object {
+        // Both activities run on the main thread. A refused wall login must block Home autoplay.
+        // Keep only host and sanitized error in memory. Do not retain an Activity or profile.
+        val session = HomeRefusals()
+    }
+
     private val byHost = mutableMapOf<String, Int>()
 
     fun note(source: WallSource, error: Int) {

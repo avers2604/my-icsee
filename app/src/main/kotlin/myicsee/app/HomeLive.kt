@@ -49,6 +49,7 @@ import myicsee.app.camera.HomeVisibility
 import myicsee.app.camera.LiveFailure
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.homeSources
+import myicsee.app.camera.streamLabel
 
 /** Account for actual visibility, not which items the lazy list happens to pre-compose. */
 @Composable
@@ -115,6 +116,7 @@ internal fun HomeLiveCard(
     }
     val status = when {
         error != 0 -> R.string.home_live_failed
+        tile?.switching == true -> R.string.route22_switch
         tile?.recovering == true -> R.string.home21_recover
         playing -> if (tile?.lightweight == true) R.string.home21_lite else R.string.home21_ok
         tile == null -> R.string.home21_off
@@ -135,7 +137,8 @@ internal fun HomeLiveCard(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(6.dp).background(color, CircleShape))
-                        Text(stringResource(status), color = color, style = MaterialTheme.typography.labelMedium,
+                        Text(if (playing) tile.streamLabel(status) else stringResource(status),
+                            color = color, style = MaterialTheme.typography.labelMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

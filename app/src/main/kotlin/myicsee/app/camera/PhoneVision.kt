@@ -10,9 +10,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import myicsee.app.R
+import myicsee.core.PersonState
 import java.util.concurrent.atomic.AtomicLong
 
 private const val EDGE_DP = 20
+private const val NORMAL_SAMPLE_MS = 250L
+private const val ECO_SAMPLE_MS = 400L
 
 internal class VisionTarget(
     val camera: CameraProfile,
@@ -36,10 +39,16 @@ internal class VisionOptions(
     val alerts: Boolean,
     val follow: Boolean,
     val zone: PtzZoneRequest? = null,
+    val photo: Boolean = false,
+    val economy: Boolean = false,
 ) {
     init {
         require(!follow || zone == null)
+        require(!photo || alerts)
     }
+
+    fun sampleInterval(state: PersonState): Long =
+        if (economy && !follow && zone == null && state == PersonState.ABSENT) ECO_SAMPLE_MS else NORMAL_SAMPLE_MS
 }
 
 /** Explicit, per-view opt-in. Creation is safe before Activity.onCreate. */
@@ -69,7 +78,9 @@ internal class PhoneVision(
             return
         }
         val target = VisionTarget(camera, lens, frame, clock, network)
-        val alerts = check(R.string.vision_alerts)
+        val alerts = check(R.string.vision22_notify)
+        val photo = check(R.string.vision22_crop)
+        val economy = check(R.string.vision22_eco)
         val follow = check(R.string.vision_follow)
         val offer = check(R.string.ptz20_hint_enable)
         val once = check(R.string.ptz20_auto_enable)
@@ -79,9 +90,15 @@ internal class PhoneVision(
         }
         once.visible(false)
         other.visible(false)
-        follow.setOnCheckedChangeListener { _, on -> offer.isEnabled = !on }
+        follow.setOnCheckedChangeListener { _, on ->
+            offer.isEnabled = !on
+            economy.isEnabled = !on
+            if (on) economy.isChecked = false
+        }
         offer.setOnCheckedChangeListener { _, on ->
             follow.isEnabled = !on
+            economy.isEnabled = !on
+            if (on) economy.isChecked = false
             if (!on) {
                 once.isChecked = false
                 other.isChecked = false
@@ -98,7 +115,9 @@ internal class PhoneVision(
                 val pad = LiveLayout.dp(host, EDGE_DP)
                 setPadding(pad, 0, pad, 0)
                 addView(text(R.string.vision_info))
-                addNotificationChoice(this, alerts)
+                addNotificationChoice(this, alerts, photo)
+                addView(economy)
+                addView(text(R.string.vision22_eco_hint))
                 if (target.supportsPan()) addView(follow) else addView(text(R.string.vision_no_motor))
                 if (camera.hasOnvif() && !frame.region.split) {
                     addView(offer)
@@ -120,7 +139,16 @@ internal class PhoneVision(
                     } else {
                         null
                     }
-                    start(target, VisionOptions(alerts.isChecked, follow.isChecked, zone))
+                    start(
+                        target,
+                        VisionOptions(
+                            alerts.isChecked,
+                            follow.isChecked,
+                            zone,
+                            photo = alerts.isChecked && photo.isChecked,
+                            economy = economy.isChecked,
+                        ),
+                    )
                 }.show()
         dialog?.setOnDismissListener { dismissed ->
             if (dialog === dismissed) {
@@ -133,10 +161,21 @@ internal class PhoneVision(
     private fun addNotificationChoice(
         form: LinearLayout,
         alerts: CheckBox,
+        photo: CheckBox,
     ) {
         val notifications = CameraEventNotifications(host)
         if (notifications.allowed()) {
+            val detail = text(R.string.vision22_detail)
+            detail.visible(false)
+            photo.visible(false)
+            alerts.setOnCheckedChangeListener { _, on ->
+                if (!on) photo.isChecked = false
+                detail.visible(on)
+                photo.visible(on)
+            }
             form.addView(alerts)
+            form.addView(detail)
+            form.addView(photo)
         } else {
             form.addView(
                 Button(host).apply {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="vision22_notify">Notify when a person appears</string>
+    <string name="vision22_detail">One alert per appearance, at most once every 90 seconds. The area must be clear for at least 2 seconds before the next alert.</string>
+    <string name="vision22_crop">Include a cropped image in the notification for 30 seconds</string>
+    <string name="vision22_eco">Save power when the scene is empty</string>
+    <string name="vision22_eco_hint">The phone checks empty scenes less often and may miss brief appearances. Zone hints and tracking always use the normal rate.</string>
+</resources>

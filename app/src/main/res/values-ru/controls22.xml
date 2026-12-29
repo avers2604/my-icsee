@@ -1,0 +1,13 @@
+<resources>
+    <string name="ptz22_short_on">Короткий поворот · %1$d мс</string>
+    <string name="ptz22_short_off">Короткий поворот · выкл.</string>
+    <string name="ptz22_short_help">В режиме удержания один жест даёт один короткий поворот. При отпускании команда остановки отправляется раньше. Настройка сохраняется для выбранного мотора.</string>
+    <string name="light22_title">Подсветка · %1$s</string>
+    <string name="light22_open">Включено</string>
+    <string name="light22_close">Выключено</string>
+    <string name="light22_other">Нет ручного переключения</string>
+    <string name="light22_mode">Режим белой подсветки по данным камеры\n%1$s\n\nФактическую яркость проверьте по видео.</string>
+    <string name="light22_read_only">Только просмотр. Камера не подтвердила доступный способ переключения света.</string>
+    <string name="light22_details">Параметры</string>
+    <string name="light22_confirm">Изменить постоянную настройку белой подсветки?\n\n%1$s → %2$s\n\nКамера получит одну команду. После неё приложение повторно прочитает настройку.</string>
+</resources>

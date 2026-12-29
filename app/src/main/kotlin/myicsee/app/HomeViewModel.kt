@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import myicsee.app.camera.CameraSetupPort
 import myicsee.app.camera.CameraSetupRepository
 import myicsee.app.camera.Candidate
+import myicsee.app.camera.HomeLenses
 import myicsee.app.camera.ProfileSelection
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.StreamChoice
@@ -48,8 +49,26 @@ internal class HomeViewModel(
         pinned.edit().putString("first", id).apply()
     }
 
-    val lenses = androidx.compose.runtime.mutableStateMapOf<String, Int>()
-    val refusals = myicsee.app.camera.HomeRefusals()
+    private val lensPrefs = HomeLenses(application)
+    private val choices = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    val lenses: Map<String, Int> get() = choices
+
+    fun chooseLens(record: SavedCamera, lens: Int) {
+        if (record !in mutableState.value.saved || !record.dualLens || lens !in 0..1) return
+        lensPrefs.remember(record, lens)
+        if (lens == 1) choices[record.id] = 1 else choices.remove(record.id)
+    }
+
+    private fun restoreLenses(records: List<SavedCamera>) {
+        refusals.retain(records)
+        val restored = lensPrefs.restore(records)
+        if (choices != restored) {
+            choices.keys.toList().filterNot(restored::containsKey).forEach { choices.remove(it) }
+            choices.putAll(restored)
+        }
+    }
+
+    val refusals = myicsee.app.camera.HomeRefusals.session
     val discovery = DiscoveryState(viewModelScope, repository, mutableState)
 
     fun startSession() {
@@ -105,7 +124,7 @@ internal class HomeViewModel(
         }
     }
 
-    val setup = SetupOperations(gate, repository, mutableState)
+    val setup = SetupOperations(gate, repository, mutableState, ::restoreLenses)
 
     override fun onCleared() {
         stopSession()
@@ -117,6 +136,7 @@ internal class SetupOperations(
     private val gate: HomeOperationGate,
     private val repository: CameraSetupPort,
     private val mutableState: MutableStateFlow<HomeUiState>,
+    private val restoreLenses: (List<SavedCamera>) -> Unit,
 ) {
     fun credentialsChanged(host: String) = repository.credentialsChanged(host)
 
@@ -124,6 +144,7 @@ internal class SetupOperations(
         ensureCurrent(ticket)
         val records = repository.saved()
         ensureCurrent(ticket)
+        restoreLenses(records)
         mutableState.value = mutableState.value.copy(saved = records.toList())
     }
 

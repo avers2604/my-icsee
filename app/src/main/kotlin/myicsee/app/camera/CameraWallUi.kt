@@ -97,7 +97,7 @@ private fun WallGrid(
         content = {
             tiles.forEachIndexed { index, tile ->
                 val other = tiles[1 - index].source
-                Tile(tile, choices.filter { it.distinctFrom(other) }, resumed, expand)
+                Tile(tile, choices.filter { it.distinctFrom(other) }, resumed, tiles[1 - index].active, expand)
             }
         },
     ) { children, constraints ->
@@ -120,6 +120,7 @@ private fun Tile(
     tile: CameraWallTile,
     options: List<WallSource>,
     resumed: Boolean,
+    otherActive: Boolean,
     expand: (WallSource) -> Unit,
 ) {
     Surface(shape = MaterialTheme.shapes.medium) {
@@ -161,7 +162,11 @@ private fun Tile(
                         FilledTonalButton(onClick = tile::start, enabled = resumed) {
                             Glyph(R.drawable.ic_play, size = 18)
                             Text(
-                                stringResource(if (failed) R.string.camera_preview_retry else R.string.open_stream),
+                                stringResource(when {
+                                    failed -> R.string.camera_preview_retry
+                                    otherActive -> R.string.route22_connect_other
+                                    else -> R.string.open_stream
+                                }),
                                 Modifier.padding(start = 8.dp),
                             )
                         }
@@ -197,10 +202,11 @@ private fun SourcePicker(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                if (tile.active && !tile.buffering) {
-                    stringResource(R.string.wall_live)
-                } else {
-                    source.camera.host.orEmpty()
+                when {
+                    tile.switching -> stringResource(R.string.route22_switch)
+                    tile.active && !tile.buffering -> tile.streamLabel(R.string.wall_live)
+                    tile.active -> stringResource(R.string.home21_connect)
+                    else -> source.camera.host.orEmpty()
                 },
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelSmall,

@@ -645,7 +645,6 @@ private fun CameraPage.CameraList(
     val live = host.liveHome
     val enabled = previewAllowed && !blocked && activePreview == null && autoTarget == null
     if (live && enabled && !edits.refreshing) {
-        LaunchedEffect(saved) { model.refusals.retain(saved) }
         RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
     }
     val pair = remember(ordered) { wallPair(wallChoices(ordered)) }
@@ -816,7 +815,7 @@ private fun CameraPage.actions(
         },
         switch = {
             cancelPreview()
-            lenses[record.id] = it
+            model.chooseLens(record, it)
         },
         preview = { mode ->
             if (autoTarget != k) autoTarget = null
@@ -897,7 +896,7 @@ private fun CameraPage.CameraDialogs() {
                                 retention.remove(it)
                             }
                             failedPreviews.keys.filter { it.id == record.id }.forEach { failedPreviews.remove(it) }
-                            lenses.remove(record.id)
+                            model.chooseLens(record, 0)
                             if (model.firstCamera == record.id) model.pinFirst(null)
                             model.setup.refreshSaved(ticket)
                             if (model.state.value.saved

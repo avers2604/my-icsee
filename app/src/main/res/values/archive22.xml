@@ -1,0 +1,13 @@
+<resources>
+    <string name="sd22_search">Find</string>
+    <string name="sd22_time">Camera clock time</string>
+    <string name="sd22_hint">HHMM or HHMMSS</string>
+    <string name="sd22_error">Enter a time from 00:00:00 to 23:59:59, such as 1830 or 18:30:45.</string>
+    <string name="sd22_gap">The loaded list has no recording at %1$s.</string>
+    <string name="sd22_before">Earlier · %1$s</string>
+    <string name="sd22_after">Later · %1$s</string>
+    <string name="sd22_back">−1 min</string>
+    <string name="sd22_reset">Reset</string>
+    <string name="sd22_forward">+1 min</string>
+    <string name="sd22_invalid">Enter an offset between −86,400 and +86,400 seconds within the supported dates.</string>
+</resources>

@@ -60,6 +60,29 @@ class PhoneVisionAndroidTest {
                 assertFalse(boxes.any { it.isChecked })
                 val offersPan = boxes.any { it.text == host.getString(R.string.vision_follow) }
                 assertEquals(region == FrameRegion.FULL, offersPan)
+                val notifications = boxes.singleOrNull { it.text == host.getString(R.string.vision22_notify) }
+                if (notifications != null) {
+                    val photo = boxes.single { it.text == host.getString(R.string.vision22_crop) }
+                    assertEquals(View.GONE, photo.visibility)
+                    notifications.isChecked = true
+                    assertEquals(View.VISIBLE, photo.visibility)
+                    assertFalse(photo.isChecked)
+                    photo.isChecked = true
+                    notifications.isChecked = false
+                    assertFalse(photo.isChecked)
+                    assertEquals(View.GONE, photo.visibility)
+                }
+                val economy = boxes.single { it.text == host.getString(R.string.vision22_eco) }
+                assertTrue(economy.isEnabled)
+                economy.isChecked = true
+                if (offersPan) {
+                    val follow = boxes.single { it.text == host.getString(R.string.vision_follow) }
+                    follow.isChecked = true
+                    assertFalse(economy.isChecked)
+                    assertFalse(economy.isEnabled)
+                    follow.isChecked = false
+                    assertTrue(economy.isEnabled)
+                }
                 vision.close()
                 assertFalse(dialog.isShowing)
             }

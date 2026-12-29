@@ -1,0 +1,13 @@
+<resources>
+    <string name="ptz22_short_on">Short turn · %1$d ms</string>
+    <string name="ptz22_short_off">Short turn · off</string>
+    <string name="ptz22_short_help">In hold mode each gesture gives a single short turn. Release earlier to request a stop. Saved for the selected motor.</string>
+    <string name="light22_title">Light · %1$s</string>
+    <string name="light22_open">On</string>
+    <string name="light22_close">Off</string>
+    <string name="light22_other">No manual switch</string>
+    <string name="light22_mode">White light mode reported by the camera\n%1$s\n\nCheck the live view for the actual brightness.</string>
+    <string name="light22_read_only">Read only. The camera did not confirm a supported way to change the light.</string>
+    <string name="light22_details">Details</string>
+    <string name="light22_confirm">Change the saved white light setting?\n\n%1$s → %2$s\n\nThe app will send one command and read the setting again.</string>
+</resources>

@@ -18,12 +18,12 @@ junit = "4.13.2"
 json = "20240303"
 
 zxing = "3.5.3"
-xmfunsdk = "4.7.5.3"
+xmfunsdk = "5.1.6"
 
 [libraries]
 litert = { module = "com.google.ai.edge.litert:litert", version = "1.4.2" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
-xmfunsdk = { module = "io.github.xmcamera:libxmfunsdk", version.ref = "xmfunsdk" }
+xmfunsdk = { module = "com.jftechsoft.funsdk:funsdk", version.ref = "xmfunsdk" }
 benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }

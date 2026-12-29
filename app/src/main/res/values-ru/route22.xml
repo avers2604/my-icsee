@@ -1,0 +1,9 @@
+<resources>
+    <string name="route22_wifi">Wi-Fi</string>
+    <string name="route22_local">ЛВС</string>
+    <string name="route22_vpn">VPN</string>
+    <string name="route22_active">Эфир · %1$s</string>
+    <string name="route22_economy">%1$s · экономный</string>
+    <string name="route22_switch">Смена сети…</string>
+    <string name="route22_connect_other">Подключить вторую</string>
+</resources>

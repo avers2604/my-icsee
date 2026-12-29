@@ -28,6 +28,7 @@ internal class XmPtzPanel(
     private val calibration = PtzCalibration(host, camera.id)
     private var tuning: AlertDialog? = null
     private lateinit var axes: Button
+    private lateinit var limit: Button
     private var lenses: Button? = null
     private val actions = mutableListOf<Button>()
     private val touch = PtzTouch(this)
@@ -149,6 +150,7 @@ internal class XmPtzPanel(
     private fun display(owner: XmPtzSession, available: Boolean) {
         controls.display(owner, available)
         axes.isEnabled = available && owner.selection != null
+        limit.isEnabled = axes.isEnabled
         lenses?.isEnabled = available
     }
 
@@ -159,10 +161,15 @@ internal class XmPtzPanel(
             val direction = button.tag as? Direction
             button.isEnabled = motor != null && (direction == null || motor.allows(direction))
         }
+        limit.visible(motor != null)
         if (motor == null) {
             status.setText(R.string.xm_motor_multiple)
             return
         }
+        if (limit.parent == null) {
+            panel.addView(limit, panel.indexOfChild(axes), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        limit.bindShortHold(calibration, PtzCalibration.xmKey(motor), touch)
         touch.attachVideo(gestureSurface)
         overlay?.bind(touch, halt, host.getString(R.string.overlay_motor, motor.channel))
         val hint = if (gestureSurface == null) R.string.ptz_xm_ready else R.string.ptz_swipe_hint
@@ -192,6 +199,7 @@ internal class XmPtzPanel(
         halt = touch.install(panel, actions)
         actions.forEach { it.isEnabled = false }
         panel.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        limit = Button(host)
         axes = Button(host)
         panel.addView(axes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         PlayerControls.tile(axes, 0, R.string.ptz20_axes)
@@ -218,6 +226,7 @@ internal class XmPtzPanel(
         session = null
         tuning?.dismiss()
         axes.visibility = View.GONE
+        limit.visible(false)
         lenses?.isEnabled = true
         controls.hide()
         overlay?.clear()

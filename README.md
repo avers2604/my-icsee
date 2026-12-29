@@ -22,7 +22,13 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 21
+## Android 0.2.0 beta 22
+
+[Что изменилось и как проверить на двух камерах](docs/ANDROID-BETA22.md)
+
+The Android 11+ preview uses direct camera connections and optionally an existing VPN. Home and Together remember lens selection and can switch between explicitly approved routes. This update adds timed PTZ, light setting confirmation, SD archive time search and optional text-only person alerts during viewing. The standard APK excludes FunSDK. The [optional XM build](docs/XM-REMOTE-11.md) pins version 5.1.6 and requires developer credentials. Package `myicsee.app.preview.home`, version code 23. Use the same signer as beta 21.
+
+## Android 0.2.0 beta 21 (previous preview)
 
 [Обновление интерфейса и проверка на телефоне](docs/ANDROID-BETA21.md)
 
@@ -30,17 +36,14 @@ The Android home preview keeps package `myicsee.app.preview.home` and advances t
 
 ## Android 0.2.0 beta 20 (previous preview)
 
-[Что изменилось и как проверить на двух камерах](docs/ANDROID-BETA20.md) · [Домашний шлюз для My TV](tools/home-bridge/README.md)
+[Что изменилось и как проверить на двух камерах](docs/ANDROID-BETA20.md)
 
 The beta 20 home preview was distributed as `myicsee.app.preview.home` with version code 21. A local rebuild needs the same signing identity as the installed copy to update it in place. Signing keys are excluded from this source distribution. Build with JDK 17, Gradle 8.9 and Android SDK 35.
 
 ```sh
 gradle -PenablePreview=true -PhomePreview=true :app:assemblePreview
 gradle -PenablePreview=true -PhomePreview=true -I tools/wifi-tests/init.gradle :core:test :core:verifyCore :app:testPreviewUnitTest
-(cd tools/home-bridge && python3 -B -m unittest -v)
 ```
-
-The optional bridge runs on a separate home computer. No server, remote subscription or running gateway is required for direct camera access.
 
 ## Android 0.2.0 beta 19 (previous preview)
 

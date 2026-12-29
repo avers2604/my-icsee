@@ -69,10 +69,17 @@ internal class ArchiveDayTimeline(
 
     fun highlight(cue: ArchiveCue): ArchiveCue.Jump? {
         val jump = cue.locate(start.toLocalDate(), ranges) ?: return null
-        selectedSecond = jump.second
-        zoom(1)
-        zoom(1)
+        focusSecond(jump.second)
         return jump
+    }
+
+    fun search(second: Int): List<ArchiveCue.Jump> = ArchiveTimeSearch.locate(second, ranges)
+
+    fun focusSecond(second: Int) {
+        viewport = TimelineViewport()
+        selectedSecond = second
+        zoom(1)
+        zoom(1)
     }
 
     fun zoom(direction: Int) {

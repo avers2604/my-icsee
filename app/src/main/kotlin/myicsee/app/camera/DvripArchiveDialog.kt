@@ -11,6 +11,8 @@ import android.text.InputType
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -22,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import myicsee.app.R
 import myicsee.app.camera.DvripArchiveCatalog.Entry
 import myicsee.core.ArchiveBrowse
@@ -246,17 +249,29 @@ internal class DvripArchiveDialog(
                 info.text = activity.getString(R.string.events20_corrected, target.start.format(recordingTime))
                 info.visibility = if (offsetSeconds == 0L) View.GONE else View.VISIBLE
             }
-            form.archiveButton(R.string.events20_correct) {
-                val seconds = field.text.toString().toLongOrNull()
+            fun correct(seconds: Long?) {
                 val target = seconds?.let(base::corrected)
-                if (target != null) {
-                    offsetSeconds = seconds
-                    choose(target.start.toLocalDate())
-                    update()
-                } else {
-                    field.error = activity.getString(R.string.events20_correction)
+                if (seconds == null || target == null) {
+                    field.error = activity.getString(R.string.sd22_invalid)
+                    return
                 }
+                field.error = null
+                field.setText(seconds.toString())
+                offsetSeconds = seconds
+                choose(target.start.toLocalDate())
+                update()
             }
+
+            val steps = LinearLayout(activity)
+            steps.archiveButton(R.string.sd22_back) {
+                correct(field.text.toString().toLongOrNull()?.minus(60L))
+            }.layoutParams = stretch()
+            steps.archiveButton(R.string.sd22_reset) { correct(0L) }.layoutParams = stretch()
+            steps.archiveButton(R.string.sd22_forward) {
+                correct(field.text.toString().toLongOrNull()?.plus(60L))
+            }.layoutParams = stretch()
+            form.addView(steps)
+            form.archiveButton(R.string.events20_correct) { correct(field.text.toString().toLongOrNull()) }
             form.addView(info)
             update()
         }
@@ -390,7 +405,8 @@ internal class DvripArchiveDialog(
         private fun addTimeline(): ArchiveCue.Jump? {
             val timeline = ArchiveDayTimeline(activity, day, entries)
             val jump = cue?.let { timeline.highlight(it) }
-            if (jump != null) addJump(jump)
+            if (jump != null) addJump(jump, timeline)
+            if (!login.compatible && entries.isNotEmpty()) timeSearch(timeline)
             val tools = LinearLayout(activity)
 
             fun tool(
@@ -409,11 +425,11 @@ internal class DvripArchiveDialog(
             return jump
         }
 
-        private fun addJump(jump: ArchiveCue.Jump) {
+        private fun addJump(jump: ArchiveCue.Jump, timeline: ArchiveDayTimeline) {
             val label = LocalTime.ofSecondOfDay(jump.second.toLong()).format(clockTime)
             if (jump.matches.isEmpty()) {
                 form.addView(TextView(activity).apply { text = activity.getString(R.string.events20_gap, label) })
-                if (!login.compatible) offerNearest(jump.second)
+                if (!login.compatible) offerNearby(form, timeline, jump.second, timeline.search(jump.second))
             } else if (!login.compatible) {
                 form.archiveButton(R.string.events20_jump) {
                     select(jump.matches.toIntArray(), jump.second)
@@ -430,19 +446,76 @@ internal class DvripArchiveDialog(
             }
         }
 
-        private fun offerNearest(second: Int) {
-            val midnight = day.atStartOfDay()
-            val nearest = entries.mapNotNull { entry ->
-                val range = myicsee.core.ArchiveNavigation.window(day, entry.begin, entry.end)
-                    ?: return@mapNotNull null
-                val first = Duration.between(midnight, range.start).seconds.toInt()
-                val last = first + range.seconds - 1
-                entry to second.coerceIn(first, last)
-            }.minByOrNull { kotlin.math.abs(it.second - second) } ?: return
-            val label = LocalTime.ofSecondOfDay(nearest.second.toLong()).format(clockTime)
-            form.archiveButton(R.string.events20_nearest) {
-                openAt(source(nearest.first), nearest.second)
-            }.text = activity.getString(R.string.events20_nearest, label)
+        private fun timeSearch(timeline: ArchiveDayTimeline) {
+            val row = LinearLayout(activity)
+            val field = EditText(activity).apply {
+                inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
+                setSingleLine(true)
+                setHint(R.string.sd22_hint)
+                id = View.generateViewId()
+                setSelectAllOnFocus(true)
+            }
+            form.addView(TextView(activity).apply {
+                setText(R.string.sd22_time)
+                labelFor = field.id
+            })
+            row.addView(field, stretch())
+            val nearby = column()
+            field.doAfterTextChanged { nearby.removeAllViews() }
+
+            fun find() {
+                if (!active) return
+                val second = ArchiveTimeSearch.parse(field.text.toString())
+                if (second == null) {
+                    field.error = activity.getString(R.string.sd22_error)
+                    return
+                }
+                activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+                field.clearFocus()
+                nearby.removeAllViews()
+                val choices = timeline.search(second)
+                timeline.focusSecond(second)
+                val match = choices.singleOrNull { it.second == second }
+                if (match != null) {
+                    select(match.matches.toIntArray(), second)
+                } else {
+                    val label = LocalTime.ofSecondOfDay(second.toLong()).format(clockTime)
+                    nearby.addView(TextView(activity).apply {
+                        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                        text = activity.getString(R.string.sd22_gap, label)
+                    })
+                    offerNearby(nearby, timeline, second, choices)
+                }
+            }
+
+            field.setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_SEARCH) {
+                    find()
+                    true
+                } else {
+                    false
+                }
+            }
+            row.archiveButton(R.string.sd22_search, ::find)
+            form.addView(row)
+            form.addView(nearby)
+        }
+
+        private fun offerNearby(
+            parent: LinearLayout,
+            timeline: ArchiveDayTimeline,
+            second: Int,
+            choices: List<ArchiveCue.Jump>,
+        ) {
+            for (choice in choices) {
+                val label = if (choice.second < second) R.string.sd22_before else R.string.sd22_after
+                val time = LocalTime.ofSecondOfDay(choice.second.toLong()).format(clockTime)
+                parent.archiveButton(label) {
+                    timeline.focusSecond(choice.second)
+                    select(choice.matches.toIntArray(), choice.second)
+                }.text = activity.getString(label, time)
+            }
         }
 
         private fun source(entry: Entry) = ArchiveSource(camera, login.user, login.password, channel, day, entry)

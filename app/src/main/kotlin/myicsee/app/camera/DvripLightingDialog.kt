@@ -202,8 +202,13 @@ internal class DvripLightingDialog(
 
     private fun finishLight(result: DvripLightSession.Result) {
         if (result.outcome == null) {
-            val warning = if (result.ambiguous) "\n\n" + activity.getString(R.string.session_light_channels) else ""
-            message(details(result.status) + warning)
+            val reason = if (result.ambiguous) R.string.session_light_channels else R.string.light22_read_only
+            val note = activity.getString(reason)
+            val read = builder().setTitle(lightTitle())
+                .setMessage("$note\n\n" + modeSummary(result.status))
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.light22_details) { _, _ -> message(details(result.status)) }
+            replace(read.create())
             return
         }
         val verified =
@@ -224,7 +229,7 @@ internal class DvripLightingDialog(
         val action = if (enabled) R.string.quick_light_off else R.string.quick_light_on
         val summary =
             builder()
-                .setTitle(R.string.quick_light_title)
+                .setTitle(lightTitle())
                 .setMessage(activity.sessionPrompt(activity.getString(state)))
                 .setNeutralButton(R.string.quick_light_modes) { _, _ -> showModes(result, submit) }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -232,6 +237,19 @@ internal class DvripLightingDialog(
                 .create()
         replace(summary)?.setOnClickListener { submit(Action.QUICK) }
     }
+
+    private fun lightTitle() = activity.getString(R.string.light22_title, camera.name)
+
+    private fun label(value: String?) = activity.getString(
+        when (value) {
+            "Open" -> R.string.light22_open
+            "Close" -> R.string.light22_close
+            else -> R.string.light22_other
+        },
+    )
+
+    private fun modeSummary(result: DvripLightingStatus) =
+        activity.getString(R.string.light22_mode, label(result.white))
 
     private fun details(result: DvripLightingStatus): String {
         val unknown = activity.getString(R.string.camera_dvrip_unknown)
@@ -254,9 +272,17 @@ internal class DvripLightingDialog(
         val target = DvripWhiteLight.opposite(expected)
         val summary =
             builder()
-                .setMessage(activity.sessionPrompt(details(result)))
+                .setTitle(lightTitle())
+                .setMessage(activity.sessionPrompt(modeSummary(result)))
                 .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.light22_details) { _, _ ->
+                    val info = builder().setTitle(lightTitle()).setMessage(activity.sessionPrompt(details(result)))
+                        .setPositiveButton(R.string.quick_light_modes) { _, _ -> showModes(result, submit) }
+                        .setNegativeButton(android.R.string.cancel, null)
+                    replace(info.create())
+                }
         if (result.quickWhite != null) {
+            summary.setMessage(activity.sessionPrompt(modeSummary(result) + "\n\n" + details(result)))
             summary.setNeutralButton(R.string.quick_light_title) { _, _ -> showOptions(result, submit) }
         }
         if (target == null || expected == null) {
@@ -268,7 +294,8 @@ internal class DvripLightingDialog(
             val button = if (target == "Open") R.string.camera_white_on else R.string.camera_white_off
             val confirmation =
                 builder()
-                    .setMessage(activity.getString(R.string.camera_white_confirm, expected, target))
+                    .setTitle(lightTitle())
+                    .setMessage(activity.getString(R.string.light22_confirm, label(expected), label(target)))
                     .setPositiveButton(button, null)
                     .setNegativeButton(android.R.string.cancel, null)
                     .create()

@@ -19,7 +19,6 @@ import myicsee.core.PersonState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val SAMPLE_MS = 250L
 private const val POLL_MS = 80L
 private const val CAPTURE_MAX_AGE = 300L
 private const val MAX_IDLE_MS = 4000L
@@ -36,10 +35,10 @@ internal class VisionSession(
     private val app = frame.context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("MyICSee-local-vision")
-    private val alerts = if (options.alerts) VisionAlerts(app) else null
+    private val alerts = if (options.alerts) VisionAlerts(app, options.photo) else null
     private val follower = if (options.follow) VisionFollower(target) else null
     private val zone = options.zone?.let { PtzZoneSession(target, it) }
-    private val worker = VisionRuntime(target, overlay, alerts, follower, zone)
+    private val worker = VisionRuntime(target, overlay, alerts, follower, zone, options)
     private val tick = Runnable { sample() }
     private val lifecycle = (frame.context as? LifecycleOwner)?.lifecycle
     private val pause = LifecycleEventObserver { _, event ->
@@ -140,7 +139,7 @@ internal class VisionSession(
         }
         lastCopy = SystemClock.elapsedRealtime()
         zone?.showHint()
-        val delay = (SAMPLE_MS - (lastCopy - copiedAt)).coerceAtLeast(POLL_MS)
+        val delay = (worker.sampleInterval - (lastCopy - copiedAt)).coerceAtLeast(POLL_MS)
         main.postDelayed(tick, delay)
     }
 
@@ -180,7 +179,11 @@ private class VisionRuntime(
     private val alerts: VisionAlerts?,
     private val follower: VisionFollower?,
     private val zone: PtzZoneSession?,
+    private val options: VisionOptions,
 ) : AutoCloseable {
+    @Volatile var sampleInterval = options.sampleInterval(PersonState.UNAVAILABLE)
+        private set
+
     private val gate = LocalPersonGate()
     private lateinit var zones: DetectionZones
     private lateinit var model: PhoneDetector
@@ -208,9 +211,17 @@ private class VisionRuntime(
         val people = model.detect(input)
         val valid = checkNotNull(zones.filter(people))
         val observation = gate.observe(EPOCH, captured, SystemClock.elapsedRealtime(), valid)
+        // An uncertain candidate in a watched zone is not a clear frame. Keep the
+        // normal sampling rate and break any pending alert rearm without affecting PTZ.
+        val presence = if (valid.isNotEmpty() && observation.state == PersonState.ABSENT) {
+            PersonObservation(PersonState.CONFIRMING)
+        } else {
+            observation
+        }
+        sampleInterval = options.sampleInterval(presence.state)
         val delivered = overlay.submit(EPOCH, captured, observation)
         if (!delivered) return 0
-        observation.box?.let { alerts?.show(input, it) }
+        alerts?.observe(input, presence, captured)
         zone?.let { route ->
             val unique = if (people.size > 1) PersonObservation(PersonState.AMBIGUOUS) else observation
             return runCatching { route.observe(unique, captured) }.getOrDefault(R.string.camera_ptz_uncertain)

@@ -19,7 +19,7 @@ import com.manager.device.media.MediaManager
 import com.manager.device.media.attribute.PlayerAttribute
 import com.manager.device.media.monitor.MonitorManager
 
-// FunSDK 4.7.5.3 has process-wide account state. Only the foreground viewer may own it.
+// FunSDK has process-wide account state. Only the foreground viewer may own it.
 internal class CloudEngine : CloudPlayback {
     private var session: XmSession? = null
 
@@ -84,7 +84,7 @@ private class XmSession(
             // SysInitLocal keeps the device list on this phone. A serial, unlike an IP,
             // still uses XM's remote service. Do not initialize logging or upload a device list.
             if (!initialized) {
-                // This is the manifest-based initializer documented by xmcamera/libxmfunsdk.
+                // Use the app-specific certificate from the XM build manifest only.
                 @Suppress("DEPRECATION")
                 val sdk = XMFunSDKManager.getInstance().initXMCloudPlatform(app)
                 check(sdk.isLoadLibrarySuccess)

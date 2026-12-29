@@ -1,0 +1,9 @@
+<resources>
+    <string name="route22_wifi">Wi-Fi</string>
+    <string name="route22_local">LAN</string>
+    <string name="route22_vpn">VPN</string>
+    <string name="route22_active">Live · %1$s</string>
+    <string name="route22_economy">%1$s · low data</string>
+    <string name="route22_switch">Switching network…</string>
+    <string name="route22_connect_other">Connect other camera</string>
+</resources>

@@ -265,6 +265,12 @@ internal class CameraPtzDialog(
                 overlay?.bind(pad, stop, activity.getString(R.string.overlay_onvif))
             }
             panel.addRow(status)
+            if (Step.PULSE in steps) {
+                val limit = Button(activity)
+                panel.addRow(limit)
+                limit.bindShortHold(calibration, motorKey(current), pad)
+                actions.add(limit)
+            }
             actions.add(option(R.string.ptz20_axes) {
                 choiceDialog = calibration.edit(activity, motorKey(current))
             })
