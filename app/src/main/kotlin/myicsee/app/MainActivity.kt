@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
@@ -53,7 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModelProvider
@@ -70,11 +74,17 @@ import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CardPreviewView
 import myicsee.app.camera.DiscoveryFailure
+import myicsee.app.camera.CameraWallActivity
 import myicsee.app.camera.HevcDiagnosticActivity
+import myicsee.app.camera.HomeBoard
+import myicsee.app.camera.HomeVpn
+import myicsee.app.camera.homeHeights
 import myicsee.app.camera.OnvifFailure
 import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.TrackingSheet
 import myicsee.app.camera.trackingProfile
+import myicsee.app.camera.wallChoices
+import myicsee.app.camera.wallPair
 import myicsee.core.AppearanceSettings
 import myicsee.core.FrameRetention
 import myicsee.core.HomeOperationGate
@@ -116,6 +126,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var model: HomeViewModel
+    internal val board by lazy(LazyThreadSafetyMode.NONE) { HomeBoard(this, model.refusals) }
+    internal var liveHome by mutableStateOf(true)
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
     private lateinit var appearance: AppearanceStore
@@ -205,6 +217,7 @@ class MainActivity : ComponentActivity() {
         trackingSheet?.close()
         trackingSheet = null
         previewAllowed = false
+        board.stop()
         previewEpoch++
         super.onPause()
     }
@@ -237,10 +250,11 @@ internal class HomeOptions(
 )
 
 private class CameraEdits {
+    var route by mutableStateOf<SavedCamera?>(null)
     var rename by mutableStateOf<SavedCamera?>(null)
     var showSearch by mutableStateOf(false)
     var reload by mutableIntStateOf(0)
-    val lenses = mutableStateMapOf<String, Int>()
+    var refreshing by mutableStateOf(true)
     var remove by mutableStateOf<SavedCamera?>(null)
 }
 
@@ -278,7 +292,7 @@ private class CameraPage(
     val page get() = home.page
     val filter get() = home.filter
     val hasSpace get() = saved.size < CameraProfile.LIMIT
-    val lenses get() = edits.lenses
+    val lenses get() = model.lenses
     var rename by edits::rename
     var remove by edits::remove
     var showSearch by edits::showSearch
@@ -349,6 +363,7 @@ private class CameraPage(
         ) {
             return
         }
+        host.board.stop()
         failedPreviews.remove(k)
         if (!mode.repeatable) autoTarget = null
         activePreview = PreviewRequest(k, ++previewSerial, mode)
@@ -357,6 +372,12 @@ private class CameraPage(
     fun cancelPreview() {
         autoTarget = null
         activePreview = null
+    }
+
+    fun toggleLive() {
+        host.board.stop()
+        cancelPreview()
+        host.liveHome = !host.liveHome
     }
 
     fun navigate(next: Int) {
@@ -368,6 +389,7 @@ private class CameraPage(
             model.clearMessage()
             return
         }
+        host.board.stop()
         cancelPreview()
         stills.clear()
         retention.clear()
@@ -438,7 +460,18 @@ private fun CameraScreen(
             }
         }
         LaunchedEffect(Unit) {
-            if (page != ADD) operation { ticket -> model.setup.refreshSaved(ticket) }
+            // Do not open a stale saved list for a frame before the initial vault refresh.
+            if (page != ADD && !busy) {
+                operation { ticket ->
+                    try {
+                        model.setup.refreshSaved(ticket)
+                    } finally {
+                        edits.refreshing = false
+                    }
+                }
+            } else {
+                edits.refreshing = false
+            }
         }
         PreviewEffects(previewAllowed, options.refreshSeconds)
         Layout(options, previewAllowed, previewEpoch)
@@ -521,7 +554,7 @@ private fun CameraPage.Layout(
                     !busy,
                     hasSpace && saved.isNotEmpty(),
                     saved.isNotEmpty(),
-                    HeaderActions(::navigate, ::searchToggle) { reload++ },
+                    HeaderActions(::navigate, ::searchToggle, host.liveHome, ::toggleLive) { reload++ },
                 )
                 when (page) {
                     EVENTS -> EventScreen(saved, reload) { navigate(CAMERAS) }
@@ -563,19 +596,52 @@ private fun CameraPage.CameraList(
         )
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        if (message != 0) item { Message() }
-        if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }
-        if (saved.isNotEmpty() && filtered.isEmpty()) item { Detail(R.string.home_no_matches) }
-        items(filtered, key = { "saved-" + it.id }) { record ->
-            Record(record, previewAllowed, previewEpoch, refreshSeconds)
+    val live = host.liveHome
+    val enabled = previewAllowed && !blocked && activePreview == null && autoTarget == null
+    if (live && enabled && !edits.refreshing) {
+        LaunchedEffect(saved) { model.refusals.retain(saved) }
+        RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
+    }
+    val wall = !showSearch && wallPair(wallChoices(saved)).isNotEmpty()
+    val inset = if (live) 10.dp else 16.dp
+    val gap = if (live) 10.dp else 14.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = (maxWidth - inset * 2).value
+        val room = (maxHeight - 12.dp - (if (message == 0) 0.dp else 58.dp)).value
+        val heights =
+            if (live) {
+                val paired = filtered.size == 2
+                val available = (room - if (paired) 106f else 48f).coerceAtLeast(112f)
+                val aspects = filtered.map { record -> host.board.aspect(record.id, lenses[record.id] ?: 0) }
+                if (paired) {
+                    homeHeights(width, available, aspects)
+                } else {
+                    aspects.map { homeHeights(width, available, listOf(it)).single() }
+                }
+            } else {
+                emptyList()
+            }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = inset, end = inset, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            if (message != 0) item { Message() }
+            if (saved.isEmpty() && !busy) item { Welcome(true) { navigate(ADD) } }
+            if (saved.isNotEmpty() && filtered.isEmpty()) item { Detail(R.string.home_no_matches) }
+            itemsIndexed(filtered, key = { _, record -> "saved-" + record.id }) { index, record ->
+                Record(record, previewAllowed, previewEpoch, refreshSeconds, heights.getOrNull(index)?.dp)
+            }
+            if (wall) item(key = "wall") {
+                WallEntry(previewAllowed && !blocked && activePreview == null) {
+                    host.board.stop()
+                    cancelPreview()
+                    host.startActivity(Intent(host, CameraWallActivity::class.java))
+                }
+            }
+            if (!hasSpace) item { Detail(R.string.at_capacity) }
         }
-        if (!hasSpace) item { Detail(R.string.at_capacity) }
     }
 }
 
@@ -606,6 +672,7 @@ private fun CameraPage.Record(
     previewAllowed: Boolean,
     previewEpoch: Int,
     refreshSeconds: Int,
+    liveHeight: Dp?,
 ) {
     val context = host
     val dark = MaterialTheme.colorScheme.background.luminance() < MaterialTheme.colorScheme.onBackground.luminance()
@@ -614,6 +681,14 @@ private fun CameraPage.Record(
     val k = PreviewKey(record.id, lens)
     val request = activePreview?.takeIf { it.key == k && previewAllowed }
 
+    val preview =
+        request?.let {
+            remember(it.serial, previewEpoch) {
+                CardPreviewView(host, record.id, lens, it.mode) { bitmap ->
+                    receive(it, bitmap, previewEpoch)
+                }
+            }
+        }
     CameraCard(
         CardState(
             record = record,
@@ -627,14 +702,29 @@ private fun CameraPage.Record(
             debug = debug,
         ),
         actions(record, k, dark),
+        preview,
+        liveHeight?.let {
+            HomePicture(
+                tile = host.board[record.id]?.takeIf { tile -> tile.source.lens == lens },
+                height = it,
+                retry = host.board::retry,
+                editRoute = { edits.route = record },
+                pause = ::toggleLive,
+            )
+        },
     ) {
-        if (request != null) {
-            key(request.serial) {
-                AndroidView(factory = {
-                    CardPreviewView(host, record.id, lens, request.mode) { bitmap ->
-                        receive(request, bitmap, previewEpoch)
-                    }.view
-                }, modifier = Modifier.fillMaxSize())
+        if (preview != null) {
+            key(preview) {
+                AndroidView(
+                    factory = { preview.view },
+                    modifier =
+                        Modifier.fillMaxSize().onGloballyPositioned { position ->
+                            if (position.boundsInWindow().isEmpty && activePreview == request) {
+                                preview.cancelPreview()
+                                cancelPreview()
+                            }
+                        },
+                )
             }
         }
     }
@@ -648,9 +738,13 @@ private fun CameraPage.actions(
     val context = host
 
     fun launch(activity: Class<*>) {
+        if (!host.previewEnabled() || host.isFinishing) return
+        host.board.stop()
         cancelPreview()
         context.startActivity(
-            Intent(context, activity).putExtra(CameraPreviewActivity.EXTRA_ID, record.id),
+            Intent(context, activity)
+                .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
+                .putExtra(CameraPreviewActivity.EXTRA_LENS, k.lens),
         )
     }
     return CardActions(
@@ -690,6 +784,10 @@ private fun CameraPage.actions(
 
 @Composable
 private fun CameraPage.CameraDialogs() {
+    edits.route?.let { record ->
+        val selected = remember(record.id) { HomeVpn.selected(host, record.id) }
+        HomeVpnDialog(record, selected) { edits.route = null }
+    }
     rename?.let { record ->
         var name by remember(record.id) { mutableStateOf(record.name.orEmpty()) }
         AlertDialog(

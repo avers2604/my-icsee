@@ -1,0 +1,20 @@
+<resources>
+    <string name="vision_phone">ИИ телефона</string>
+    <string name="vision_info">Телефон выделит человека рамкой после трёх подтверждений. Учитываются зоны выбранного объектива. Обработка идёт на телефоне до остановки, смены кадра или выхода из эфира.</string>
+    <string name="vision_alerts">Уведомлять со снимком человека. Фрагмент кадра виден в уведомлениях до 30 секунд. Приложение не сохраняет его в галерею.</string>
+    <string name="vision_grant">Разрешить уведомления</string>
+    <string name="vision_follow">Разрешаю камере следовать за человеком по горизонтали. До 6 малых шагов ONVIF за минуту. Зоны сдвигаются вместе с камерой. Перед запуском выключите встроенное слежение.</string>
+    <string name="vision_no_motor">Рамка будет следовать за человеком. Управлять мотором с телефона можно в режиме одного объектива с относительными шагами ONVIF.</string>
+    <string name="vision_need_frame">Дождитесь видео и откройте весь кадр выбранного объектива.</string>
+    <string name="vision_start">Начать анализ</string>
+    <string name="vision_loading">Запуск ИИ · Стоп</string>
+    <string name="vision_stop">ИИ · Стоп</string>
+    <string name="vision_patrol_stop">Слежение · Стоп</string>
+    <string name="vision_error">Не удалось запустить или продолжить анализ кадров. Проверьте совместимость телефона и перезапустите просмотр.</string>
+    <string name="vision_person">Обнаружен человек</string>
+    <string name="vision_notification">ИИ телефона · событие в зоне наблюдения</string>
+    <string name="vision_motion_unavailable">Камера не подтвердила малые шаги ONVIF. Запустите анализ без поворота.</string>
+    <string name="vision_motion_ended">Автослежение завершено. Для продолжения снова включите ИИ телефона.</string>
+    <string name="vision_motion_failed">Камера не подтвердила шаг поворота. Слежение остановлено.</string>
+    <string name="vision_stalled">Нет свежих кадров. ИИ телефона остановлен.</string>
+</resources>

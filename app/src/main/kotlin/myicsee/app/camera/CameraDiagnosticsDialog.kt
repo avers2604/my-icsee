@@ -26,7 +26,11 @@ private const val WEEK_DAYS = 7
 internal class CameraDiagnosticsDialog(
     private val activity: Activity,
     private val camera: CameraProfile,
+    private val playback: LivePlaybackReport?,
+    private val failure: Int? = null,
 ) : AutoCloseable {
+    constructor(activity: Activity, camera: CameraProfile) : this(activity, camera, null)
+
     private var dialog: AlertDialog? = null
 
     @Volatile private var closed = false
@@ -47,6 +51,17 @@ internal class CameraDiagnosticsDialog(
     fun show() {
         val groups = DvripLightingClient.DiagnosticGroup.values()
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        failure?.let { code ->
+            form.addView(
+                TextView(activity).apply {
+                    text =
+                        activity.getString(R.string.repair_last, activity.getString(code))
+                },
+            )
+        }
+        playback?.let { report ->
+            form.addView(TextView(activity).apply { text = report.describe(activity) })
+        }
         form.addView(TextView(activity).apply { setText(R.string.diag_notice) })
         for (group in groups) {
             form.addView(

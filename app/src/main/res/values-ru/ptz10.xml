@@ -1,0 +1,19 @@
+<resources>
+    <string name="xm_motor_consent">Камера %1$s. Пульт выполнит один вход и проверит возможности камеры без движения. Вход не зашифрован. Используйте доверенную сеть. Мотор может не выполнить команду остановки. Убедитесь, что ему ничто не мешает.</string>
+    <string name="xm_motor_read">Проверяем каналы поворота…</string>
+    <string name="xm_motor_unknown">X3 · Камера не подтвердила канал поворота. Команда движения не отправлена. Попробуйте ONVIF для выбранного изображения.</string>
+    <string name="xm_motor_choose">Выбрать мотор</string>
+    <string name="xm_motor_multiple">Камера сообщила о нескольких моторах. Выберите канал. Номер окна с видео может отличаться от номера мотора.</string>
+    <string name="xm_motor_number">XM %1$d · %2$s</string>
+    <string name="xm_motor_legacy">XM 0 · базовый</string>
+    <string name="xm_motor_both">обе оси</string>
+    <string name="xm_motor_vertical">вертикаль</string>
+    <string name="xm_motor_horizontal">горизонталь</string>
+    <string name="xm_motor_confirmed">мотор</string>
+    <string name="xm_motor_dual">Пульт управляет мотором камеры независимо от выбранного окна.</string>
+    <string name="xm_motor_speed">Скорость · %1$s</string>
+    <string name="xm_motor_speeds">Скорость поворота</string>
+    <string name="xm_motor_slow">Низкая</string>
+    <string name="xm_motor_normal">Обычная</string>
+    <string name="xm_motor_high">Высокая</string>
+</resources>

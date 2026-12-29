@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import myicsee.app.R
 import myicsee.core.DvripAttemptGuard
+import myicsee.core.ObservationAdmission
 
 /** Read-only feedback. Refreshing a label never repeats a login or a camera command. */
 internal object DvripFeedback {
@@ -17,7 +18,19 @@ internal object DvripFeedback {
     fun status(
         context: Context,
         host: String,
-    ): String? = describe(Strings(context::getString), DvripLightingClient.loginStatus(host))
+    ): String? {
+        val result = DvripLightingClient.loginStatus(host)
+        if (result.state == DvripAttemptGuard.State.ACTIVE) {
+            val label =
+                if (ObservationAdmission.shared.observing(null, host)) {
+                    R.string.events_bg_blocking
+                } else {
+                    DvripLightingClient.busyMessage(host) ?: R.string.dvrip_session_active
+                }
+            return context.getString(label)
+        }
+        return describe(Strings(context::getString), result)
+    }
 
     fun interface Strings {
         fun getString(

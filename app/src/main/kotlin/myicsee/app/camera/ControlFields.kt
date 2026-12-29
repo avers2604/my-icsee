@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import myicsee.app.R
 
@@ -27,6 +28,7 @@ internal class ControlFields(
     constructor(context: Context, camera: CameraProfile, initial: CameraProfile) :
         this(context, camera, initial.user, initial.password)
 
+    private var reset: (() -> Unit)? = null
     private val toggle = Button(context).apply { setAllCaps(false) }
     private val details = LinearLayout(context).apply { orientation = VERTICAL }
     private val login = field(R.string.camera_user, false, user)
@@ -50,8 +52,13 @@ internal class ControlFields(
                 setOnClickListener { restoreLogin() }
             }
         details.addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        details.addView(TextView(context).apply { setText(R.string.ptz_control_reuse) })
         expanded(false)
         toggle.setOnClickListener { expanded(details.visibility != View.VISIBLE) }
+    }
+
+    fun onReset(action: () -> Unit) {
+        reset = action
     }
 
     private fun restoreLogin() {
@@ -62,6 +69,7 @@ internal class ControlFields(
         login.setText(camera.user)
         secret.setText(camera.password)
         remember.isChecked = false
+        reset?.invoke()
         expanded(false)
     }
 

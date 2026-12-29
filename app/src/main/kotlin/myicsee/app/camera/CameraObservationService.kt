@@ -134,7 +134,7 @@ internal class CameraObservationService : Service() {
             cameraRequest {
                 if (run.cancelled.get()) return
                 val camera = CameraVault(this).read(run.id) ?: throw IOException("Camera removed")
-                host = camera.host()
+                host = camera.host().also(run.lease::bindHost)
                 val client = DvripLightingClient(this, camera, false)
                 run.client = client
                 if (run.cancelled.get()) {
@@ -254,6 +254,11 @@ internal class CameraObservationService : Service() {
         private const val RESULT_ID = 8202
         val activeCameraId: String? get() = ObservationAdmission.shared.activeCameraId()
 
+        fun blocksArchive(
+            cameraId: String,
+            host: String?,
+        ): Boolean = ObservationAdmission.shared.observing(cameraId, host)
+
         fun canStart(context: Context): Boolean {
             if (!CameraEventNotifications(context).allowed()) return false
             val nm = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -292,7 +297,7 @@ internal class CameraObservationService : Service() {
             }.getOrDefault(false)
         }
 
-        fun stop(context: Context) {
+        private fun stop(context: Context) {
             context.stopService(Intent(context, CameraObservationService::class.java))
         }
 

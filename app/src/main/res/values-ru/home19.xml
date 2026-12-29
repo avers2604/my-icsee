@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_live_pause">Приостановить эфир на главной</string>
+    <string name="home_live_resume">Включить эфир на главной</string>
+    <string name="home_open_camera">Открыть камеру «%1$s»</string>
+    <string name="home_live_failed">Нет видео</string>
+    <string name="home_live_on">● В эфире</string>
+</resources>

@@ -1,13 +1,10 @@
 package myicsee.app.camera
 
-import android.app.PictureInPictureParams
 import android.content.res.Configuration
-import android.graphics.Rect
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowInsets
-import android.view.WindowInsetsController
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -27,22 +24,29 @@ internal class CameraPreviewActivity :
     LiveCameraStream.Callbacks {
     companion object {
         const val EXTRA_ID = "camera_id"
+        const val EXTRA_LENS = "camera_lens"
+        private const val GRID_MODE = "camera_grid_mode"
+        private const val SHOW_BOTH = "show_both"
         const val EXTRA_ARCHIVE_DAY = "archive_day"
         const val EXTRA_ARCHIVE_CHANNEL = "archive_channel"
         private const val LAST_CHANNEL = 63
     }
 
     private val cameras = mutableListOf<CameraProfile>()
-    private lateinit var camera: CameraProfile
+    lateinit var camera: CameraProfile
+        private set
     private lateinit var ui: LivePreviewUi
     private lateinit var talk: PreviewTalk
-    private val route = PreviewRoute(this) { stopWith(R.string.camera_preview_network) }
+    private val prefs = ViewerPrefs(this)
+    private val route = PreviewRoute(this) { routeLost() }
     private val primary = LiveCameraStream(0, this)
     private val secondary = LiveCameraStream(1, this)
     private val lens = ActiveLens()
     private val active get() = if (lens.index == 1) secondary else primary
-    private val device get() = lens.allowsDeviceCommands(dual)
-    private val interactive get() = started && resumed && !isFinishing && !pipRequested && !isInPictureInPictureMode
+    private val device get() = lens.allowsDeviceCommands(camera.hasSecondLens())
+    private val lensSelection = mutableMapOf<String, Int>()
+    private val selectedFrame get() = if (dual && lens.index == 1) checkNotNull(ui.second) else ui.first
+    val interactive get() = started && resumed && !isFinishing && !pipRequested && !isInPictureInPictureMode
     private var lease: PlaybackAdmission.Lease? = null
     private var dialog: AutoCloseable? = null
     private var initialArchive: LocalDate? = null
@@ -51,10 +55,14 @@ internal class CameraPreviewActivity :
     private var mode = 1
     private var dual = false
     private var audioOn = false
+    private val recovery = PreviewRecovery(this, route)
+    private val automatic = AutoPlayback(this, prefs, recovery::rememberStream)
+    private lateinit var tools: ViewerTools
     private var focusMode = false
     private var pipRequested = false
     private var returning = false
     private var resumeNetwork: Network? = null
+    private var resumeStreams: Set<Int>? = null
     private var started = false
     private var resumed = false
 
@@ -64,27 +72,57 @@ internal class CameraPreviewActivity :
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val vault = CameraVault(this)
         vault.ids().mapNotNullTo(cameras) { vault.read(it) }
-        val wanted = intent.getStringExtra(EXTRA_ID)
+        val wanted = savedInstanceState?.getString(EXTRA_ID) ?: intent.getStringExtra(EXTRA_ID)
         selected = cameras.indexOfFirst { it.id == wanted }
-        if (selected < 0 || !readArchive()) {
+        if (selected < 0 || (savedInstanceState == null && !readArchive())) {
             finish()
             return
         }
         camera = cameras[selected]
-        mode = intent.getIntExtra("camera_grid_mode", 1).takeIf(CameraGridPolicy::validMode) ?: 1
-        dual = mode == 1 && camera.hasSecondLens()
+        if (routeExplicitLaunch(savedInstanceState)) {
+            finish()
+            return
+        }
+        // A recreated activity has no verified route. Keep its selection and wait for an explicit retry.
+        returning = savedInstanceState != null
+        val requestedMode = savedInstanceState?.getInt(GRID_MODE) ?: intent.getIntExtra(GRID_MODE, 1)
+        mode = requestedMode.takeIf(CameraGridPolicy::validMode) ?: 1
+        dual = mode == 1 && camera.hasSecondLens() && savedInstanceState?.getBoolean(SHOW_BOTH, true) != false
+        val initialLens = savedInstanceState?.getInt(EXTRA_LENS) ?: intent.getIntExtra(EXTRA_LENS, 0)
+        lens.select(initialLens, camera.hasSecondLens())
         ui = LivePreviewUi(this)
         talk =
             PreviewTalk(this, ui, { it === camera && device && interactive }, {
                 closeControls()
                 setAudio(false)
             }, ::refresh)
+        tools = ViewerTools(this, prefs, { active }, { selectedFrame }, route)
+        tools.bind(ui)
         bindNavigation()
         bindControls()
         buildGrid()
         setContentView(ui.layout)
         ui.layout.requestApplyInsets()
     }
+
+    private fun routeExplicitLaunch(saved: Bundle?): Boolean =
+        saved == null && initialArchive == null && intent.hasExtra(EXTRA_ID) && CloudRouter.maybeStart(this, camera)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!::camera.isInitialized) return
+        outState.putString(EXTRA_ID, camera.id)
+        outState.putInt(EXTRA_LENS, lens.index)
+        outState.putInt(GRID_MODE, mode)
+        outState.putBoolean(SHOW_BOTH, dual)
+    }
+
+    fun networkError() =
+        when {
+            PairedRoutes.enabled(this, camera.id) -> R.string.route_lost
+            HomeVpn.selected(this, camera.id) -> R.string.home_vpn_lost
+            else -> R.string.camera_preview_network
+        }
 
     private fun readArchive(): Boolean {
         if (!intent.hasExtra(EXTRA_ARCHIVE_DAY)) return true
@@ -101,7 +139,7 @@ internal class CameraPreviewActivity :
         ui.back.setOnClickListener { navigateBack() }
         ui.focusButton.setOnClickListener {
             if (interactive) {
-                closeControls()
+                if (dialog !is CameraPtzDialog) closeControls()
                 setAudio(false)
                 applyFocus(!focusMode)
             }
@@ -110,57 +148,81 @@ internal class CameraPreviewActivity :
         ui.prev.setOnClickListener { page(-1) }
         ui.next.setOnClickListener { page(1) }
         ui.lensToggle.setOnClickListener {
-            if (interactive && camera.hasSecondLens() && mode == 1) {
+            if (!interactive || mode != 1) return@setOnClickListener
+            if (camera.hasSecondLens()) {
                 closeControls()
                 release()
                 dual = !dual
                 buildGrid()
                 open()
+            } else {
+                present { FrameRegionPicker(this, ui.first.region, ::selectRegion) }
             }
         }
-        ui.firstSelect.setOnClickListener { selectLens(0) }
-        ui.secondSelect.setOnClickListener { selectLens(1) }
+        ui.bindRegions({ dual }, ::selectLens, ::selectRegion)
         ui.pip?.setOnClickListener { enterPip() }
-        ui.retry.setOnClickListener { if (interactive) open() }
+        ui.retry.setOnClickListener {
+            if (interactive) {
+                automatic.cancel()
+                open()
+            }
+        }
     }
 
     private fun bindControls() {
         ui.control.setOnClickListener { openPan() }
-        ui.quality.setOnClickListener { chooseQuality() }
-        ui.light.setOnClickListener {
-            if (device) present { DvripLightingDialog(this, camera).also { it.show() } }
-        }
-        ui.ai.setOnClickListener {
-            if (device) present(mute = true) { TrackingSheet(this, camera, true).also { it.show() } }
-        }
-        ui.archive.setOnClickListener { openArchive(null, null) }
-        ui.events.setOnClickListener {
-            present(mute = true) { CameraEventsDialog(this, camera, ::openArchive).also { it.show() } }
-        }
-        ui.zones.setOnClickListener {
-            present(mute = true) { CameraZoneDialog(this, camera, lens.index).also { it.show() } }
-        }
-        ui.settings.setOnClickListener {
-            present { CameraDiagnosticsDialog(this, camera).also { it.show() } }
-        }
+        ui.overlay.toggle.setOnClickListener { togglePan() }
+        recovery.bind(ui, { active }, ::failedStream)
+        tools.bindFeatures(ui, { device }, ::failedStream, ::openArchive)
         ui.audio.setOnClickListener { if (interactive && active.playing && !talk.active) setAudio(!audioOn) }
         ui.talk.setOnClickListener { if (talk.active) talk.close() else talk.request(camera) }
     }
 
-    private inline fun present(
+    fun present(
         mute: Boolean = false,
         create: () -> AutoCloseable,
     ) {
         if (!interactive) return
         closeControls()
+        automatic.cancel()
         if (mute) setAudio(false)
         dialog = create()
     }
 
+    private fun togglePan() {
+        if (!interactive || !focusMode || ui.overlay.toggle()) return
+        when {
+            dialog is CameraPtzDialog -> applyFocus(false)
+            activeProfile()?.hasOnvif() == true -> {
+                message(R.string.camera_ptz_loading)
+                openPan()
+            }
+            else -> {
+                applyFocus(false)
+                openPan()
+            }
+        }
+    }
+
     private fun openPan() {
+        if (!ui.control.isEnabled) return
         val target = activeProfile() ?: return
+        tools.halt()
         present {
-            CameraPtzDialog(this, target, ui.scroll, ui.controlPanel, ::closeControls, device).also { it.show() }
+            ui.overlay.selectLens(if (camera.hasSecondLens()) lens.index + 1 else null)
+            CameraPtzDialog(
+                this,
+                target,
+                ui.scroll,
+                ui.controlPanel,
+                ::closeControls,
+                device,
+                gestureSurface = selectedFrame,
+                dualLens = camera.hasSecondLens() || ui.first.region.split,
+                secondLens = lens.index == 1,
+                overlay = ui.overlay,
+                expectedSource = if (lens.index == 1) camera.secondSource else camera.firstSource,
+            ).also { it.show() }
         }
     }
 
@@ -184,11 +246,14 @@ internal class CameraPreviewActivity :
         }
     }
 
+    fun dismissControls() = closeControls()
+
     private fun closeControls() {
         if (::talk.isInitialized) talk.close()
         val previous = dialog
         dialog = null
         previous?.close()
+        if (previous is CameraPtzDialog) tools.refresh(false)
     }
 
     private fun page(delta: Int) {
@@ -204,60 +269,81 @@ internal class CameraPreviewActivity :
         if (index == selected && mode == nextMode) return
         closeControls()
         release()
+        lensSelection[camera.id] = lens.index
         selected = index
         mode = nextMode
         camera = cameras[index]
-        primary.quality = null
-        secondary.quality = null
+        lens.select(lensSelection[camera.id] ?: 0, camera.hasSecondLens())
+        for (stream in listOf(primary, secondary)) {
+            stream.quality = null
+            stream.compatible = false
+            stream.clearFailure()
+        }
         dual = mode == 1 && camera.hasSecondLens()
         buildGrid()
         open()
     }
 
     private fun buildGrid() {
-        lens.reset()
+        automatic.cancel()
         ui.buildGrid(cameras, selected, mode, dual) { select(it, mode) }
+        if (!camera.hasSecondLens()) {
+            ui.first.selectRegion(FrameRegionPicker.load(this, camera.id))
+        }
         refresh()
     }
 
-    private fun activeProfile() = if (lens.index == 1) camera.secondLens() else camera
+    private fun activeProfile() = profile(active)
 
     private fun profile(stream: LiveCameraStream) =
         stream.quality ?: if (stream === secondary) camera.secondLens() else camera
 
-    private fun refresh() {
+    fun refresh() {
         if (!::ui.isInitialized) return
         updateLensSelection()
         updateDeviceActions()
+        recovery.update(ui, active, failedStream(), talk.active)
+        tools.refresh(dialog is CameraPtzDialog)
     }
 
     private fun updateLensSelection() {
-        val visible = dual && !focusMode && !isInPictureInPictureMode
-        ui.lensControls.visible(visible)
-        ui.firstSelect.isEnabled = visible && lens.index != 0
-        ui.secondSelect.isEnabled = visible && secondary.rendered && lens.index != 1
-        ui.firstSelect.isSelected = lens.index == 0
-        ui.secondSelect.isSelected = lens.index == 1
-        ui.firstSelect.setText(if (lens.index == 0) R.string.lens_first_active else R.string.lens_select_first)
-        ui.secondSelect.setText(if (lens.index == 1) R.string.lens_second_active else R.string.lens_select_second)
+        val full = !focusMode && !isInPictureInPictureMode && mode == 1
+        if (!camera.hasSecondLens()) {
+            ui.presentRegion(ui.first.region, full)
+            return
+        }
+        ui.presentLenses(dual, full, lens.index, primary.rendered, secondary.rendered)
     }
 
     private fun updateDeviceActions() {
-        ui.light.isEnabled = device
-        ui.ai.isEnabled = device
-        ui.talk.isEnabled = device
-        ui.light.contentDescription = getString(if (dual) R.string.player_lens_light else R.string.player_light)
-        ui.ai.setText(if (dual) R.string.player_lens_ai else R.string.player_ai)
+        ui.deviceControls(device, dual)
         val target = activeProfile()
         ui.quality.isEnabled = target?.hasOnvif() == true && !talk.active
-        ui.control.visible(target != null && (target.hasOnvif() || device))
+        ui.panControls(target != null && (target.hasOnvif() || device), active.ready)
         ui.audio.isEnabled = !talk.active && active.playing
-        ui.pip?.isEnabled = primary.rendered && !dual && mode == 1
+        ui.pip?.isEnabled = active.rendered && !dual && mode == 1
+    }
+
+    private fun selectRegion(next: FrameRegion) {
+        if (!interactive || mode != 1 || camera.hasSecondLens()) return
+        if (next == ui.first.region) return
+        closeControls()
+        tools.halt()
+        try {
+            primary.selectRegion(ui.first, next)
+            FrameRegionPicker.save(this, camera.id, next)
+        } catch (_: RuntimeException) {
+            FrameRegionPicker.forget(this, camera.id)
+            stopWith(R.string.frame_unavailable)
+            ui.first.selectRegion(FrameRegion.FULL)
+        }
+        refresh()
     }
 
     private fun selectLens(index: Int) {
         if (!interactive || !dual || index == lens.index) return
-        if (index == 1 && !secondary.rendered) return
+        val stream = if (index == 1) secondary else primary
+        if (!stream.rendered) return
         closeControls()
         setAudio(false)
         if (lens.select(index, true)) {
@@ -266,48 +352,44 @@ internal class CameraPreviewActivity :
         }
     }
 
-    private fun chooseQuality() {
-        val anchor = activeProfile()?.takeIf { it.hasOnvif() } ?: return
-        val owner = camera
-        val stream = active
-        val current = profile(stream) ?: return
-        val source = if (stream === secondary) owner.secondSource else owner.firstSource
-        present(mute = true) {
-            CameraQualityDialog(this, anchor, current, source) { result ->
-                if (interactive && camera === owner && active === stream) {
-                    dialog = null
-                    applyQuality(stream, result)
-                }
-            }.also { it.show() }
-        }
+    private fun failedStream(): LiveCameraStream? {
+        val candidates = if (dual) listOf(active, primary, secondary) else listOf(active)
+        return candidates.firstOrNull { it.lastFailure != null && !it.playing }
     }
 
-    private fun applyQuality(
+    fun tryStream(
         stream: LiveCameraStream,
-        result: CameraProfile,
+        next: CameraProfile?,
+        expected: Network,
     ) {
         val other = if (stream === primary) profile(secondary) else profile(primary)
-        val current = route.network
+        val invalid = next != null && RecoveredProfile.merge(camera, next, stream.index) == null
         when {
-            other?.endpoint == result.endpoint -> message(R.string.quality_failed)
-            current == null ||
-                current !=
-                CameraReachability.network(
-                    this,
-                    result,
-                )
-            -> message(R.string.camera_preview_network)
+            invalid || next != null && other?.endpoint == next.endpoint -> message(R.string.quality_failed)
+            expected != CameraReachability.network(this, camera) -> message(networkError())
             else -> {
+                closeControls()
                 setAudio(false)
-                stream.quality = result
+                if (stream === active) tools.halt()
                 stream.close()
-                startStream(stream, current)
-                refresh()
+                stream.quality = next
+                // A failed single stream releases both the network watch and the playback lease.
+                // Reacquire both for the selected lens without restarting a healthy sibling.
+                open(expected, setOf(stream.index))
             }
         }
     }
 
-    private fun message(
+    fun savedStream(
+        owner: CameraProfile,
+        result: CameraProfile,
+    ) {
+        val slot = cameras.indexOfFirst { it.id == result.id }
+        if (slot >= 0) cameras[slot] = result
+        if (owner === camera) camera = result
+    }
+
+    fun message(
         @StringRes id: Int,
     ) = Toast.makeText(this, id, Toast.LENGTH_SHORT).show()
 
@@ -316,12 +398,22 @@ internal class CameraPreviewActivity :
         started = true
         if (!::ui.isInitialized || isFinishing || initialArchive != null) return
         val expected = resumeNetwork
+        val allowed = resumeStreams
         resumeNetwork = null
-        // Resume only a previously rendered session on its original network.
-        if (returning && expected == null) ui.showRetry(true) else open(expected)
+        resumeStreams = null
+        // Retry only previously rendered streams on their original network, never a failed login.
+        if (returning && expected == null) {
+            if (!ui.retry.isEnabled) ui.status.setText(R.string.camera_preview_paused)
+            ui.showRetry(true)
+        } else {
+            open(expected, allowed)
+        }
     }
 
-    private fun open(expected: Network? = route.network) {
+    private fun open(
+        expected: Network? = route.network,
+        allowed: Set<Int>? = null,
+    ) {
         if (!started) return
         if (lease == null) lease = PlaybackAdmission.shared.tryAcquire(PlaybackKind.FULLSCREEN)
         if (lease == null) {
@@ -332,28 +424,40 @@ internal class CameraPreviewActivity :
         try {
             val current = route.watch(camera, expected)
             if (current == null) {
-                stopWith(R.string.camera_preview_network)
+                stopWith(networkError())
                 return
             }
-            ui.showRetry(false)
-            if (!primary.playing) startStream(primary, current)
-            if (dual && !secondary.playing && route.network == current) startStream(secondary, current)
+            val streams = if (dual) listOf(primary, secondary) else listOf(active)
+            showMissing(streams, allowed)
+            for (stream in streams) {
+                if (allowed != null && stream.index !in allowed) continue
+                if (!stream.playing && route.network == current) startStream(stream, current)
+            }
             refresh()
-        } catch (_: RuntimeException) {
-            stopWith(R.string.camera_preview_failed)
+        } catch (_: SecurityException) {
+            stopWith(networkError())
+        } catch (_: IllegalStateException) {
+            stopWith(networkError())
         }
+    }
+
+    private fun showMissing(
+        streams: List<LiveCameraStream>,
+        allowed: Set<Int>?,
+    ) {
+        ui.showRetry(allowed != null && streams.any { !it.playing && it.index !in allowed })
     }
 
     private fun startStream(
         stream: LiveCameraStream,
         network: Network,
     ) {
-        val frame = if (stream === secondary) ui.second else ui.first
+        val frame = if (dual && stream === secondary) ui.second else ui.first
         val target = profile(stream)
         if (frame != null && target != null) {
             stream.open(frame, target, network, dual)
         } else {
-            failed(stream, R.string.camera_preview_network)
+            failed(stream, networkError())
         }
     }
 
@@ -361,6 +465,8 @@ internal class CameraPreviewActivity :
         stream: LiveCameraStream,
         message: Int,
     ) {
+        automatic.failed(stream, message, route.network)
+        if (active === stream) tools.halt()
         if (!dual) {
             stopWith(message)
             return
@@ -368,33 +474,27 @@ internal class CameraPreviewActivity :
         if (active === stream) {
             closeControls()
             setAudio(false)
-            lens.reset()
         }
         stream.close()
-        if (stream === secondary) {
-            ui.secondStatus?.text = getString(R.string.second_lens_failed, getString(message))
-        } else {
-            ui.status.setText(message)
-        }
-        ui.showRetry(started)
+        ui.lensFailure(stream === secondary, message, started)
+        if (active === stream && started && resumed) this.message(R.string.live_lens_unavailable)
         refresh()
     }
 
     override fun streaming(stream: LiveCameraStream) {
-        if (stream === secondary) {
-            ui.secondStatus?.setText(R.string.second_lens_live)
-        } else if (!talk.active) {
-            ui.status.setText(R.string.audio_preview_live)
-        }
+        automatic.ready(stream)
+        prefs.restored()
+        ui.playbackState(dual && stream === secondary, talk.active, true)
         refresh()
     }
 
     override fun buffering(stream: LiveCameraStream) {
-        if (stream === secondary) {
-            ui.secondStatus?.setText(R.string.camera_preview_connecting)
-        } else if (!talk.active) {
-            ui.status.setText(R.string.camera_preview_connecting)
+        if (stream === active) {
+            if (dialog is CameraPtzDialog) closeControls()
+            tools.halt()
+            refresh()
         }
+        ui.playbackState(dual && stream === secondary, talk.active, false)
     }
 
     override fun audioUnavailable(stream: LiveCameraStream) {
@@ -410,11 +510,16 @@ internal class CameraPreviewActivity :
         secondary.audio(false)
         audioOn = enabled && active.playing
         if (audioOn) active.audio(true)
-        if (::ui.isInitialized) {
-            ui.audio.isSelected = audioOn
-            ui.audio.setText(if (audioOn) R.string.audio_disable else R.string.quick_listen)
-            ui.audio.contentDescription = getString(if (audioOn) R.string.audio_disable else R.string.audio_enable)
-        }
+        if (::ui.isInitialized) ui.audioState(audioOn)
+    }
+
+    fun routeLost(lost: Network? = route.network) {
+        val shown = listOf(primary, secondary).filter(automatic::resumable).map { it.index }.toSet()
+        automatic.cancel()
+        stopWith(networkError())
+        if (shown.isEmpty()) return
+        val next = approvedAlternative(this, camera, lost)
+        if (interactive && prefs.automatic && next != null) open(next, shown) else prefs.notifyLoss()
     }
 
     private fun stopWith(
@@ -422,34 +527,27 @@ internal class CameraPreviewActivity :
     ) {
         closeControls()
         release()
+        if (focusMode && !isInPictureInPictureMode) applyFocus(false)
         ui.status.setText(message)
         ui.showRetry(started)
         if (isInPictureInPictureMode) finish()
     }
 
     private fun release() {
+        tools.halt()
         route.close()
         runCatching { setAudio(false) }
         secondary.close()
         primary.close()
         lease?.close()
         lease = null
-        lens.reset()
         refresh()
     }
 
-    private fun updateSystemBars() {
-        val controller = window.insetsController ?: return
-        if (PreviewLayoutPolicy.immersive(focusMode, isInPictureInPictureMode, resumed)) {
-            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsets.Type.systemBars())
-        } else {
-            controller.show(WindowInsets.Type.systemBars())
-        }
-        ui.layout.requestApplyInsets()
-    }
+    private fun updateSystemBars() = previewSystemBars(ui, focusMode, resumed)
 
     private fun applyFocus(focused: Boolean) {
+        (dialog as? CameraPtzDialog)?.focusLost()
         focusMode = focused
         ui.showFocus(focused, resumed)
         refresh()
@@ -461,7 +559,7 @@ internal class CameraPreviewActivity :
                 mode,
                 dual,
                 interactive,
-                primary.rendered,
+                active.rendered,
                 pipRequested || isInPictureInPictureMode,
             )
         ) {
@@ -469,13 +567,9 @@ internal class CameraPreviewActivity :
         }
         closeControls()
         setAudio(false)
-        val params = PictureInPictureParams.Builder().setAspectRatio(primary.pipRatio())
-        val bounds = Rect()
-        if (ui.first.surface.getGlobalVisibleRect(bounds)) params.setSourceRectHint(bounds)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.setAutoEnterEnabled(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.setTitle(getString(R.string.camera_title))
+        tools.halt()
         pipRequested = true
-        if (!runCatching { enterPictureInPictureMode(params.build()) }.getOrDefault(false)) {
+        if (!runCatching { requestPreviewPip(ui, active) }.getOrDefault(false)) {
             pipRequested = false
             ui.status.setText(R.string.camera_pip_unavailable)
         }
@@ -497,9 +591,19 @@ internal class CameraPreviewActivity :
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (::ui.isInitialized) {
+            (dialog as? CameraPtzDialog)?.focusLost()
             ui.arrange(newConfig, mode, dual)
             updateSystemBars()
         }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Android can split pointers across the video and the floating keypad.
+        if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && dialog is CameraPtzDialog) {
+            (dialog as CameraPtzDialog).focusLost()
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -510,8 +614,8 @@ internal class CameraPreviewActivity :
 
     private fun navigateBack() {
         when {
-            dialog is CameraPtzDialog -> closeControls()
             focusMode && !isInPictureInPictureMode -> applyFocus(false)
+            dialog is CameraPtzDialog -> closeControls()
             else -> finish()
         }
     }
@@ -524,7 +628,7 @@ internal class CameraPreviewActivity :
         val day = initialArchive ?: return
         if (interactive) {
             initialArchive = null
-            if (CameraObservationService.activeCameraId != null) {
+            if (CameraObservationService.blocksArchive(camera.id, camera.host())) {
                 ui.status.setText(R.string.feed_conflict)
                 ui.showRetry(true)
             } else {
@@ -534,12 +638,14 @@ internal class CameraPreviewActivity :
     }
 
     private fun clearOverlays() {
+        tools.halt()
         ui.first.clearAnalysisOverlay()
         ui.second?.clearAnalysisOverlay()
     }
 
     override fun onPause() {
         resumed = false
+        automatic.cancel()
         if (::ui.isInitialized) {
             clearOverlays()
             closeControls()
@@ -552,7 +658,9 @@ internal class CameraPreviewActivity :
 
     override fun onStop() {
         returning = true
-        resumeNetwork = route.network.takeIf { primary.rendered && (!dual || secondary.rendered) }
+        val streams = listOf(primary, secondary).filter { it.rendered }.map { it.index }.toSet()
+        resumeNetwork = route.network.takeIf { streams.isNotEmpty() }
+        resumeStreams = streams
         started = false
         if (::ui.isInitialized) {
             talk.clearPending()

@@ -14,6 +14,8 @@ internal class CameraLan private constructor(
     @JvmField val local: WifiRoute,
     @JvmField val vpnActive: Boolean,
     private val link: LinkAddress?,
+    val remote: Boolean = false,
+    val requireBinding: Boolean = false,
 ) {
     @JvmField val systemOnly = link == null
 
@@ -40,6 +42,25 @@ internal class CameraLan private constructor(
     }
 
     companion object {
+        /** Only saved-profile transports use this entry. Discovery and setup stay on the LAN. */
+        fun endpoint(
+            context: Context,
+            peer: InetAddress,
+            cameraId: String?,
+        ): CameraLan {
+            val local = PairedRoutes.local(context, cameraId, peer)
+            if (local != null) {
+                return CameraLan(local.network, local.local, local.vpnActive, local.link, requireBinding = true)
+            }
+            val pin = HomeVpn.required(context, cameraId, peer)
+            return if (pin == null) {
+                available(context, peer)
+            } else {
+                val src = pin.source
+                CameraLan(pin.network, WifiRoute(src.address, src.prefixLength, -1), true, src, remote = true)
+            }
+        }
+
         @JvmStatic
         @Throws(DiscoveryFailure::class)
         fun available(

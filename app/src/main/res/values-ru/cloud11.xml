@@ -1,0 +1,25 @@
+<resources>
+    <string name="cloud_title">Доступ через Xiongmai</string>
+    <string name="cloud_help">Добавьте серийный номер своей камеры из iCSee. Подходит полный QR-код на снимке экрана. Номер хранится на этом телефоне в зашифрованном виде.</string>
+    <string name="cloud_serial">Серийный номер</string>
+    <string name="cloud_reveal">Показать номер</string>
+    <string name="cloud_hide">Скрыть номер</string>
+    <string name="cloud_pick">Выбрать снимок с QR-кодом</string>
+    <string name="cloud_channel">Канал камеры (1–64)</string>
+    <string name="cloud_disabled">В этой сборке P2P выключен. Для него требуется одобрение Xiongmai. Сейчас для просмотра вне дома используйте «Домашний VPN» в меню камеры.</string>
+    <string name="cloud_pinned">Выбран домашний VPN. Камера будет доступна только через него, даже если связь прервётся.</string>
+    <string name="cloud_consent">Если локальной сети камеры нет, при открытии эфира SDK Xiongmai получит её номер и сохранённые данные входа для управления. SDK может сохранить данные на телефоне. Доступно только видео. Включайте только для своей камеры, сверив номер.</string>
+    <string name="cloud_auto">Разрешить P2P вне локальной сети</string>
+    <string name="cloud_save">Сохранить на телефоне</string>
+    <string name="cloud_remove">Забыть номер на телефоне</string>
+    <string name="cloud_qr_failed">Номер не распознан. Выберите чёткий снимок с полным QR-кодом или введите номер вручную.</string>
+    <string name="cloud_invalid">Нужны 16 символов (0–9, A–F) и канал от 1 до 64.</string>
+    <string name="cloud_save_failed">Не удалось сохранить данные. Откройте настройки камеры заново.</string>
+    <string name="cloud_connecting">Подключение через Xiongmai…</string>
+    <string name="cloud_playing">Прямой эфир · Xiongmai P2P</string>
+    <string name="cloud_denied">Камера отклонила вход. Проверьте номер и данные управления. Повторного входа не было.</string>
+    <string name="cloud_error">Не удалось открыть P2P. Проверьте связь с камерой и выбранный канал.</string>
+    <string name="cloud_unavailable">P2P недоступен. Проверьте интернет и настройки удалённого доступа.</string>
+    <string name="cloud_close">Назад</string>
+    <string name="cloud_locked">Просмотр уже открыт или камера отклонила вход. После отказа доступна ручная попытка через 5 минут.</string>
+</resources>

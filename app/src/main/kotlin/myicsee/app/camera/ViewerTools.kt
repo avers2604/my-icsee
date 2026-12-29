@@ -1,0 +1,173 @@
+package myicsee.app.camera
+
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import myicsee.app.R
+
+private const val INDICATOR_REFRESH = 1500L
+private const val INDICATOR_SIZE = 13f
+private const val ZOOM_LIMIT = 4f
+private const val BAND_INSET = 6
+
+/** Capture, zoom and analysis belong to the displayed lens only. */
+internal class ViewerTools(
+    private val host: CameraPreviewActivity,
+    private val prefs: ViewerPrefs,
+    private val active: () -> LiveCameraStream,
+    private val target: () -> CameraVideoFrame,
+    private val route: PreviewRoute,
+) {
+    private val capture = LiveCapture(host) { host.refresh() }
+    private val vision by lazy {
+        PhoneVision(host) {
+            analysing = false
+            if (host.interactive) host.refresh()
+        }
+    }
+    private lateinit var actions: ViewerActions
+    private var frame: CameraVideoFrame? = null
+    private var analysing = false
+    private val tick =
+        object : Runnable {
+            override fun run() {
+                if (!active().ready || frame == null) return
+                actions.info.text = active().indicator(host)
+                actions.info.postDelayed(this, INDICATOR_REFRESH)
+            }
+        }
+
+    fun bind(ui: LivePreviewUi) {
+        actions = ui.actions
+        actions.photo.setOnClickListener {
+            if (host.interactive && active().ready) capture.photo(target())
+        }
+        actions.record.setOnClickListener {
+            if (host.interactive && (active().ready || capture.recording)) capture.toggle(target())
+        }
+        actions.options.setOnClickListener { host.present { prefs.dialog() } }
+        actions.detect.setOnClickListener {
+            if (host.interactive && active().ready) {
+                host.dismissControls()
+                halt()
+                val owner = host.camera
+                val camera = if (owner.hasSecondLens()) owner else active().quality ?: owner
+                analysing = true
+                vision.show(camera, active().index, target(), active().videoClock, route.network)
+                host.refresh()
+            }
+        }
+        actions.zoom.setOnClickListener {
+            if (active().ready) {
+                host.dismissControls()
+                if (analysing) halt()
+                val view = target()
+                view.zoom.enabled = true
+                val next = if (view.zoom.factor >= ZOOM_LIMIT) 1f else view.zoom.factor * 2f
+                view.zoom.zoom(next, view.width / 2f, view.height / 2f)
+                refresh(false)
+            }
+        }
+    }
+
+    fun bindFeatures(
+        ui: LivePreviewUi,
+        device: () -> Boolean,
+        failedStream: () -> LiveCameraStream?,
+        openArchive: (java.time.LocalDate?, Int?) -> Unit,
+    ) {
+        ui.light.setOnClickListener {
+            if (device()) host.present { DvripLightingDialog(host, host.camera).also { it.show() } }
+        }
+        ui.ai.setOnClickListener {
+            if (device()) host.present(mute = true) { TrackingSheet(host, host.camera, true).also { it.show() } }
+        }
+        ui.archive.setOnClickListener { openArchive(null, null) }
+        ui.events.setOnClickListener {
+            host.present(mute = true) {
+                CameraEventsDialog(host, host.camera) { day, channel ->
+                    openArchive(day, channel)
+                }.also { it.show() }
+            }
+        }
+        ui.zones.setOnClickListener {
+            halt()
+            host.present(mute = true) { CameraZoneDialog(host, host.camera, active().index).also { it.show() } }
+        }
+        ui.settings.setOnClickListener {
+            val selectedStream = failedStream() ?: active()
+            host.present {
+                CameraDiagnosticsDialog(
+                    host,
+                    host.camera,
+                    selectedStream.diagnostics(),
+                    selectedStream.lastFailure,
+                ).also { it.show() }
+            }
+        }
+    }
+
+    fun refresh(motor: Boolean) {
+        val live = active().ready
+        actions.photo.isEnabled = live
+        actions.record.isEnabled = live || capture.recording
+        actions.record.setText(if (capture.recording) R.string.capture_stop else R.string.capture_video)
+        actions.record.isSelected = capture.recording
+        actions.zoom.isEnabled = live
+        actions.detect.isEnabled = live
+        actions.info.visible(live)
+        actions.info.removeCallbacks(tick)
+        if (live) {
+            val current = target()
+            if (frame !== current) {
+                frame?.zoom?.enabled = false
+                frame = current
+            }
+            current.zoom.enabled = !motor && !analysing
+            tick.run()
+        }
+    }
+
+    fun halt() {
+        capture.close()
+        frame?.zoom?.let {
+            it.enabled = false
+            it.reset()
+        }
+        frame = null
+        if (::actions.isInitialized) actions.info.removeCallbacks(tick)
+        if (analysing) vision.close()
+        analysing = false
+    }
+}
+
+internal class ViewerActions(
+    private val host: android.app.Activity,
+) {
+    val info = TextView(host)
+    val photo = Button(host)
+    val record = Button(host)
+    val zoom = Button(host)
+    val detect = Button(host)
+    val options = Button(host)
+
+    fun attach(parent: LinearLayout) {
+        val pad = LiveLayout.dp(host, BAND_INSET)
+        info.setPadding(pad, pad, pad, pad)
+        info.textSize = INDICATOR_SIZE
+        info.setTextColor(0xff84e3d1.toInt())
+        info.visible(false)
+        parent.addView(info)
+        parent.addView(LiveLayout.QuickRow(host, photo, record, zoom, detect))
+        LiveLayout.quick(photo, R.drawable.ic_still, R.string.capture_photo, false)
+        LiveLayout.quick(record, R.drawable.ic_record17, R.string.capture_video, true)
+        LiveLayout.quick(zoom, R.drawable.ic_search, R.string.zoom_live, false)
+        LiveLayout.quick(detect, R.drawable.ic_motion, R.string.vision_phone, false)
+    }
+}
+
+internal fun LivePreviewUi.audioState(on: Boolean) {
+    audio.isSelected = on
+    audio.setText(if (on) R.string.audio_disable else R.string.quick_listen)
+    audio.contentDescription = audio.context.getString(if (on) R.string.audio_disable else R.string.audio_enable)
+}

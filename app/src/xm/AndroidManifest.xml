@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Serial-number viewing needs no local camera, location or Wi-Fi provisioning. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove"/>
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.VIBRATE" tools:node="remove"/>
+    <application>
+        <meta-data android:name="APP_UUID" android:value="${XM_UUID}"/>
+        <meta-data android:name="APP_KEY" android:value="${XM_APP_KEY}"/>
+        <meta-data android:name="APP_SECRET" android:value="${XM_APP_SECRET}"/>
+        <meta-data android:name="APP_MOVECARD" android:value="${XM_MOVE_CARD}"/>
+
+        <!-- Exclude the sample activities packaged in libxmfunsdk. -->
+        <activity android:name="com.xm.activity.device.monitor.view.XMMonitorActivity" tools:node="remove"/>
+        <activity android:name="com.xm.activity.device.devset.ability.view.XMDevAbilityActivity" tools:node="remove"/>
+        <activity android:name="com.xm.kotlin.account.login.view.XMLoginActivity" tools:node="remove"/>
+        <activity android:name="com.xm.kotlin.main.XMMainActivity" tools:node="remove"/>
+        <activity android:name="com.xm.kotlin.device.monitor.view.XMMonitorActivity" tools:node="remove"/>
+        <activity android:name="com.xm.kotlin.device.devset.ability.view.XMDevAbilityActivity" tools:node="remove"/>
+        <activity android:name="com.xm.activity.device.router.view.SetDevToRouterByQrCodeActivity" tools:node="remove"/>
+    </application>
+</manifest>

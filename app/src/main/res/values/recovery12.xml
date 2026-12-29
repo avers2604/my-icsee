@@ -1,0 +1,23 @@
+<resources>
+    <string name="repair_title">Restore video</string>
+    <string name="repair_lens">Restore video · lens %1$d</string>
+    <string name="repair_profiles">Choose ONVIF stream</string>
+    <string name="repair_renew">%1$s · refresh address</string>
+    <string name="repair_denied">Camera rejected the ONVIF request. Check local credentials and viewing permissions.</string>
+    <string name="repair_edit">RTSP path and credentials</string>
+    <string name="repair_change_login">Change camera login and password</string>
+    <string name="repair_endpoint">Camera %1$s · port %2$d</string>
+    <string name="repair_path">Stream path, e.g. /1</string>
+    <string name="repair_paths_note">The buttons fill in possible XM paths. The /2 path may select a secondary stream. Lens assignment depends on your camera.</string>
+    <string name="repair_hint">Saved settings stay intact while testing. Use the credentials of the camera itself. Leave both fields empty only for guest access.</string>
+    <string name="repair_invalid">Check the path and username. Enter the password separately along with a username.</string>
+    <string name="repair_try">Open live video</string>
+    <string name="repair_compatibility">Open in compatibility mode</string>
+    <string name="repair_standard">Open in normal mode</string>
+    <string name="repair_compat_hint">Compatibility mode waits longer for the first frame and uses a larger buffer. It lasts until you leave the viewer.</string>
+    <string name="repair_reset">Return to saved stream</string>
+    <string name="repair_save">Save this stream</string>
+    <string name="repair_saved">Stream saved to the camera card</string>
+    <string name="repair_save_failed">Could not save this stream. Reopen the camera.</string>
+    <string name="repair_last">Last video error\n%1$s</string>
+</resources>

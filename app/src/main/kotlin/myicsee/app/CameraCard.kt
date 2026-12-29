@@ -1,5 +1,6 @@
 package myicsee.app
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -45,10 +46,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import myicsee.app.camera.CardPreviewView
+import myicsee.app.camera.CloudRouter
+import myicsee.app.camera.HomeVpn
+import myicsee.app.camera.PairedRoutes
 import myicsee.app.camera.SavedCamera
 import myicsee.core.PreviewMode
 import java.text.DateFormat
@@ -99,15 +105,42 @@ internal data class CardActions(
 internal fun CameraCard(
     card: CardState,
     act: CardActions,
+    preview: CardPreviewView?,
+    live: HomePicture?,
     player: @Composable () -> Unit,
 ) {
+    if (live != null && card.record.name != null && card.record.host != null) {
+        HomeLiveCard(card, act, live) { card.Options(act, live.editRoute, live) }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, scheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            card.Header(act)
+            val context = LocalContext.current
+            var vpnDialog by remember(card.record.id) { mutableStateOf(false) }
+            val vpnOnly = remember(card.record.id, vpnDialog) { HomeVpn.selected(context, card.record.id) }
+            card.Header(act) { vpnDialog = true }
+            if (vpnOnly) {
+                Text(
+                    stringResource(
+                        if (PairedRoutes.enabled(
+                                context,
+                                card.record.id,
+                            )
+                        ) {
+                            R.string.route_auto_badge
+                        } else {
+                            R.string.home_vpn_badge
+                        },
+                    ),
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            if (vpnDialog) HomeVpnDialog(card.record, vpnOnly) { vpnDialog = false }
             if (card.record.name != null) {
                 if (card.record.dualLens) LensPicker(card.lens, card.enabled, act.switch)
-                card.Picture(act, player)
+                card.Picture(act, preview, player)
                 if (card.failed) {
                     Text(
                         stringResource(R.string.home_preview_failed),
@@ -115,14 +148,17 @@ internal fun CameraCard(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (card.request != null) Loading(card.request, act.cancel) else Actions(card, act)
+                if (card.request != null) Loading(card.request, preview, act.cancel) else Actions(card, act)
             }
         }
     }
 }
 
 @Composable
-private fun CardState.Header(act: CardActions) {
+private fun CardState.Header(
+    act: CardActions,
+    vpn: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp),
@@ -151,13 +187,18 @@ private fun CardState.Header(act: CardActions) {
                 )
             }
         }
-        Options(act)
+        Options(act, vpn)
     }
 }
 
 @Composable
-private fun CardState.Options(act: CardActions) {
+private fun CardState.Options(
+    act: CardActions,
+    vpn: () -> Unit,
+    live: HomePicture? = null,
+) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     var menu by remember(lens, enabled) { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }, enabled = enabled) {
@@ -180,17 +221,33 @@ private fun CardState.Options(act: CardActions) {
                 )
             }
             if (record.name != null) {
-                if (record.onvif) {
+                if (live != null) {
+                    if (record.dualLens) {
+                        val other = 1 - lens
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.card_lens, other + 1)) },
+                            leadingIcon = { Glyph(R.drawable.ic_overlay_swap) },
+                            onClick = { menu = false; act.switch(other) },
+                        )
+                    }
+                    if (lens == 0) action(R.string.appliance_ai, R.drawable.ic_person, act.tracking)
+                    action(R.string.home_live_pause, R.drawable.ic_home_pause, live.pause)
+                } else {
+                    if (record.onvif) {
+                        action(R.string.card_jpeg, R.drawable.ic_still) { act.preview(PreviewMode.JPEG) }
+                    }
                     action(
-                        R.string.card_jpeg,
-                        R.drawable.ic_still,
-                    ) { act.preview(PreviewMode.JPEG) }
+                        if (interval == null) R.string.preview_auto_start else R.string.preview_auto_stop,
+                        R.drawable.ic_time,
+                        act.toggleAuto,
+                    )
                 }
-                action(
-                    if (interval == null) R.string.preview_auto_start else R.string.preview_auto_stop,
-                    R.drawable.ic_time,
-                    act.toggleAuto,
-                )
+                action(R.string.home_vpn_name, R.drawable.ic_wifi, vpn)
+                action(R.string.cloud_title, R.drawable.ic_cloud_link) {
+                    context.startActivity(
+                        Intent(context, CloudSettingsActivity::class.java).putExtra(CloudRouter.ID, record.id),
+                    )
+                }
                 action(R.string.rename_camera, R.drawable.ic_edit, act.rename)
                 if (debug) action(R.string.hevc_diag_open, R.drawable.ic_settings, act.diagnose)
                 HorizontalDivider()
@@ -223,6 +280,7 @@ private fun LensPicker(
 @Composable
 private fun CardState.Picture(
     act: CardActions,
+    preview: CardPreviewView?,
     player: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -235,7 +293,12 @@ private fun CardState.Picture(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            request != null -> player()
+            request != null -> {
+                player()
+                if (request == PreviewMode.LIVE && preview != null) {
+                    ExpandPreview(preview, act.open)
+                }
+            }
             still != null -> {
                 PictureFrame(still, ready, act.open)
             }
@@ -260,6 +323,31 @@ private fun CardState.Picture(
                     )
                     Glyph(R.drawable.ic_close, stringResource(R.string.preview_auto_stop), CLOSE_ICON)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandPreview(
+    preview: CardPreviewView,
+    open: () -> Unit,
+) {
+    val expand = stringResource(R.string.card_open_live)
+    Box(
+        Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = expand) {
+            preview.cancelPreview()
+            open()
+        },
+    ) {
+        Surface(
+            Modifier.align(Alignment.TopEnd).padding(10.dp),
+            shape = CircleShape,
+            color = Color(STAMP_BACKGROUND),
+            contentColor = Color.White,
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_expand, expand)
             }
         }
     }
@@ -318,8 +406,24 @@ private fun BoxScope.PictureFrame(
 @Composable
 private fun Loading(
     request: PreviewMode,
+    preview: CardPreviewView?,
     cancel: () -> Unit,
 ) {
+    if (request == PreviewMode.LIVE && preview != null && preview.liveSeconds > 0) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.card_live_left, preview.liveSeconds),
+                Modifier.weight(1f).padding(start = 6.dp),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            if (!preview.extended) {
+                TextButton(onClick = preview::extendLive) { Text(stringResource(R.string.card_live_more)) }
+            }
+            IconButton(onClick = cancel) { Glyph(R.drawable.ic_close, stringResource(R.string.wall_stop)) }
+        }
+        return
+    }
     LinearProgressIndicator(Modifier.fillMaxWidth())
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(

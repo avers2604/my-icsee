@@ -5,15 +5,35 @@ plugins {
 }
 val enablePreview = providers.gradleProperty("enablePreview").orNull == "true"
 val enableBenchmarks = providers.gradleProperty("enableBenchmarks").orNull == "true"
+val enableXm = providers.gradleProperty("enableXm").orNull == "true"
 android {
     namespace = "myicsee.app"
     compileSdk = 35
+    sourceSets.getByName("main") {
+        java.srcDir(if (enableXm) "src/xm/kotlin" else "src/local/kotlin")
+    }
+    if (enableXm) {
+        sourceSets.configureEach {
+            if (name in setOf("debug", "release", "preview", "benchmark")) {
+                manifest.srcFile("src/xm/AndroidManifest.xml")
+            }
+        }
+    }
     defaultConfig {
         applicationId = "myicsee.app"
         minSdk = 30
+        if (enableXm) {
+            for (field in listOf("XM_UUID", "XM_APP_KEY", "XM_APP_SECRET", "XM_MOVE_CARD")) {
+                val value = providers.environmentVariable(field).orNull
+                require(!value.isNullOrBlank()) { "Missing approved XM application setting $field" }
+                require(field != "XM_MOVE_CARD" || value.toIntOrNull() != null) { "Invalid XM_MOVE_CARD" }
+                manifestPlaceholders[field] = value
+            }
+            ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.2.0-beta.9"
+        versionCode = 20
+        versionName = "0.2.0-beta.19"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
@@ -21,6 +41,11 @@ android {
             initWith(buildTypes.getByName("release"))
             // Use a separate sandbox when testing Wi-Fi with a different development key.
             applicationIdSuffix = when {
+                providers.gradleProperty("homePreview").orNull == "true" -> ".preview.home"
+                providers.gradleProperty("livePreview").orNull == "true" -> ".preview.live"
+                providers.gradleProperty("streamPreview").orNull == "true" -> ".preview.stream"
+                providers.gradleProperty("nextPreview").orNull == "true" -> ".preview.next"
+                providers.gradleProperty("cameraPreview").orNull == "true" -> ".preview.camera"
                 providers.gradleProperty("designPreview").orNull == "true" -> ".preview.design"
                 providers.gradleProperty("wifiPreview").orNull == "true" -> ".preview.wifi"
                 else -> ".preview"
@@ -52,6 +77,9 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(libs.bundles.media)
+    implementation(libs.zxing)
+    implementation(libs.litert)
+    if (enableXm) implementation(libs.xmfunsdk)
     constraints {
         implementation(libs.guava) {
             because("CVE-2026-102554 / GHSA-xxph-c9ww-hj94: patched Android variant")

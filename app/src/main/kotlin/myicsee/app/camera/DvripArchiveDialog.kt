@@ -91,8 +91,7 @@ internal class DvripArchiveDialog(
 
     fun show() {
         if (!active) return
-        val login = CameraVault.controlLogin(activity, camera)
-        Search().show(Login(login.user, login.password, false))
+        Search().show(savedLogin)
     }
 
     private inner class Search(
@@ -184,10 +183,39 @@ internal class DvripArchiveDialog(
         private fun detectChannels(compatible: Boolean) {
             val login = takeLogin(compatible) ?: return
             val selected = channels.selectedItemPosition
-            execute("channels", login, R.string.channels_loading, {
-                it.channels(login.user, login.password)
-            }) { observed ->
-                Search(observed, true, selected).show(login)
+            val chosen = date
+            execute("channels", login, R.string.channels_loading, { client ->
+                client.selectArchive(login.user, login.password, chosen) { observed, check ->
+                    if ((eventChannel ?: 0) >= (observed ?: 1)) throw DvripLightingClient.ChannelUnavailable()
+                    decide(check, R.string.archive_loading) { submit ->
+                        Search(observed, true, selected).selectDetected(chosen, submit)
+                    }
+                }
+            }) { result ->
+                Results(chosen, result.channel, result.entries, login, result.count).show()
+            }
+        }
+
+        private fun selectDetected(
+            day: LocalDate,
+            submit: (Int) -> Unit,
+        ) {
+            if (fromEvent) addEventNote()
+            channelControls()
+            val picker =
+                builder()
+                    .setMessage(activity.sessionPrompt(day.toString()))
+                    .setView(ScrollView(activity).apply { addView(form) })
+                    .setPositiveButton(R.string.archive_query, null)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create()
+            replace(picker)?.setOnClickListener {
+                val channel = channels.selectedItemPosition
+                if (ArchiveUiPolicy.eventChannelMatches(eventChannel, channel)) {
+                    submit(channel)
+                } else {
+                    channelInfo.setText(R.string.archive_event_channel_mismatch)
+                }
             }
         }
 

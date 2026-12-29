@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -98,6 +99,8 @@ internal fun HomeBar(
 internal class HeaderActions(
     val navigate: (Int) -> Unit,
     val search: () -> Unit,
+    val liveHome: Boolean,
+    val toggleHome: () -> Unit,
     val reload: () -> Unit,
 )
 
@@ -114,7 +117,7 @@ internal fun HomeHeader(
             ADD -> R.string.add_device
             SETTINGS -> R.string.home_tab_settings
             EVENTS -> R.string.my_events
-            else -> R.string.saved_cameras
+            else -> if (canSearch) R.string.home_tab_cameras else R.string.saved_cameras
         }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 16.dp),
@@ -127,7 +130,7 @@ internal fun HomeHeader(
             }
         }
         Column(Modifier.weight(1f)) {
-            if (page == CAMERAS) {
+            if (page == CAMERAS && !canSearch) {
                 Text(
                     stringResource(R.string.brand),
                     color = MaterialTheme.colorScheme.primary,
@@ -137,6 +140,8 @@ internal fun HomeHeader(
             Text(
                 stringResource(heading),
                 Modifier.semantics { heading() },
+                maxLines = if (page == CAMERAS) 1 else 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style =
                     if (page == ADD || canSearch) {
                         MaterialTheme.typography.headlineSmall
@@ -146,6 +151,13 @@ internal fun HomeHeader(
             )
         }
         if (page == CAMERAS && canSearch) {
+            IconButton(onClick = actions.toggleHome, enabled = enabled) {
+                if (actions.liveHome) {
+                    Glyph(R.drawable.ic_home_pause, stringResource(R.string.home_live_pause))
+                } else {
+                    Glyph(R.drawable.ic_play, stringResource(R.string.home_live_resume))
+                }
+            }
             IconButton(onClick = actions.search, enabled = enabled) {
                 Glyph(R.drawable.ic_search, stringResource(R.string.home_search))
             }
@@ -262,5 +274,23 @@ internal fun Welcome(
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.add_device))
         }
+    }
+}
+
+@Composable
+internal fun WallEntry(
+    enabled: Boolean,
+    open: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = open,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Glyph(R.drawable.ic_wall)
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(R.string.wall_open), Modifier.weight(1f))
+        Glyph(R.drawable.ic_right)
     }
 }

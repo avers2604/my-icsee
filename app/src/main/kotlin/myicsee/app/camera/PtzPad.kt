@@ -26,7 +26,10 @@ internal object PtzPad {
     private const val DIAMETER = 196
     private const val MARGIN = 4
     private const val ARROW_DP = 56
-    private const val STOP_DP = 64
+    private const val COMPACT_ARROW_DP = 48
+    private const val COMPACT_STOP_DP = 52
+    private const val FLOAT_ALPHA = 0.88f
+    const val STOP_DP = 64
     private const val STOP_PADDING = 12
     private const val STOP_SP = 15f
     private const val RADIUS_DP = 8
@@ -88,6 +91,30 @@ internal object PtzPad {
         addKey(Direction.RIGHT, Gravity.END or Gravity.CENTER_VERTICAL)
         addKey(Direction.DOWN, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         return stop
+    }
+
+    /** The small dial keeps all five hit targets at least 48 dp wide. */
+    fun compact(
+        ring: FrameLayout,
+        enabled: Boolean,
+    ) {
+        ring.alpha = if (enabled) FLOAT_ALPHA else 1f
+        // Blank spaces between keys must not start a swipe on the video underneath.
+        ring.isClickable = enabled
+        ring.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (index in 0 until ring.childCount) {
+            val button = ring.getChildAt(index) as Button
+            val stop = button.tag == null
+            val normal = if (stop) STOP_DP else ARROW_DP
+            val small = if (stop) COMPACT_STOP_DP else COMPACT_ARROW_DP
+            val side = dp(ring.context, if (enabled) small else normal)
+            button.layoutParams =
+                button.layoutParams.apply {
+                    width = side
+                    height = side
+                }
+            if (stop) styleStop(button, side)
+        }
     }
 
     private fun circle(color: Int) =

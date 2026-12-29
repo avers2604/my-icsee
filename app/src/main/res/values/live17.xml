@@ -1,0 +1,22 @@
+<resources>
+    <string name="view_options">Recovery and notifications</string>
+    <string name="retry_enable">Recover interrupted playback</string>
+    <string name="retry_remember">Save an automatically selected stream after 8 seconds of stable video</string>
+    <string name="retry_xm">If /1 fails, check /2 on this XM camera</string>
+    <string name="retry_same">Reconnecting to the camera…</string>
+    <string name="retry_profile">Checking a fallback stream…</string>
+    <string name="retry_slow">Switching to compatibility mode…</string>
+    <string name="auto_help">Recovery is limited to this network and stops after access is denied. ONVIF alternatives must match the original video source. XM path /2 can show a different view.\n\nAlerts apply during playback. Double tap or pinch to zoom. The zoom button cycles through 1×, 2× and 4×. Gallery captures omit digital zoom. Clips are silent and last up to 60 seconds.</string>
+    <string name="loss_alert">Notify when an open stream loses connection</string>
+    <string name="loss_channel">Camera connection</string>
+    <string name="loss_text">Live video interrupted. Check the network and camera.</string>
+    <string name="zoom_live">Zoom</string>
+    <string name="live_start_ms">Start %1$d ms</string>
+    <string name="live_buffer_ms">Buffer %1$d ms</string>
+    <string name="route_auto">Automatic routing</string>
+    <string name="route_confirm_both">Trust both networks</string>
+    <string name="route_auto_help">Connect your own VPN at home and approve both networks. Opening video prefers your approved home link, then the same VPN when away. A changed connection requires confirmation.</string>
+    <string name="route_no_local">Connect home Wi-Fi and home VPN together for automatic routing.</string>
+    <string name="route_auto_badge">Auto · Wi-Fi and home VPN</string>
+    <string name="route_lost">No approved route. Open Home VPN on the camera card.</string>
+</resources>

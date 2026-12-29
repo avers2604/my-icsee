@@ -22,9 +22,21 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 9
+## Android 0.2.0 beta 19
 
-The design preview (`-PenablePreview=true -PdesignPreview=true`, package `myicsee.app.preview.design`) updates beta 8 when signed with its test key. The Wi-Fi preview through beta 7 uses a separate package and storage. Keep that app if you still need its profiles.
+Build the local test APK with `gradle -PenablePreview=true -PhomePreview=true :app:assemblePreview`. This preview uses the new package `myicsee.app.preview.home` and a different test certificate. Keep beta 18 installed and add cameras once to beta 19. No credentials or keys are bundled.
+
+Home now starts up to two visible saved cameras automatically with audio disabled. It uses distinct local addresses, an independent route and first-frame deadline for each stream, and one shared decoder lease. A live badge appears only after rendering. Selecting a card releases both home players before opening controls. Returning to Home waits briefly for decoder handoff and restarts eligible cameras. Leaving Home pauses both players. Access refusals are retained by host in the view model until the user retries. Pause at the top to switch to stills and timed previews.
+
+In portrait mode the viewer uses the aspect ratio reported by the decoder and the selected region. Stacked 2304×2592 video fills the available width on a tall phone and each selected half returns to 16:9. Controls remain scrollable below the image. Phone vision has a persistent stop control in the header.
+
+[Video recovery](docs/ANDROID-0.2.md#если-вместо-видео-чёрный-экран) keeps a sanitized failure reason after teardown. A deliberate retry can refresh the original ONVIF URL, select a profile from the same source, or edit the path of a manual RTSP camera. Playback reacquires the approved network and decoder lease. Manual changes require a rendered frame and a separate save action. Bounded automatic recovery can reconnect, try one same-source profile or increase buffering. An automatic replacement can be remembered after eight seconds of stable video. Turn this off in viewer settings to keep the previous stream. Authentication failures stop the sequence. Compatibility mode extends initial buffering for the current session. Media3 1.8.0 is covered by HEVC aggregation and RTSP userinfo regression tests.
+
+A two-camera view selects one lens per device and keeps errors independent. Live card previews show their remaining time and can be extended once without reconnecting. The full-screen PTZ control can be dragged. Compatible cameras support setting the ONVIF speed and creating a new preset. Continuous Home playback has no one-minute cutoff. Pinch or double-tap to zoom. Gallery capture stores a JPEG or up to 60 seconds of silent MP4. Disabling it also disables swipe motion. Live playback prefers compatible hardware HEVC decoders with software fallback. The diagnostics screen reports the actual decoder and time to first frame.
+
+Each supported XM workflow reuses its own authenticated connection during a short foreground interaction. Light switching, native tracking and SD archive search recheck the selected state. PTZ stays isolated so other operations cannot queue ahead of Stop.
+
+For viewing outside the home, pin each saved camera to an explicitly approved [home VPN route](docs/ANDROID-0.2.md#просмотр-вне-дома). This needs a VPN already configured on the phone and home network. To allow automatic switching, approve Wi-Fi and the VPN together at home. Selection is restricted to that pair of connections for this process. Losing an approved route never authorizes a new network. Wi-Fi discovery is unchanged. The local APK can store an encrypted XM serial from a selected QR image or manual entry. It does not contain FunSDK. [Optional Xiongmai integration](docs/XM-REMOTE-11.md) requires separate approval and a dedicated build. The standard preview contains no vendor credentials.
 
 All app and core production sources are now Kotlin. Java fixtures still check interop. [HEVC measurements](docs/KOTLIN-K13-DIRECT-STREAM.md) compare direct Kotlin with the Rust JNI experiment on Linux. Rust remains outside the APK while the mixed workload is slower and on-device performance is unknown.
 
@@ -32,7 +44,7 @@ Discovery returns distinct cameras before alternate service URLs within its 16-r
 
 Open live video from the camera tile. Pan, sound, talk and light are grouped below the video. The pad keeps the video visible. The setup page shows devices before diagnostics, with optional credentials and a separate search report. The event history groups notifications by date and offers a camera filter when more than one device has reported events.
 
-Hold an arrow to pan or tilt and release to request Stop. ONVIF uses the selected lens and loads detailed steps and presets on request. The experimental XM pad uses one explicit login for successive movements on channel 1. Each hold is limited to three seconds. Confirm a clear path and check physical stopping on your camera.
+With PTZ open, hold an arrow or drag over the video. Release to request Stop. ONVIF uses the selected lens and loads detailed steps and presets on request. The experimental XM pad uses one explicit login for successive movements on the selected motor. Query PTZ and channel capabilities before moving. Multi-view devices require a confirmed channel. Legacy single-view cameras retain channel 0. Each gesture is limited to three seconds. Confirm a clear path and check physical stopping on your camera.
 
 XM discovery listens on both the query source port and UDP 34569 and tries two IPSEARCH framing versions. The UI distinguishes a busy camera connection, a network delay and an explicit login refusal. There are no automatic credential or motion retries. Physical compatibility with X3-WQ-B remains unverified.
 
@@ -40,6 +52,6 @@ See the [setup guide](docs/ANDROID-0.2.md) and [previous beta 6 review](docs/AND
 
 The Kotlin development branch includes Material 3 camera cards and appearance settings, manual ONVIF and RTSP setup, and a local event log linked to the SD archive. Compatible cameras handle human detection and motor tracking. The app reads back each confirmed change, groups camera-reported human events locally, and limits duplicate alerts. See the [Russian quick start and build guide](docs/ANDROID-0.2.md).
 
-The optional preview APK has a separate application ID and test signing key. Hardware compatibility, physical acceptance and production signing are pending. On-device inference stays isolated from the shipping player.
+The optional preview APK has a separate application ID and test signing key. Hardware compatibility, physical acceptance and production signing are pending. Local person detection uses EfficientDet Lite0 and LiteRT on demand during live viewing. Snapshot notifications and limited horizontal ONVIF follow are separate choices. See licenses/vision-model.txt and app/src/main/assets/vision/NOTICE.txt. Test motion with a clear path and verify stop on the physical camera.
 
 See [hardware acceptance plan](docs/HARDWARE-ACCEPTANCE.md) and [pre-release audit](docs/MOBILE-RELEASE-AUDIT-48.md).

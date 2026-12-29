@@ -1,0 +1,26 @@
+<resources>
+    <string name="live_rtsp_401">RTSP 401 · Sign-in required. Check the video credentials for this camera.</string>
+    <string name="live_rtsp_403">RTSP 403 · Access denied. Check live viewing permissions.</string>
+    <string name="live_rtsp_404">RTSP 404 · Stream not found. Check the path or switch profiles.</string>
+    <string name="live_rtsp_461">RTSP 461 · The camera rejected the video transport.</string>
+    <string name="live_rtsp_auth_format">Unsupported RTSP authentication challenge from the camera.</string>
+    <string name="live_rtsp_busy">Stream temporarily unavailable. Close other live views and try again later.</string>
+    <string name="live_rtsp_timeout">RTSP timed out. Check the connection to the camera.</string>
+    <string name="live_rtsp_connect">Cannot connect to RTSP. Check the address, port and RTSP settings on the camera.</string>
+    <string name="live_rtsp_socket">Camera connection interrupted. Check the network.</string>
+    <string name="live_rtsp_sdp">Cannot read the RTSP/SDP stream parameters. Try another profile.</string>
+    <string name="live_rtsp_hevc">H.265 parameters missing from the stream description. Try an H.264 profile.</string>
+    <string name="live_rtsp_no_video">No playable video track. Try another profile.</string>
+    <string name="live_rtsp_no_frame">Stream ended before the first frame. Check the selected profile.</string>
+    <string name="live_rtsp_ended">Video stream interrupted. Tap Retry to reconnect.</string>
+    <string name="live_decode_failed">Decoding failed. Try a lower resolution H.264 profile.</string>
+    <string name="live_rtsp_error">Cannot open live video. Check the profile and diagnostics.</string>
+    <string name="live_rtsp_describe">The RTSP server cannot provide a stream description.</string>
+    <string name="live_rtsp_setup">The RTSP server omitted session or transport settings.</string>
+    <string name="live_rtsp_io">Cannot read the stream. Check the connection and camera profile.</string>
+    <string name="live_rtsp_rejected">The camera rejected an RTSP request. Check the stream profile.</string>
+    <string name="live_rtsp_stalled">Video stalled. Check the network or select a smaller stream.</string>
+    <string name="live_rtsp_first_timeout">No first frame after 15 seconds. Check the profile or select H.264.</string>
+    <string name="live_no_frame">No first frame received</string>
+    <string name="live_rtsp_long_timeout">No first frame after 25 seconds. Check the profile or select H.264.</string>
+</resources>

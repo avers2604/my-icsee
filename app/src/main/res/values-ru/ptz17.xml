@@ -1,0 +1,13 @@
+<resources>
+    <string name="onvif_hold_speed">Скорость удержания · %1$s</string>
+    <string name="ptz_preset_new">Запомнить положение</string>
+    <string name="ptz_preset_name">Название, например «Вход»</string>
+    <string name="ptz_preset_confirm">Убедитесь, что камера остановилась. Текущее положение сохранится в памяти камеры и станет доступно другим пользователям с правами управления.</string>
+    <string name="ptz_preset_create">Сохранить на камере</string>
+    <string name="ptz_preset_invalid">Введите новое название длиной до 32 символов.</string>
+    <string name="ptz_preset_saving">Проверяем и сохраняем положение…</string>
+    <string name="ptz_preset_saved">Новое положение появилось в списке камеры.</string>
+    <string name="ptz_preset_uncertain">Не удалось проверить сохранение. Обновите список положений перед следующей попыткой.</string>
+    <string name="ptz_dial_drag">Перетащите пульт за эту кнопку или нажмите, чтобы сменить сторону</string>
+    <string name="ptz_control_reuse">После успешного входа эти данные можно использовать для поворота, света, архива и событий этой камеры.</string>
+</resources>

@@ -392,7 +392,14 @@ public class CameraLanAndroidTest {
                     CameraLan lan = CameraLan.available(ctx, peer);
                     FakeTcp s = new FakeTcp(answers[calls.size()]);
                     calls.add(s);
-                    return CameraReachability.open(lan, () -> { throw new SocketException("Explicit bind denied"); }, () -> s);
+                    return CameraReachability.open(lan, () -> {
+                        // Only the VPN fixture simulates an Android policy refusing Wi-Fi binding.
+                        if (lan.vpnActive) throw new SocketException("Explicit bind denied");
+                        return s;
+                    }, () -> {
+                        assertTrue("Unexpected fallback without a VPN", lan.vpnActive);
+                        return s;
+                    });
                 });
     }
 
@@ -522,5 +529,77 @@ public class CameraLanAndroidTest {
             assertThrows(IOException.class,()->client.move(OnvifMediaCodec.Direction.UP,OnvifMediaCodec.Step.PULSE));
             assertEquals(0,calls.get(6).request.size());
         }
+    }
+
+    @Test public void savingANewPresetRequestsNoOverwriteThenReadsBackTheConfirmedToken() throws Exception {
+        Network direct = wifi();
+        List<FakeTcp> calls = new ArrayList<>();
+        String empty = soap("<p:GetPresetsResponse/>");
+        String saved = soap("<p:SetPresetResponse><p:PresetToken>A</p:PresetToken></p:SetPresetResponse>");
+        String updated = soap("<p:GetPresetsResponse><p:Preset token=\"A\">"
+                + "<t:Name>Gate</t:Name></p:Preset></p:GetPresetsResponse>");
+        try (OnvifMediaClient client = simulated(direct, calls, EMPTY_CAPS, MEDIA, PROFILES, PTZ, OPTIONS,
+                empty, empty, saved, updated)) {
+            client.preparePtz("mobile", "lens1");
+            assertTrue(client.getAllowNewPreset());
+            client.createPreset("Gate");
+            assertEquals("Gate", client.presets().get(0).name);
+            assertThrows(OnvifFailure.Unsupported.class, () -> client.createPreset("Gate"));
+        }
+        assertEquals(9, calls.size());
+        assertTrue(calls.get(6).text().contains("GetPresets"));
+        String write = calls.get(7).text();
+        assertTrue(write.contains("<tptz:ProfileToken>main</tptz:ProfileToken>"));
+        assertTrue(write.contains("<tptz:PresetName>Gate</tptz:PresetName>"));
+        assertFalse(write.contains("PresetToken"));
+        assertTrue(calls.get(8).text().contains("GetPresets"));
+        for (FakeTcp call : calls) assertFalse(call.text().contains("GotoPreset"));
+    }
+
+    @Test public void changedLensFailsBeforeQueryingPtzOrSelectingAMotor() throws Exception {
+        Network direct = wifi();
+        List<FakeTcp> calls = new ArrayList<>();
+        try (OnvifMediaClient client = simulated(direct, calls, EMPTY_CAPS, MEDIA, PROFILES)) {
+            assertThrows(OnvifFailure.class, () -> client.preparePtz("mobile", "lens2"));
+            assertFalse(client.supports(OnvifMediaCodec.Step.PULSE));
+        }
+        assertEquals(3, calls.size());
+    }
+
+    @Test public void heldSpeedIsCheckedFrozenUntilReleaseAndSentOnlyToTheSelectedProfile() throws Exception {
+        Network direct = wifi();
+        List<FakeTcp> calls = Collections.synchronizedList(new ArrayList<>());
+        try (OnvifMediaClient client = simulated(direct, calls, EMPTY_CAPS, MEDIA, PROFILES, PTZ, OPTIONS,
+                soap("<p:GetPresetsResponse/>"), soap("<p:ContinuousMoveResponse/>"), soap("<p:StopResponse/>"))) {
+            client.preparePtz("mobile", "lens1");
+            assertTrue(client.setSpeed(PanSpeed.HIGH));
+            client.armHold();
+            assertFalse(client.setSpeed(PanSpeed.LOW));
+            client.endHold();
+            client.armPulse();
+            client.move(OnvifMediaCodec.Direction.DOWN, OnvifMediaCodec.Step.PULSE);
+        }
+        assertTrue(calls.get(6).text().contains("<tptz:ProfileToken>main</tptz:ProfileToken>"));
+        assertTrue(calls.get(6).text().contains("x=\"0.0\" y=\"-0.7\""));
+        assertTrue(calls.get(7).text().contains("<tptz:Stop>"));
+    }
+
+    @Test public void staleTrackingFrameCancelsRelativeMotionBeforeAnyRequestByte() throws Exception {
+        Network direct = wifi();
+        List<FakeTcp> calls = new ArrayList<>();
+        String relative = soap("<p:GetConfigurationOptionsResponse><p:PTZConfigurationOptions>" +
+                "<t:Spaces><t:RelativePanTiltTranslationSpace><t:URI>" + OnvifMediaCodec.GENERIC +
+                "</t:URI><t:XRange>" + RANGE + "</t:XRange><t:YRange>" + RANGE +
+                "</t:YRange></t:RelativePanTiltTranslationSpace></t:Spaces></p:PTZConfigurationOptions></p:GetConfigurationOptionsResponse>");
+        try (OnvifMediaClient client = simulated(direct, calls, EMPTY_CAPS, MEDIA, PROFILES, PTZ, relative,
+                soap("<p:GetPresetsResponse/>"), null)) {
+            client.preparePtz("mobile", "lens1");
+            assertTrue(client.supports(OnvifMediaCodec.Step.SMALL));
+            client.setAllowRelativeMove(() -> false);
+            assertThrows(IOException.class, () ->
+                    client.move(OnvifMediaCodec.Direction.UP, OnvifMediaCodec.Step.SMALL));
+        }
+        assertEquals(7, calls.size());
+        assertEquals(0, calls.get(6).request.size());
     }
 }

@@ -1,0 +1,26 @@
+<resources>
+    <string name="live_rtsp_401">RTSP 401 · Нужен вход. Проверьте данные для видео этой камеры.</string>
+    <string name="live_rtsp_403">RTSP 403 · Камера запретила просмотр. Проверьте права на эфир.</string>
+    <string name="live_rtsp_404">RTSP 404 · Камера не нашла поток. Проверьте путь или смените профиль.</string>
+    <string name="live_rtsp_461">RTSP 461 · Камера отклонила способ передачи видео.</string>
+    <string name="live_rtsp_auth_format">Камера прислала неподдерживаемый запрос входа RTSP.</string>
+    <string name="live_rtsp_busy">Поток временно недоступен. Закройте другие эфиры и повторите позже.</string>
+    <string name="live_rtsp_timeout">Истекло время ожидания RTSP. Проверьте связь с камерой.</string>
+    <string name="live_rtsp_connect">Нет связи с RTSP. Проверьте адрес и порт. Убедитесь, что RTSP включён.</string>
+    <string name="live_rtsp_socket">Соединение с камерой прервалось. Проверьте сеть.</string>
+    <string name="live_rtsp_sdp">Не удалось прочитать параметры потока RTSP/SDP. Попробуйте другой профиль.</string>
+    <string name="live_rtsp_hevc">В описании потока нет параметров H.265. Попробуйте профиль H.264.</string>
+    <string name="live_rtsp_no_video">Нет доступной видеодорожки. Попробуйте другой профиль.</string>
+    <string name="live_rtsp_no_frame">Поток завершился до первого кадра. Проверьте выбранный профиль.</string>
+    <string name="live_rtsp_ended">Видеопоток прервался. Нажмите «Повторить» для подключения.</string>
+    <string name="live_decode_failed">Ошибка декодирования. Попробуйте профиль H.264 с меньшим разрешением.</string>
+    <string name="live_rtsp_error">Плеер не смог открыть эфир. Проверьте профиль и диагностику.</string>
+    <string name="live_rtsp_describe">RTSP-сервер не поддерживает запрос описания потока.</string>
+    <string name="live_rtsp_setup">RTSP-сервер не вернул параметры сеанса или передачи видео.</string>
+    <string name="live_rtsp_io">Не удалось прочитать поток. Проверьте связь и профиль камеры.</string>
+    <string name="live_rtsp_rejected">Камера отклонила запрос RTSP. Проверьте профиль потока.</string>
+    <string name="live_rtsp_stalled">Видео перестало поступать. Проверьте сеть или выберите поток меньшего размера.</string>
+    <string name="live_rtsp_first_timeout">Первый кадр не получен за 15 секунд. Проверьте профиль или выберите H.264.</string>
+    <string name="live_no_frame">Первый кадр не получен</string>
+    <string name="live_rtsp_long_timeout">Первый кадр не получен за 25 секунд. Проверьте профиль или выберите H.264.</string>
+</resources>

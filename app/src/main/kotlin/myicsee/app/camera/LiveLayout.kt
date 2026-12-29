@@ -23,8 +23,6 @@ internal object LiveLayout {
     const val TEXT = 0xfff2f7fc.toInt()
     const val SUBTLE = 0xffa3b7cb.toInt()
     const val ACCENT = 0xff50dfcc.toInt()
-    private const val ASPECT = 9f / 16f
-    private const val MAX_HEIGHT_SHARE = 0.4f
     private const val MIN_ROW_DP = 288
     private const val LIVE_DOT_DP = 7
     private const val LABEL_SP = 12f
@@ -47,6 +45,15 @@ internal object LiveLayout {
         context: Context,
     ) : LinearLayout(context) {
         private var single = false
+        private val videoSize = LiveVideoSize(context)
+
+        internal fun bindFrames(
+            first: CameraVideoFrame,
+            second: CameraVideoFrame?,
+        ) {
+            videoSize.bind(first, second)
+            requestLayout()
+        }
 
         fun single(value: Boolean) {
             if (value != single) {
@@ -65,9 +72,9 @@ internal object LiveLayout {
             ) {
                 val height = MeasureSpec.getSize(heightMeasureSpec)
                 val width = MeasureSpec.getSize(widthMeasureSpec)
-                val video = (width * ASPECT).roundToInt().coerceAtMost((height * MAX_HEIGHT_SHARE).toInt())
-                val params = getChildAt(0).layoutParams as LayoutParams
-                params.height = if (getChildAt(1).visibility == GONE) height else video
+                val grid = getChildAt(0)
+                val params = grid.layoutParams as LayoutParams
+                params.height = videoSize.height(grid, width, height, getChildAt(1).visibility == GONE)
                 params.weight = 0f
             }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)

@@ -36,7 +36,7 @@
     <string name="manual_invalid">Проверьте локальный адрес и порт.</string>
     <string name="manual_url">Адрес</string>
     <string name="manual_next">Продолжить</string>
-    <string name="manual_note">Поток сохранится без проверки. Для подключения откройте камеру после сохранения.</string>
+    <string name="manual_note">Поток сохранится без проверки. По возвращении на главный экран приложение попробует показать видео.</string>
     <string name="device_credentials">Вход на камеру</string>
     <string name="change_address">Сменить адрес</string>
     <string name="sign_in_error">Логин не должен содержать двоеточие. Если указан пароль, заполните логин.</string>

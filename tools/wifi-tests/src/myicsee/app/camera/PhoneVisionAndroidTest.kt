@@ -1,0 +1,71 @@
+package myicsee.app.camera
+
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckBox
+import myicsee.app.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowNetwork
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+
+/** Resource and consent checks only. Android native inference is deliberately not emulated. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34, 35])
+class PhoneVisionAndroidTest {
+    @Test
+    fun modelAssetMatchesTheBundledMetadataVariant() {
+        val assets = RuntimeEnvironment.getApplication().assets
+        val bytes = assets.open("vision/efficientdet-lite0.tflite").use { it.readBytes() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        assertEquals("2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b", digest)
+        assertTrue(assets.open("vision/NOTICE.txt").bufferedReader().use { digest in it.readText() })
+    }
+
+    private fun choices(view: View): List<CheckBox> =
+        when (view) {
+            is CheckBox -> listOf(view)
+            is ViewGroup -> (0 until view.childCount).flatMap { choices(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+
+    @Test
+    fun eachConsentIsOffAndStackedStreamNeverOffersTheMotor() {
+        val controller = Robolectric.buildActivity(Activity::class.java).create()
+        val host = controller.get()
+        val frame = CameraVideoFrame(host)
+        val camera =
+            checkNotNull(
+                CameraProfile
+                    .of(CameraProfile.newId(), "Test", "rtsp://192.168.9.4/1", "", "")
+                    ?.withOnvif("http://192.168.9.4/onvif/device_service", "main"),
+            )
+        val vision = PhoneVision(host)
+        try {
+            for (region in listOf(FrameRegion.FULL, FrameRegion.STACK)) {
+                frame.selectRegion(region)
+                vision.show(camera, 0, frame, AtomicLong(1000), ShadowNetwork.newInstance(1))
+                val dialog = ShadowAlertDialog.getLatestAlertDialog()
+                val boxes = choices(checkNotNull(dialog.window).decorView)
+                assertFalse(boxes.any { it.isChecked })
+                val offersPan = boxes.any { it.text == host.getString(R.string.vision_follow) }
+                assertEquals(region == FrameRegion.FULL, offersPan)
+                vision.close()
+                assertFalse(dialog.isShowing)
+            }
+        } finally {
+            vision.close()
+            controller.destroy()
+        }
+    }
+}

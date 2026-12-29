@@ -36,7 +36,7 @@
     <string name="manual_invalid">Check the local address and port.</string>
     <string name="manual_url">Address</string>
     <string name="manual_next">Continue</string>
-    <string name="manual_note">The stream will be saved without a connection test. Open the saved camera to connect.</string>
+    <string name="manual_note">The stream will be saved without checking. The app will try to play it when you return to Home.</string>
     <string name="device_credentials">Camera sign-in</string>
     <string name="change_address">Change address</string>
     <string name="sign_in_error">A username cannot contain a colon. A password requires a username.</string>

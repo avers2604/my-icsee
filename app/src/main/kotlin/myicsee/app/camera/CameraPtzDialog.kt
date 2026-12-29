@@ -32,6 +32,7 @@ private const val POLL_MS = 100L
 private fun LinearLayout.addRow(view: View) = addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
 /** Live hold by default. Relative steps, presets and a single patrol load only on request. */
+@Suppress("LongParameterList")
 internal class CameraPtzDialog(
     private val activity: Activity,
     private val camera: CameraProfile,
@@ -39,8 +40,22 @@ internal class CameraPtzDialog(
     private val previous: LinearLayout,
     private val back: Runnable,
     device: Boolean,
+    private val gestureSurface: View?,
+    dualLens: Boolean,
+    secondLens: Boolean,
+    private val overlay: PtzOverlay? = null,
+    private val expectedSource: String = "",
 ) : AutoCloseable {
-    private val xm = if (device) XmPtzPanel(activity, camera, back) else null
+    constructor(
+        activity: Activity,
+        camera: CameraProfile,
+        controls: ScrollView,
+        previous: LinearLayout,
+        back: Runnable,
+        device: Boolean,
+    ) : this(activity, camera, controls, previous, back, device, null, camera.hasSecondLens(), !device)
+
+    private val xm = XmPtzPanel(activity, camera, back, gestureSurface, dualLens || !device || secondLens, overlay)
     private val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val actions = mutableListOf<Button>()
     private var scrollY = 0
@@ -71,6 +86,8 @@ internal class CameraPtzDialog(
     }
 
     private fun resetPanel() {
+        overlay?.clear()
+        touch?.dispose()
         panel.removeAllViews()
         actions.clear()
         halt = null
@@ -85,14 +102,15 @@ internal class CameraPtzDialog(
         status.setText(if (camera.hasOnvif()) R.string.camera_ptz_loading else R.string.ptz_rtsp)
         panel.addRow(status)
         chooseXm =
-            xm?.let { control ->
-                option(R.string.ptz_xm) {
-                    control.choose(panel) {
-                        xmActive = true
-                        client?.close()
-                        client = null
-                        controls.scrollTo(0, 0)
-                    }
+            option(R.string.ptz_xm) {
+                xm.choose(panel) {
+                    xmActive = true
+                    overlay?.clear()
+                    touch?.dispose()
+                    touch = null
+                    client?.close()
+                    client = null
+                    controls.scrollTo(0, 0)
                 }
             }
         controls.scrollTo(0, 0)
@@ -120,15 +138,20 @@ internal class CameraPtzDialog(
         thread(name = "MyICSee-ptz-prepare") {
             try {
                 val endpoint = OnvifDiscovery.Result(camera.host(), camera.deviceService)
-                val current = OnvifMediaClient(activity, endpoint, camera.user, camera.password)
+                val current =
+                    OnvifMediaClient(activity, endpoint, camera.user, camera.password, cameraId = camera.id)
                 client = current
                 if (closed || xmActive) {
                     current.close()
                     return@thread
                 }
-                if (detailed) current.preparePtz(camera.profileToken) else current.prepareLivePtz(camera.profileToken)
+                if (detailed || expectedSource.isNotEmpty()) {
+                    current.preparePtz(camera.profileToken, expectedSource)
+                } else {
+                    current.prepareLivePtz(camera.profileToken)
+                }
                 activity.runOnUiThread {
-                    if (activeClient === current) render(current, detailed)
+                    if (activeClient === current) render(current, detailed || expectedSource.isNotEmpty())
                 }
             } catch (failure: Exception) {
                 activity.runOnUiThread {
@@ -145,7 +168,9 @@ internal class CameraPtzDialog(
         failure: Exception,
         detailed: Boolean,
     ) {
-        status.setText(errorLabel(failure, R.string.camera_ptz_failed))
+        val error = errorLabel(failure, R.string.camera_ptz_failed)
+        status.setText(error)
+        overlay?.warn(error)
         val current = client
         if (current != null && current.canTryManualPtz()) {
             status.setText(R.string.ptz_service_timeout)
@@ -160,7 +185,9 @@ internal class CameraPtzDialog(
             }
         }
         option(R.string.ptz_reload) { prepare(false) }
-        if (!detailed && failure !is CameraAccessDenied) option(R.string.ptz_details) { prepare(true) }
+        if (!detailed && expectedSource.isEmpty() && failure !is CameraAccessDenied) {
+            option(R.string.ptz_details) { prepare(true) }
+        }
     }
 
     private fun render(
@@ -171,16 +198,10 @@ internal class CameraPtzDialog(
         // Prefer holds when supported and leave relative steps available for other cameras.
         val steps = listOf(Step.PULSE, Step.SMALL, Step.MEDIUM, Step.LARGE).filter(current::supports)
         if (steps.isNotEmpty()) Motor(current, steps).install()
+        if (Step.PULSE !in steps) overlay?.warn(R.string.overlay_setup)
         val presets = current.presets()
-        if (presets.isNotEmpty()) PresetActions(current, presets).install(steps.isEmpty())
-        val label =
-            when {
-                actions.isEmpty() -> R.string.camera_ptz_unsupported
-                current.manualPtz() -> R.string.ptz_try_hold
-                Step.PULSE in steps -> R.string.ptz_live_ready
-                else -> R.string.camera_ptz_ready
-            }
-        status.setText(label)
+        if (presets.isNotEmpty() || current.allowNewPreset) PresetActions(current, presets).install(steps.isEmpty())
+        status.setText(readyLabel(actions.isEmpty(), current.manualPtz(), Step.PULSE in steps, gestureSurface != null))
         chooseXm?.let {
             panel.addRow(it)
             actions.add(it)
@@ -203,10 +224,22 @@ internal class CameraPtzDialog(
                 stepPicker = picker
                 panel.addRow(picker)
             }
+            if (current.speeds.size > 1) {
+                val choices = OnvifPtzChoices(activity, camera.id, current)
+                lateinit var speed: Button
+                speed = option(R.string.xm_motor_speeds) { choiceDialog = choices.pick(speed) }
+                choices.restore(speed)
+                actions.add(speed)
+            }
             panel.removeView(status)
             val pad = PtzTouch(this)
             touch = pad
-            halt = pad.install(panel, actions)
+            val stop = pad.install(panel, actions)
+            halt = stop
+            if (Step.PULSE in steps) {
+                pad.attachVideo(gestureSurface)
+                overlay?.bind(pad, stop, activity.getString(R.string.overlay_onvif))
+            }
             panel.addRow(status)
         }
 
@@ -224,13 +257,13 @@ internal class CameraPtzDialog(
             if (activeClient !== current || busy) return false
             current.armHold()
             holding = true
-            dispatch { current.hold(direction) }
+            dispatch(hold = direction)
             return true
         }
 
         override fun release() {
             current.endHold()
-            if (holding && !closed) status.setText(R.string.ptz_stopping)
+            if (holding && !closed) status.motion(overlay, R.string.ptz_stopping)
         }
 
         override fun stop() {
@@ -238,7 +271,7 @@ internal class CameraPtzDialog(
             if (holding) {
                 release()
             } else if (!busy) {
-                dispatch(current::stop)
+                dispatch { current.stop() }
             }
         }
     }
@@ -251,8 +284,41 @@ internal class CameraPtzDialog(
         private lateinit var patrolStop: Button
         private var patrolling = false
 
+        private fun savePreset(name: String) {
+            if (activeClient !== current || busy) return
+            setBusy(true)
+            status.setText(R.string.ptz_preset_saving)
+            thread(name = "MyICSee-ptz-save") {
+                val result =
+                    try {
+                        current.createPreset(name)
+                        R.string.ptz_preset_saved
+                    } catch (_: CameraAccessDenied) {
+                        R.string.ptz_denied
+                    } catch (_: OnvifFailure.Unsupported) {
+                        R.string.ptz_command_unsupported
+                    } catch (_: IOException) {
+                        R.string.ptz_preset_uncertain
+                    }
+                activity.runOnUiThread {
+                    if (activeClient !== current) return@runOnUiThread
+                    setBusy(false)
+                    resetPanel()
+                    render(current, true)
+                    status.setText(result)
+                }
+            }
+        }
+
         fun install(noMoves: Boolean) {
-            actions.add(option(R.string.camera_ptz_presets) { selectOne() })
+            if (current.allowNewPreset) {
+                actions.add(
+                    option(R.string.ptz_preset_new) {
+                        choiceDialog = OnvifPtzChoices(activity, camera.id, current).newPreset(::savePreset)
+                    },
+                )
+            }
+            if (presets.isNotEmpty()) actions.add(option(R.string.camera_ptz_presets) { selectOne() })
             if (presets.size >= 2) {
                 actions.add(option(R.string.ptz_patrol) { choosePatrol() })
                 patrolStop = Button(activity)
@@ -267,7 +333,11 @@ internal class CameraPtzDialog(
                     }
                 }
             }
-            if (noMoves) actions.add(option(R.string.camera_ptz_stop) { dispatch(current::stop) })
+            if (noMoves &&
+                presets.isNotEmpty()
+            ) {
+                actions.add(option(R.string.camera_ptz_stop) { dispatch { current.stop() } })
+            }
         }
 
         private fun selectOne() {
@@ -337,22 +407,28 @@ internal class CameraPtzDialog(
 
         private fun visitPresets(indices: IntArray): Int {
             val deadline = SystemClock.elapsedRealtime() + PATROL_MS
-            for (index in indices) {
-                if (closed || patrolCancelled) break
-                checkDeadline(deadline)
-                current.gotoPreset(presets[index])
-                val dwell = SystemClock.elapsedRealtime() + DWELL_MS
-                while (!closed && !patrolCancelled && SystemClock.elapsedRealtime() < dwell) {
+            var inMotion = false
+            try {
+                for (index in indices) {
+                    if (closed || patrolCancelled) break
                     checkDeadline(deadline)
-                    Thread.sleep(POLL_MS)
+                    inMotion = true
+                    current.gotoPreset(presets[index])
+                    val dwell = SystemClock.elapsedRealtime() + DWELL_MS
+                    while (!closed && !patrolCancelled && SystemClock.elapsedRealtime() < dwell) {
+                        checkDeadline(deadline)
+                        Thread.sleep(POLL_MS)
+                    }
                 }
+                if (!closed && !patrolCancelled) inMotion = false
+            } catch (denied: CameraAccessDenied) {
+                inMotion = false
+                throw denied
+            } finally {
+                // Closing the dialog cancels the normal transport. Stop still uses the original network.
+                if (inMotion) current.stopPatrol()
             }
-            return if (!closed && patrolCancelled) {
-                current.stop()
-                R.string.ptz_patrol_stopped
-            } else {
-                R.string.ptz_patrol_done
-            }
+            return if (closed || patrolCancelled) R.string.ptz_patrol_stopped else R.string.ptz_patrol_done
         }
 
         private fun checkDeadline(deadline: Long) {
@@ -370,42 +446,50 @@ internal class CameraPtzDialog(
         }
     }
 
-    // Every command failure must unlock the controls without reissuing the movement.
+    // Only the confirmed end of a live hold may continue a direction change.
     @Suppress("TooGenericExceptionCaught")
-    private fun dispatch(command: () -> Unit) {
-        if (closed || busy) return
+    private fun dispatch(
+        hold: Direction? = null,
+        command: () -> Unit = {},
+    ) {
+        val current = activeClient ?: return
+        if (busy) return
         setBusy(true)
-        val live = holding
-        status.setText(if (live) R.string.ptz_holding else R.string.camera_ptz_sending)
+        val live = hold != null
+        status.motion(overlay, if (live) R.string.ptz_drag_active else R.string.camera_ptz_sending)
         thread(name = "MyICSee-ptz-command") {
             if (closed) return@thread
+            var acknowledged = false
             val result =
                 try {
-                    command()
+                    if (hold == null) command() else acknowledged = current.hold(hold)
                     if (live) R.string.ptz_hold_finished else R.string.camera_ptz_sent
                 } catch (failure: Exception) {
                     errorLabel(failure, R.string.camera_ptz_uncertain)
                 }
             activity.runOnUiThread {
                 if (closed) return@runOnUiThread
-                touch?.clear()
                 holding = false
                 setBusy(false)
-                status.setText(result)
+                status.motion(overlay, result)
+                if (result != R.string.ptz_hold_finished && result != R.string.camera_ptz_sent) overlay?.warn(result)
+                touch?.stopped(acknowledged)
             }
         }
     }
 
     fun focusLost() {
         touch?.release()
-        xm?.focusLost()
+        xm.focusLost()
+        patrolCancelled = true
     }
 
     override fun close() {
         closed = true
         focusLost()
-        patrolCancelled = true
-        xm?.close()
+        overlay?.clear()
+        touch?.dispose()
+        xm.close()
         client?.close()
         client = null
         choiceDialog?.dismiss()
@@ -438,3 +522,18 @@ private fun stepLabel(step: Step) =
         Step.LARGE -> R.string.camera_ptz_large
         Step.PULSE -> R.string.ptz_pulse
     }
+
+@StringRes
+private fun readyLabel(
+    unsupported: Boolean,
+    manual: Boolean,
+    live: Boolean,
+    swipe: Boolean,
+) = when {
+    unsupported -> R.string.camera_ptz_unsupported
+    manual && swipe -> R.string.ptz_swipe_try
+    manual -> R.string.ptz_try_hold
+    live && swipe -> R.string.ptz_swipe_hint
+    live -> R.string.ptz_live_ready
+    else -> R.string.camera_ptz_ready
+}

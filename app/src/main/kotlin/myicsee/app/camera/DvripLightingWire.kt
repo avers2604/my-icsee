@@ -1,5 +1,6 @@
 package myicsee.app.camera
 
+import myicsee.app.camera.DvripLightSession.Step
 import myicsee.app.camera.OnvifMediaCodec.Direction
 import myicsee.core.AlarmWire
 import myicsee.core.DvripJsonGuard
@@ -35,7 +36,9 @@ internal object DvripLightingWire {
     const val MAX = 32768
     private const val BYTE_MASK = 0xff
     private const val WORD_MASK = 0xffff
-    private const val PTZ_SPEED = 3
+    const val CHANNEL_ABILITY = 1362
+    private const val CHANNEL_ABILITY_REPLY = 1363
+    private const val LAST_PTZ_QUERY = 3
     private const val VERIFIED_WRITE_SEQUENCE = 3
     private const val MAX_QUERY_SEQUENCE = 5
     private const val LEGACY_ARCHIVE_LIMIT = 4
@@ -85,6 +88,30 @@ internal object DvripLightingWire {
         }
     }
 
+    fun trackingRead(
+        session: Int,
+        sequence: Int,
+        section: Section,
+    ): ByteArray {
+        val supported = section == Section.TRACK || section == Section.HUMAN
+        if (!supported || session == 0 || sequence !in 1..PersonTracking.LAST_READ) {
+            throw IOException("Invalid tracking read")
+        }
+        val payload = query(session, section.key).put(section.key, JSONObject())
+        return encodeFrame(session, sequence, READ, payload.toString())
+    }
+
+    fun extendedRead(
+        session: Int,
+        sequence: Int,
+    ): ByteArray {
+        if (session == 0 || Step.entries.none { it.fresh == sequence || it.verify == sequence }) {
+            throw IOException("Invalid light read")
+        }
+        val key = Section.EXTENDED.key
+        return encodeFrame(session, sequence, READ, query(session, key).put(key, JSONObject()).toString())
+    }
+
     @JvmStatic
     @Throws(IOException::class)
     fun encode(
@@ -116,29 +143,34 @@ internal object DvripLightingWire {
 
     @JvmStatic
     @Throws(Exception::class)
+    @JvmOverloads
     fun panSession(
         sid: Int,
         sequence: Int,
         direction: Direction?,
+        command: XmPtzCommand = XmPtzCommand(),
     ): ByteArray {
         if (sid == 0 || sequence !in 1..MAX_PTZ_SEQUENCE) throw IOException("Invalid session PTZ action")
         if (sequence == MAX_PTZ_SEQUENCE && direction != null) throw IOException("Invalid session PTZ action")
-        return panPacket(sid, sequence, direction, direction == null)
+        if (direction != null && !command.motor.allows(direction)) throw IOException("Unsupported PTZ axis")
+        return panPacket(sid, sequence, direction, direction == null, command)
     }
 
     @JvmStatic
     @Throws(Exception::class)
+    @JvmOverloads
     fun panStop(
         sid: Int,
         sequence: Int,
         previous: Direction?,
+        command: XmPtzCommand = XmPtzCommand(),
     ): ByteArray {
         if (sid == 0 || sequence !in 2..MAX_PTZ_SEQUENCE || previous == null) {
             throw IOException(
                 "Invalid paired PTZ stop",
             )
         }
-        return panPacket(sid, sequence, previous, true)
+        return panPacket(sid, sequence, previous, true, command)
     }
 
     // Stop repeats the speed and direction with Preset -1. Only a separate Stop uses the direction fallback.
@@ -147,18 +179,20 @@ internal object DvripLightingWire {
         sequence: Int,
         direction: Direction?,
         stop: Boolean,
+        command: XmPtzCommand,
     ): ByteArray {
+        val standalone = if (command.motor.allows(Direction.UP)) Direction.UP else Direction.LEFT
         val action =
-            when (direction) {
+            when (direction ?: standalone) {
                 Direction.LEFT -> "DirectionLeft"
                 Direction.RIGHT -> "DirectionRight"
-                Direction.UP, null -> "DirectionUp"
+                Direction.UP -> "DirectionUp"
                 Direction.DOWN -> "DirectionDown"
             }
         val params =
             JSONObject()
-                .put("Channel", 0)
-                .put("Step", PTZ_SPEED)
+                .put("Channel", command.motor.channel)
+                .put("Step", command.speed.step)
                 .put(
                     "Preset",
                     if (stop) -1 else WORD_MASK,
@@ -215,20 +249,38 @@ internal object DvripLightingWire {
 
     @JvmStatic
     @Throws(Exception::class)
+    @JvmOverloads
     fun encodeWhiteWrite(
         session: Int,
         freshRoot: Any?,
         expected: String?,
         target: String?,
+        step: Step? = null,
     ): ByteArray {
-        if (session == 0) throw IOException("DVRIP session")
+        if (session == 0 || step == Step.QUICK) throw IOException("DVRIP session")
         val patched =
             DvripWhiteLight.patch(
                 freshRoot,
                 expected,
                 target,
             ) ?: throw IOException("DVRIP white light transition denied")
-        return write(session, 2, Section.EXTENDED.key, patched)
+        return write(session, step?.write ?: 2, Section.EXTENDED.key, patched)
+    }
+
+    @Suppress("LongParameterList") // Explicitly tie the continued write to the confirmed capability.
+    fun encodeQuickWhiteWrite(
+        session: Int,
+        fresh: Any?,
+        expected: Boolean,
+        channels: Int?,
+        system: Any?,
+        step: Step? = null,
+    ): ByteArray {
+        if (session == 0 || (step != null && step != Step.QUICK)) throw IOException("DVRIP session")
+        val patched =
+            DvripQuickLight.patch(fresh, expected, channels, system)
+                ?: throw IOException("DVRIP quick light transition denied")
+        return write(session, step?.write ?: DvripQuickLight.WRITE, Section.EXTENDED.key, patched)
     }
 
     @JvmStatic
@@ -261,11 +313,11 @@ internal object DvripLightingWire {
         expected: Int,
         target: Int,
     ): ByteArray {
-        if (session == 0 ||
-            field == null ||
-            sequence !in 2..VERIFIED_WRITE_SEQUENCE
+        if (session == 0 || field == null) throw IOException("DVRIP session or field")
+        if (sequence !in 2..VERIFIED_WRITE_SEQUENCE &&
+            (expected == target || !PersonTracking.allowsWrite(sequence, field, target))
         ) {
-            throw IOException("DVRIP session or field")
+            throw IOException("DVRIP tracking step")
         }
         val patched = field.patch(fresh, expected, target) ?: throw IOException("DVRIP smart transition denied")
         return write(session, sequence, field.section.key, patched)
@@ -288,13 +340,35 @@ internal object DvripLightingWire {
         key: String,
     ) = JSONObject().put("Name", key).put("SessionID", wireId(sid))
 
+    fun encodePtzQuery(
+        sid: Int,
+        sequence: Int,
+        read: XmPtzRouting.Query,
+    ): ByteArray {
+        val allowed =
+            when (read) {
+                XmPtzRouting.Query.SYSTEM -> sequence == 1
+                XmPtzRouting.Query.MOTOR -> sequence == 2
+                XmPtzRouting.Query.CHANNELS -> sequence in 2..LAST_PTZ_QUERY
+            }
+        if (sid == 0 || !allowed) throw IOException("Invalid PTZ capability request")
+        return encodeFrame(sid, sequence, read.request, query(sid, read.key).toString())
+    }
+
+    private fun abilitySequence(sequence: Int) =
+        sequence == 1 ||
+            sequence == 2 ||
+            sequence == DvripQuickLight.INSPECT_SUPPORT ||
+            sequence == MAX_QUERY_SEQUENCE ||
+            sequence == Step.QUICK.count + 1
+
     @JvmStatic
     @Throws(Exception::class)
     fun encodeAbility(
         session: Int,
         sequence: Int,
     ): ByteArray {
-        if (session == 0 || (sequence != 1 && sequence != MAX_QUERY_SEQUENCE)) {
+        if (session == 0 || !abilitySequence(sequence)) {
             throw IOException(
                 "Ability request denied",
             )
@@ -324,14 +398,17 @@ internal object DvripLightingWire {
     fun encodeSystemInfo(sid: Int) = encodeDiagnosticInfo(sid, false)
 
     @JvmStatic
+    @JvmOverloads
     @Throws(Exception::class)
     fun encodeDiagnosticInfo(
         sid: Int,
         storage: Boolean,
+        sequence: Int = 1,
     ): ByteArray {
-        if (sid == 0) throw IOException("Diagnostic session")
+        val optionalLightRead = !storage && lightInfo(sequence)
+        if (sid == 0 || (sequence != 1 && !optionalLightRead)) throw IOException("Diagnostic session")
         val info = query(sid, if (storage) "StorageInfo" else "SystemInfo")
-        return encodeFrame(sid, 1, INFO, info.toString())
+        return encodeFrame(sid, sequence, INFO, info.toString())
     }
 
     @JvmStatic
@@ -418,6 +495,16 @@ internal object DvripLightingWire {
             .array()
     }
 
+    private fun lightInfo(sequence: Int) =
+        sequence == DvripQuickLight.INSPECT_INFO || Step.entries.any { it.count == sequence }
+
+    private fun writeReply(sequence: Int) =
+        sequence in 2..VERIFIED_WRITE_SEQUENCE ||
+            sequence == DvripQuickLight.WRITE ||
+            Step.entries.any { it.write == sequence } ||
+            PersonTracking.allowsWrite(sequence, DvripSmartField.TRACKING, 0) ||
+            PersonTracking.allowsWrite(sequence, DvripSmartField.TRACKING, 1)
+
     private fun validReply(
         id: Int,
         sequence: Int,
@@ -425,9 +512,11 @@ internal object DvripLightingWire {
         LOGIN_REPLY, READ_REPLY -> true
         PTZ_REPLY -> sequence in 1..MAX_PTZ_SEQUENCE
         FILE_REPLY -> sequence in 1..MAX_QUERY_SEQUENCE
-        INFO_REPLY, DvripTalkWire.CLAIM_REPLY -> sequence == 1
-        WRITE_REPLY -> sequence in 2..VERIFIED_WRITE_SEQUENCE
-        ABILITY_REPLY -> sequence == 1 || sequence == MAX_QUERY_SEQUENCE
+        INFO_REPLY -> sequence == 1 || lightInfo(sequence)
+        DvripTalkWire.CLAIM_REPLY -> sequence == 1
+        WRITE_REPLY -> writeReply(sequence)
+        ABILITY_REPLY -> abilitySequence(sequence)
+        CHANNEL_ABILITY_REPLY -> sequence in 2..LAST_PTZ_QUERY
         SIREN_REPLY -> sequence == 2
         else -> false
     }

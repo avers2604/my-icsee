@@ -37,6 +37,7 @@ private const val SHORT_SESSION = 30
 private const val TICK_MS = 1000L
 
 /** Explicit foreground observation; no persistent media or background security guarantee. */
+@Suppress("TooManyFunctions") // Session and display lifecycle share one dialog owner.
 internal class CameraEventsDialog(
     private val activity: Activity,
     private val camera: CameraProfile,
@@ -51,6 +52,7 @@ internal class CameraEventsDialog(
 
     private var archiveChoice: AlertDialog? = null
     private var backgroundButton: Button? = null
+    private var displayedOwner: String? = null
     private var archiveButton: Button? = null
     private val journal = AlarmJournal()
     private val notifications = CameraEventNotifications(activity)
@@ -151,6 +153,26 @@ internal class CameraEventsDialog(
             form.addView(durations)
         }
 
+        private fun changeBackground() {
+            if (closed || client != null) return
+            val owner = CameraObservationService.activeCameraId
+            if (owner != displayedOwner) {
+                refreshBackground()
+                return
+            }
+            if (owner != null) {
+                CameraObservationService.stopIfCamera(activity, camera.id)
+                refreshBackground()
+            } else if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) {
+                status?.run { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height)) }
+            } else if (CameraObservationService.launch(activity, camera.id, policy)) {
+                Toast.makeText(activity, R.string.events_bg_requested, Toast.LENGTH_SHORT).show()
+                close()
+            } else {
+                Toast.makeText(activity, R.string.events_bg_unavailable, Toast.LENGTH_LONG).show()
+            }
+        }
+
         fun alerts() {
             form.addView(
                 CheckBox(activity).apply {
@@ -171,22 +193,7 @@ internal class CameraEventsDialog(
                     setAllCaps(false)
                     setText(R.string.events_bg_start)
                     form.addView(this)
-                    setOnClickListener {
-                        if (closed || client != null) return@setOnClickListener
-                        if (CameraObservationService.activeCameraId !=
-                            null
-                        ) {
-                            CameraObservationService.stop(activity)
-                            refreshBackground()
-                        } else if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) {
-                            status?.run { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height)) }
-                        } else if (CameraObservationService.launch(activity, camera.id, policy)) {
-                            Toast.makeText(activity, R.string.events_bg_requested, Toast.LENGTH_SHORT).show()
-                            close()
-                        } else {
-                            Toast.makeText(activity, R.string.events_bg_unavailable, Toast.LENGTH_LONG).show()
-                        }
-                    }
+                    setOnClickListener { changeBackground() }
                 }
             form.addView(
                 Button(activity).apply {
@@ -272,7 +279,7 @@ internal class CameraEventsDialog(
                     setText(R.string.events_clear)
                     form.addView(this)
                     setOnClickListener {
-                        if (client == null && !closed && CameraObservationService.activeCameraId == null) {
+                        if (client == null && !closed && !observingCamera()) {
                             clearConsent =
                                 AlertDialog
                                     .Builder(activity)
@@ -281,7 +288,7 @@ internal class CameraEventsDialog(
                                     .setPositiveButton(android.R.string.ok) { _, _ ->
                                         if (client == null &&
                                             !closed &&
-                                            CameraObservationService.activeCameraId == null
+                                            !observingCamera()
                                         ) {
                                             if (CameraEventStore.delete(activity, camera.id)) {
                                                 saved = emptyList()
@@ -370,19 +377,29 @@ internal class CameraEventsDialog(
         render()
     }
 
+    private fun observingCamera() = CameraObservationService.blocksArchive(camera.id, camera.host())
+
     private fun refreshBackground() {
-        val active = CameraObservationService.activeCameraId != null
+        val owner = CameraObservationService.activeCameraId
+        displayedOwner = owner
         backgroundButton?.apply {
-            isEnabled = client == null
-            setText(if (active) R.string.events_bg_stop else R.string.events_bg_start)
+            isEnabled = client == null && (owner == null || owner == camera.id)
+            setText(
+                when (owner) {
+                    null -> R.string.events_bg_start
+                    camera.id -> R.string.events_bg_stop
+                    else -> R.string.events_bg_other
+                },
+            )
         }
-        if (client == null) button?.isEnabled = !active
-        clearButton?.isEnabled = !active && client == null
-        archiveButton?.isEnabled = !active && client == null
+        if (client == null) button?.isEnabled = owner == null
+        val available = client == null && !observingCamera()
+        clearButton?.isEnabled = available
+        archiveButton?.isEnabled = available
     }
 
     private fun chooseArchive() {
-        if (closed || client != null || CameraObservationService.activeCameraId != null) return
+        if (closed || client != null || observingCamera()) return
         val entries =
             AlarmHistory
                 .filter(
@@ -419,7 +436,7 @@ internal class CameraEventsDialog(
     }
 
     private fun confirmArchive(event: AlarmEvent) {
-        if (!closed && client == null && CameraObservationService.activeCameraId == null) {
+        if (!closed && client == null && !observingCamera()) {
             val day = ObservationPolicy.archiveDay(event.receivedAtMs, ZoneId.systemDefault())
             if (day != null) {
                 archiveChoice =
@@ -430,7 +447,7 @@ internal class CameraEventsDialog(
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             if (!closed &&
                                 client == null &&
-                                CameraObservationService.activeCameraId == null
+                                !observingCamera()
                             ) {
                                 archiveSelection.selected(day, event.channel)
                             }

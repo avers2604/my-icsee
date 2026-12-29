@@ -1,0 +1,19 @@
+<resources>
+    <string name="xm_motor_consent">Camera %1$s. The pad signs in once and reads motor capabilities without moving. Login is unencrypted. Use a trusted network and check that movement is safe. The camera may ignore Stop.</string>
+    <string name="xm_motor_read">Checking motor channels…</string>
+    <string name="xm_motor_unknown">X3 · No motor channel confirmed. No movement sent. Try ONVIF controls for the selected view.</string>
+    <string name="xm_motor_choose">Select motor</string>
+    <string name="xm_motor_multiple">Several motors reported. Select a channel before moving. A video window does not identify a motor.</string>
+    <string name="xm_motor_number">XM %1$d · %2$s</string>
+    <string name="xm_motor_legacy">XM 0 · default</string>
+    <string name="xm_motor_both">both axes</string>
+    <string name="xm_motor_vertical">vertical</string>
+    <string name="xm_motor_horizontal">horizontal</string>
+    <string name="xm_motor_confirmed">motor</string>
+    <string name="xm_motor_dual">This controls the camera motor independently of the selected view.</string>
+    <string name="xm_motor_speed">Speed · %1$s</string>
+    <string name="xm_motor_speeds">Motor speed</string>
+    <string name="xm_motor_slow">Low</string>
+    <string name="xm_motor_normal">Normal</string>
+    <string name="xm_motor_high">High</string>
+</resources>

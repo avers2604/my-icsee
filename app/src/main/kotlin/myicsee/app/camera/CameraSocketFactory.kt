@@ -27,8 +27,8 @@ internal class CameraSocketFactory(
             throw IOException("RTSP destination unavailable")
         }
         val peer = ConnectLan.parsePrivateV4(camera.host()) ?: throw IOException("Invalid RTSP address")
-        return CameraReachability.socket(context, network, peer).keepOnSuccess {
-            CameraReachability.connect(context, network, this, peer, port, CONNECT_TIMEOUT_MS)
+        return CameraReachability.socket(context, network, peer, camera.id).keepOnSuccess {
+            CameraReachability.connect(context, network, this, peer, port, CONNECT_TIMEOUT_MS, camera.id)
             if (network != CameraReachability.network(context, camera)) throw IOException("Network changed")
         }
     }

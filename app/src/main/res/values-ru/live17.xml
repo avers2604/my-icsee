@@ -1,0 +1,22 @@
+<resources>
+    <string name="view_options">Восстановление и уведомления</string>
+    <string name="retry_enable">Восстанавливать эфир после обрыва</string>
+    <string name="retry_remember">Сохранять найденный автоматически поток через 8 секунд стабильного видео</string>
+    <string name="retry_xm">Если путь /1 не работает, проверить /2 на этой камере XM</string>
+    <string name="retry_same">Восстанавливаю связь с камерой…</string>
+    <string name="retry_profile">Проверяю запасной поток…</string>
+    <string name="retry_slow">Перехожу в режим совместимости…</string>
+    <string name="auto_help">Повтор возможен только в той же сети. При отказе в доступе попытки прекращаются. Для ONVIF приложение проверяет профиль того же источника. У XM путь /2 иногда показывает другой вид.\n\nУведомления действуют во время просмотра. Двойное касание или два пальца меняют масштаб. Кнопка масштаба переключает 1×, 2× и 4×. Снимки и видео сохраняются в галерее без цифрового увеличения. Запись без звука длится до 60 секунд.</string>
+    <string name="loss_alert">Сообщать о потере связи во время просмотра</string>
+    <string name="loss_channel">Связь с камерой</string>
+    <string name="loss_text">Эфир прервался. Проверьте сеть и доступность камеры.</string>
+    <string name="zoom_live">Масштаб</string>
+    <string name="live_start_ms">Старт %1$d мс</string>
+    <string name="live_buffer_ms">Буфер %1$d мс</string>
+    <string name="route_auto">Автовыбор сети</string>
+    <string name="route_confirm_both">Доверяю обеим сетям</string>
+    <string name="route_auto_help">Дома включите свой VPN и подтвердите обе сети. При открытии камеры приложение выберет подтверждённую домашнюю сеть, а вне её — тот же VPN. При смене подключения потребуется новое подтверждение.</string>
+    <string name="route_no_local">Для автовыбора подключитесь к домашнему Wi-Fi и VPN одновременно.</string>
+    <string name="route_auto_badge">Автовыбор · Wi-Fi и домашний VPN</string>
+    <string name="route_lost">Нет подтверждённого маршрута. Откройте «Домашний VPN» на карточке камеры.</string>
+</resources>

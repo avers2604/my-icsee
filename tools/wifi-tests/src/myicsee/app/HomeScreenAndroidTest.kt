@@ -1,0 +1,84 @@
+package myicsee.app
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.runBlocking
+import myicsee.app.camera.CameraSetupPort
+import myicsee.app.camera.SavedCamera
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+
+/** Use invalid vault keys to prove auto-start reaches both separate failures without network I/O. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "ru-rRU-w360dp-h740dp-normal-long-night-xhdpi")
+class HomeScreenAndroidTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun liveByDefaultAndOneTapPauseResume() {
+        rule.waitUntil(10000) {
+            rule.onAllNodesWithText("Добавить камеру").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle {
+            val model = ViewModelProvider(rule.activity)[HomeViewModel::class.java]
+            // Simulate saved vault metadata on every read, including the refresh on returning to Home.
+            val original = ReflectionHelpers.getField<CameraSetupPort>(model.setup, "repository")
+            val fixture = object : CameraSetupPort by original {
+                override suspend fun saved() = listOf(
+                    SavedCamera("a", "Гараж", "192.168.10.1", false),
+                    SavedCamera("b", "Балкон", "192.168.10.2", false),
+                )
+            }
+            ReflectionHelpers.setField(model.setup, "repository", fixture)
+            val operation = checkNotNull(model.beginOperation())
+            try {
+                runBlocking { model.setup.refreshSaved(operation) }
+            } finally {
+                model.finishOperation(operation)
+            }
+        }
+        fun awaitBoth() {
+            rule.waitUntil(10000) { rule.onAllNodesWithText("Нет видео").fetchSemanticsNodes().size == 2 }
+            rule.onNodeWithText("Гараж").assertIsDisplayed()
+            rule.onNodeWithText("Балкон").assertIsDisplayed()
+            rule.onNodeWithText("Обе камеры · 60 с").assertDoesNotExist()
+            rule.runOnIdle {
+                assertEquals(R.string.unreadable, rule.activity.board["a"]?.error)
+                assertEquals(R.string.unreadable, rule.activity.board["b"]?.error)
+            }
+        }
+        awaitBoth()
+        rule.onNodeWithContentDescription("Приостановить эфир на главной").performClick()
+        rule.runOnIdle {
+            assertNull(rule.activity.board["a"])
+            assertNull(rule.activity.board["b"])
+        }
+        rule.onNodeWithContentDescription("Включить эфир на главной").performClick()
+        awaitBoth()
+        rule.onNodeWithText("События").performClick()
+        rule.runOnIdle {
+            assertNull(rule.activity.board["a"])
+            assertNull(rule.activity.board["b"])
+        }
+        rule.onNodeWithText("Камеры").performClick()
+        awaitBoth()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.runOnIdle {
+            assertNull(rule.activity.board["a"])
+            assertNull(rule.activity.board["b"])
+        }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitBoth()
+    }
+}

@@ -1,0 +1,13 @@
+<resources>
+    <string name="live_video_stats">Current stream · RTSP over TCP</string>
+    <string name="live_decoder_label">%1$s · %2$s</string>
+    <string name="live_decoder_hardware">Hardware decoder</string>
+    <string name="live_decoder_software">Software decoder</string>
+    <string name="live_decoder_low_latency">Low latency requested</string>
+    <string name="live_first_frame">First frame in %1$d ms</string>
+    <string name="live_waiting_frame">Waiting for the first frame</string>
+    <string name="live_buffer_stats">Buffered %1$d ms · Rebuffers %2$d</string>
+    <string name="live_device_charge">Phone battery over %1$d s · %2$d%% → %3$d%% (all apps)</string>
+    <string name="live_decoder_busy">Decoder unavailable. Close other streams and try again.</string>
+    <string name="live_stream_unsupported">Unsupported stream format. Try an H.264 profile or a lower resolution on the camera.</string>
+</resources>

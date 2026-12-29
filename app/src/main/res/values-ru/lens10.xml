@@ -1,0 +1,17 @@
+<resources>
+    <string name="frame_title">Расположение объективов</string>
+    <string name="frame_hint">Если в одном видео две картинки, выберите их расположение. Увеличение части кадра не меняет канал поворота.</string>
+    <string name="frame_whole">Кадр целиком</string>
+    <string name="frame_stacked">Один над другим</string>
+    <string name="frame_side_by_side">Рядом по горизонтали</string>
+    <string name="frame_choose">Разделить кадр</string>
+    <string name="frame_all">Весь кадр</string>
+    <string name="frame_top">Верх</string>
+    <string name="frame_bottom">Низ</string>
+    <string name="frame_left">Слева</string>
+    <string name="frame_right">Справа</string>
+    <string name="frame_unavailable">Увеличение недоступно. Выберите весь кадр.</string>
+    <string name="live_lens_only">Оставить объектив %1$d</string>
+    <string name="live_lens_both">Объектив %1$d · показать оба</string>
+    <string name="live_lens_unavailable">Нет видео с выбранного объектива. Выберите другой или повторите подключение.</string>
+</resources>

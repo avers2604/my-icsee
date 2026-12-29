@@ -55,6 +55,7 @@ import myicsee.app.R
 import myicsee.app.camera.PersonTracking.Action
 import myicsee.app.camera.PersonTracking.Result
 import myicsee.app.camera.PersonTracking.State
+import java.util.concurrent.atomic.AtomicReference
 
 private const val LOGIN_REFRESH_MS = 1000L
 
@@ -76,7 +77,9 @@ internal class TrackingSheet(
     private var client: DvripLightingClient? = null
     private var view by mutableStateOf(TrackingView())
     private var access: Access? = null
-    private var retired = false
+    private val pending = AtomicReference<DvripDecision<Action>?>()
+
+    @Volatile private var retired = false
 
     fun show() {
         dialog.window?.apply {
@@ -94,7 +97,10 @@ internal class TrackingSheet(
                             when {
                                 view.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                                 login == null -> CameraLogin(camera, view.failure, ::read)
-                                else -> TrackingControls(view, ::submit)
+                                else -> {
+                                    val observed = view
+                                    TrackingControls(observed) { action -> submit(observed, action) }
+                                }
                             }
                         }
                     }
@@ -105,28 +111,59 @@ internal class TrackingSheet(
         dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun read(credentials: Access) {
-        access = credentials
-        submit(Action.READ)
+    private val inactive get() = retired || host.isFinishing || host.isDestroyed
+
+    private fun submit(
+        observed: TrackingView,
+        action: Action,
+    ) {
+        if (inactive || observed !== view) return
+        if (observed.waiting) {
+            if (pending.get()?.send(action) == true) view = TrackingView(busy = true)
+        } else if (action == Action.READ) {
+            access?.let(::read)
+        }
     }
 
-    private fun submit(action: Action) {
-        val login = access ?: return
-        if (retired || client != null || host.isFinishing) return
+    private fun choose(
+        state: State,
+        checkNetwork: () -> Unit,
+    ): Action {
+        val choice = DvripDecision<Action>()
+        check(pending.compareAndSet(null, choice))
+        try {
+            if (retired) throw DvripDecision.Expired()
+            host.runOnUiThread {
+                if (!retired && pending.get() === choice) view = TrackingView(status = state, waiting = true)
+            }
+            return choice.await(checkNetwork)
+        } finally {
+            pending.compareAndSet(choice, null)
+            choice.close()
+        }
+    }
+
+    private fun read(login: Access) {
+        if (inactive || client != null) return
+        access = login
         val current = DvripLightingClient(host, camera, login.compatible)
-        current.rememberOnSuccess(login.remember && action == Action.READ)
+        current.rememberOnSuccess(login.remember)
         client = current
-        val expected = view.status
         view = TrackingView(busy = true)
         dialog.lifecycleScope.launch {
             try {
                 val state =
                     withContext(Dispatchers.IO) {
-                        cameraRequest { current.personTracking(login.user, login.password, expected, action) }
+                        cameraRequest { current.personTracking(login.user, login.password, ::choose) }
                     }
                 if (!retired) view = TrackingView(status = state)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: DvripDecision.Expired) {
+                if (!retired) {
+                    view = TrackingView(status = view.status, failure = R.string.session_tracking_expired)
+                    if (view.status == null) access = null
+                }
             } catch (failure: java.io.IOException) {
                 if (!retired) {
                     access = null
@@ -148,6 +185,7 @@ internal class TrackingSheet(
 
     private fun retire() {
         retired = true
+        pending.getAndSet(null)?.close()
         client?.close()
         client = null
         access = null
@@ -165,6 +203,7 @@ internal data class TrackingView(
     val status: State? = null,
     val busy: Boolean = false,
     val failure: Int? = null,
+    val waiting: Boolean = false,
 )
 
 @Composable
@@ -220,8 +259,14 @@ private fun CameraLogin(
     read: (Access) -> Unit,
 ) {
     val context = LocalContext.current
-    val fields = remember(camera) { ControlFields(context, camera, CameraVault.controlLogin(context, camera)) }
-    var compatible by remember { mutableStateOf(false) }
+    val access = remember(camera) { CameraVault.controlAccess(context, camera) }
+    var compatible by remember(camera) { mutableStateOf(access.compatible) }
+    val fields =
+        remember(camera) {
+            ControlFields(context, camera, access.profile).apply {
+                onReset { compatible = false }
+            }
+        }
     val initial = remember(camera, failure) { DvripFeedback.status(context, camera.host()) }
     var blocked by remember(camera, failure) { mutableStateOf(initial) }
     LaunchedEffect(camera, failure) {
@@ -284,6 +329,15 @@ internal fun TrackingControls(
             StateLine(R.string.smart_field_tracking, state.tracking)
         }
     }
+    if (!view.waiting) {
+        Detail(feedback(state, next))
+        view.failure?.let { Detail(it) }
+        Button(onClick = { submit(Action.READ) }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.session_tracking_new))
+        }
+        return
+    }
+    Text(stringResource(R.string.session_choose, DvripDecision.SECONDS), style = MaterialTheme.typography.bodySmall)
     if (confirm) Detail(confirmation(next)) else Detail(feedback(state, next))
     Button(
         onClick = { if (confirm || next == Action.READ) submit(next) else confirm = true },

@@ -1,0 +1,13 @@
+<resources>
+    <string name="home_vpn_name">Домашний VPN</string>
+    <string name="home_vpn_badge">Только через VPN</string>
+    <string name="home_vpn_inactive">Подключите телефон к домашнему VPN и нажмите «Проверить».</string>
+    <string name="home_vpn_route">Есть маршрут к адресу камеры. Подтвердите, что это ваш домашний VPN. Доступность видео проверяется при открытии эфира.</string>
+    <string name="home_vpn_missing">VPN включён, но нет отдельного маршрута к домашней подсети. Одного маршрута для всего интернета недостаточно.</string>
+    <string name="home_vpn_help">Для просмотра вне дома настройте на роутере или домашнем устройстве VPN с маршрутом к сети камер.\n\nПосле подтверждения камера будет работать только через этот туннель. При смене VPN или перезапуске приложения подтвердите его снова. Для обычного поиска дома этот режим не нужен.</string>
+    <string name="home_vpn_local">Вернуться к локальной сети</string>
+    <string name="home_vpn_refresh">Проверить</string>
+    <string name="home_vpn_confirm">Доверяю этому VPN</string>
+    <string name="home_vpn_failed">Сеть изменилась или выбор не сохранён. Проверьте подключение.</string>
+    <string name="home_vpn_lost">Домашний VPN не подтверждён или отключился. Откройте меню камеры → «Домашний VPN» и выберите подключение.</string>
+</resources>

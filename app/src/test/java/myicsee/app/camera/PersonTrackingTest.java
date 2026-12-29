@@ -104,4 +104,50 @@ public class PersonTrackingTest {
         assertEquals(Result.VERIFIED,run(d,running,Action.STOP).result);
         assertEquals(1,d.writes);
     }
+
+    @Test public void singleSessionTracksThreeApprovalsAndNeverReusesSequenceNumbers() throws Exception {
+        Device d = new Device();
+        List<Action> approvals = new ArrayList<>();
+        State finalState = PersonTracking.INSTANCE.session(d, state -> {
+            assertEquals(approvals.size(), d.writes);
+            approvals.add(state.next());
+            return state.next();
+        });
+        assertEquals(List.of(Action.ENABLE_HUMAN, Action.START, Action.STOP), approvals);
+        assertEquals(List.of(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15), d.sequence);
+        assertEquals(3, d.writes);
+        assertEquals(Result.VERIFIED, finalState.result);
+        assertEquals(Integer.valueOf(0), finalState.tracking);
+    }
+
+    @Test public void oneSessionEndsOnRefreshConflictOrUnconfirmedWrite() throws Exception {
+        Device d = new Device();
+        State refreshed = PersonTracking.INSTANCE.session(d, state -> Action.READ);
+        assertEquals(Result.OBSERVED, refreshed.result);
+        assertEquals(List.of(1,2,3,4), d.sequence);
+        State stale = PersonTracking.INSTANCE.session(d, state -> {
+            d.human = null;
+            return Action.ENABLE_HUMAN;
+        });
+        assertEquals(Result.CONFLICT, stale.result);
+        assertEquals(0, d.writes);
+        Device lost = new Device();
+        lost.failAck = true;
+        State uncertain = PersonTracking.INSTANCE.session(lost, State::next);
+        assertEquals(Result.UNCERTAIN, uncertain.result);
+        assertEquals(1, lost.writes);
+        assertEquals(List.of(1,2,3,4,5), lost.sequence);
+    }
+
+    @Test public void laterSequencesOnlyAllowMatchingTrackingTransitions() throws Exception {
+        Device d = new Device();
+        assertThrows(IOException.class, () ->
+            DvripLightingWire.encodeSmartWrite(1,5,DvripSmartField.MOTION,d.human,0,1));
+        assertThrows(IOException.class, () ->
+            DvripLightingWire.encodeSmartWrite(1,9,DvripSmartField.TRACKING,d.track,0,1));
+        assertThrows(IOException.class, () ->
+            DvripLightingWire.INSTANCE.trackingRead(1,15,DvripLightingWire.Section.EXTENDED));
+        assertThrows(IOException.class, () ->
+            DvripLightingWire.INSTANCE.trackingRead(1,16,DvripLightingWire.Section.TRACK));
+    }
 }

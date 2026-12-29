@@ -1,0 +1,14 @@
+<resources>
+    <string name="session_choose">Your session stays open for %1$d s. Confirm the action to continue without signing in again.</string>
+    <string name="session_expired">Confirmation timed out. The session closed without sending the command. Open this section again.</string>
+    <string name="session_light_channels">The camera could not confirm a single input. Lighting is read-only.</string>
+    <string name="session_control_busy">A camera request is in progress. Wait for a response or close the request window.</string>
+    <string name="session_light_busy">Lighting is open. Complete the change or close the lighting dialog.</string>
+    <string name="session_turn_busy">PTZ is active. Close the controller and wait for the motor to stop.</string>
+    <string name="session_archive_busy">The archive is in use. Close the archive or wait for the operation to finish.</string>
+    <string name="session_voice_busy">The microphone is using camera control. End the conversation.</string>
+    <string name="session_events_busy">Event monitoring is in progress. Stop it on the Events screen.</string>
+    <string name="session_tracking_busy">Tracking controls are in use. Finish the change or close camera AI.</string>
+    <string name="session_tracking_new">Session ended. Start a new session and read settings</string>
+    <string name="session_tracking_expired">Confirmation timed out. The pending action was not sent.</string>
+</resources>

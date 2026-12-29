@@ -1,0 +1,13 @@
+<resources>
+    <string name="capture_photo">Snapshot</string>
+    <string name="capture_video">Record</string>
+    <string name="capture_stop">Stop recording</string>
+    <string name="capture_start">Recording video without sound for up to 60 seconds</string>
+    <string name="capture_wait">Finishing the previous recording</string>
+    <string name="capture_unavailable">No image yet. Wait for live video to appear.</string>
+    <string name="capture_photo_ok">Snapshot saved to Pictures/My iCSee</string>
+    <string name="capture_video_ok">Video saved to Movies/My iCSee</string>
+    <string name="capture_photo_failed">Could not save the image. Check the stream and available storage.</string>
+    <string name="capture_video_failed">Could not save the video. Check the stream, H.264 encoder and available storage.</string>
+    <string name="capture_short">No video saved. Record for at least one second.</string>
+</resources>

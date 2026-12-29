@@ -1,0 +1,12 @@
+<resources>
+    <string name="overlay_swap">Move joystick to the other side</string>
+    <string name="overlay_hide">Hide joystick and pause swipes</string>
+    <string name="overlay_show">Show joystick or set up pan and tilt</string>
+    <string name="overlay_release">Release to stop</string>
+    <string name="overlay_lens">Lens %1$d ·\u0020</string>
+    <string name="overlay_motor">XM · motor %1$d</string>
+    <string name="overlay_onvif">ONVIF · PTZ</string>
+    <string name="overlay_setup">Continuous movement is unavailable. Tap the joystick to see available controls.</string>
+    <string name="overlay_caption">%1$s%2$s</string>
+    <string name="overlay_description">%1$s%2$s · %3$s</string>
+</resources>

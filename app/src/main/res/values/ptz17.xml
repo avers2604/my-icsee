@@ -1,0 +1,13 @@
+<resources>
+    <string name="onvif_hold_speed">Hold speed · %1$s</string>
+    <string name="ptz_preset_new">Save position</string>
+    <string name="ptz_preset_name">Name, e.g. Entrance</string>
+    <string name="ptz_preset_confirm">Check that the camera has stopped moving. Its current position will be stored on the camera and available to other users with control access.</string>
+    <string name="ptz_preset_create">Save on camera</string>
+    <string name="ptz_preset_invalid">Enter a unique name up to 32 characters long.</string>
+    <string name="ptz_preset_saving">Checking and saving position…</string>
+    <string name="ptz_preset_saved">The camera lists the new position.</string>
+    <string name="ptz_preset_uncertain">Could not confirm the save. Refresh the list before trying again.</string>
+    <string name="ptz_dial_drag">Drag this button to move the joystick or tap to switch sides</string>
+    <string name="ptz_control_reuse">After successful sign-in, reuse these details for this camera’s PTZ, light, recordings and events.</string>
+</resources>

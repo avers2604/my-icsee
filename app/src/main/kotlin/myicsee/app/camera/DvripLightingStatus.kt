@@ -10,6 +10,7 @@ internal class DvripLightingStatus private constructor(
     @JvmField val legacy: String?,
     @JvmField val paramRead: Boolean,
     @JvmField val paramExRead: Boolean,
+    @JvmField val quickWhite: Boolean?,
 ) {
     companion object {
         private val token = Regex("[A-Za-z0-9_ .-]{1,32}")
@@ -27,15 +28,19 @@ internal class DvripLightingStatus private constructor(
                 else -> null
             }
 
-        @JvmStatic fun from(
+        @JvmStatic
+        @JvmOverloads
+        fun from(
             param: JSONObject?,
             ex: JSONObject?,
+            quickSupported: Boolean = false,
         ) = DvripLightingStatus(
             observed(ex?.optJSONObject("WhiteLight")?.opt("WorkMode")),
             observed(channel(ex?.opt("DayNightSwitch"))?.opt("SwitchMode")),
             observed(param?.opt("DayNightColor")),
             param != null,
             ex != null,
+            if (quickSupported) DvripQuickLight.value(ex) else null,
         )
     }
 }

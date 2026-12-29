@@ -7,8 +7,14 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
 import android.view.TextureView
 import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import myicsee.core.CardPreviewPolicy
 import myicsee.core.PlaybackAdmission
 import myicsee.core.PlaybackKind
@@ -21,7 +27,7 @@ private const val CAPTURE_DELAY_MS = 150
 private const val CHECK_INTERVAL_MS = 500L
 private const val THUMB_EDGE = 960
 
-/** One explicit, silent RTSP still capture. Owns the sole card decoder on the main thread. */
+/** One explicit, silent card preview. Owns the sole card decoder on the main thread. */
 internal class CardPreviewView(
     private val host: Activity,
     private val cameraId: String,
@@ -54,6 +60,11 @@ internal class CardPreviewView(
     private var registered = false
     private var started = false
     private var rendered = false
+    private var window: CardLiveWindow? = null
+    var liveSeconds by mutableIntStateOf(0)
+        private set
+    var extended by mutableStateOf(false)
+        private set
     private var dimensions: Pair<Int, Int>? = null
     private var selectedProfile: CameraProfile? = null
     private var networkGuard: PreviewNetworkGuard? = null
@@ -67,6 +78,7 @@ internal class CardPreviewView(
                     finish(null)
                     return
                 }
+                if (rendered) liveSeconds = window?.secondsLeft(SystemClock.uptimeMillis()) ?: 0
                 handler.postDelayed(this, CHECK_INTERVAL_MS)
             }
         }
@@ -126,6 +138,7 @@ internal class CardPreviewView(
 
     init {
         view.setBackgroundColor(android.graphics.Color.BLACK)
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
         view.addView(
             texture,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
@@ -143,8 +156,30 @@ internal class CardPreviewView(
         }
         host.registerActivityLifecycleCallbacks(lifecycle)
         registered = true
+        if (mode == PreviewMode.LIVE) window = CardLiveWindow(SystemClock.uptimeMillis())
         handler.postDelayed(timeout, mode.deadlineMs)
         if (!handler.post(startTask)) finish(null)
+    }
+
+    fun extendLive() {
+        if (finished || !rendered || !view.isAttachedToWindow) return
+        val now = SystemClock.uptimeMillis()
+        val remaining = window?.extend(now) ?: return
+        handler.removeCallbacks(timeout)
+        handler.postDelayed(timeout, remaining)
+        extended = true
+        liveSeconds = window?.secondsLeft(now) ?: 0
+    }
+
+    private fun fitVideo() {
+        val size = dimensions ?: return
+        val w = view.width
+        val h = view.height
+        if (w == 0 || h == 0) return
+        val fit = CameraGridPolicy.fit(w, h, size.first.toDouble() / size.second)
+        if (texture.width != fit[0] || texture.height != fit[1]) {
+            texture.layoutParams = FrameLayout.LayoutParams(fit[0], fit[1], Gravity.CENTER)
+        }
     }
 
     private fun startCapture() {
@@ -172,12 +207,16 @@ internal class CardPreviewView(
                             width: Int,
                             height: Int,
                         ) {
-                            if (!finished && player === current) dimensions = CardPreviewPolicy.size(width, height)
+                            if (!finished && player === current) {
+                                dimensions = CardPreviewPolicy.size(width, height)
+                                fitVideo()
+                            }
                         }
 
                         override fun onFirstFrame() {
                             if (finished || player !== current) return
                             rendered = true
+                            liveSeconds = window?.secondsLeft(SystemClock.uptimeMillis()) ?: 0
                             handler.removeCallbacks(capture)
                             if (mode == PreviewMode.STILL) handler.postDelayed(capture, CAPTURE_DELAY_MS.toLong())
                         }
@@ -243,6 +282,7 @@ internal class CardPreviewView(
                                 profile.user,
                                 profile.password,
                                 network,
+                                cameraId = profile.id,
                             )
                         snapshotClient = current
                         current.use {
@@ -313,7 +353,7 @@ internal class CardPreviewView(
         lease = null
     }
 
-    private fun cancelPreview() {
+    fun cancelPreview() {
         delivery.invalidate()
         finish(null)
     }

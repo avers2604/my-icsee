@@ -49,6 +49,63 @@ internal object PersonTracking {
             }
     }
 
+    // Each successful Enable/Start consumes two fresh reads, one write and two verification reads.
+    // Stop only checks the tracking field and always terminates this connection.
+    const val MAX_CHOICES = 3
+    private const val OBSERVATION = 2
+    private const val LAST_OFFSET = OBSERVATION + (MAX_CHOICES - 1) * CHECK_TRACK
+    const val LAST_WRITE = LAST_OFFSET + 2
+    const val LAST_READ = LAST_OFFSET + CHECK_STOP
+
+    fun allowsWrite(
+        seq: Int,
+        field: DvripSmartField,
+        target: Int,
+    ): Boolean {
+        val firstStop = OBSERVATION + 2
+        val firstEnable = OBSERVATION + ENABLE_WRITE
+        return when {
+            field == TRACKING && target == 0 -> seq in setOf(firstStop, firstStop + CHECK_TRACK, LAST_WRITE)
+            field == HUMAN && target == 1 -> seq == firstEnable
+            field == TRACKING && target == 1 -> seq == firstEnable || seq == firstEnable + CHECK_TRACK
+            else -> false
+        }
+    }
+
+    private class Continued(
+        private val port: Port,
+        private val offset: Int,
+    ) : Port {
+        override fun read(
+            seq: Int,
+            field: DvripSmartField,
+        ) = port.read(offset + seq, field)
+
+        override fun write(
+            seq: Int,
+            field: DvripSmartField,
+            original: Any?,
+            expected: Int,
+            target: Int,
+        ) = port.write(offset + seq, field, original, expected, target)
+    }
+
+    fun session(
+        port: Port,
+        choose: (State) -> Action,
+    ): State {
+        var shown = run(port, null, Action.READ)
+        var index = 0
+        while (index < MAX_CHOICES && shown.next() != Action.READ) {
+            val action = choose(shown)
+            val continued = Continued(port, OBSERVATION + index * CHECK_TRACK)
+            shown = run(continued, shown, action)
+            index++
+            if (action == Action.READ || action == Action.STOP || shown.result != Result.VERIFIED) break
+        }
+        return shown
+    }
+
     private fun unknown(result: Result) = State(null, null, result)
 
     @JvmStatic

@@ -1,0 +1,13 @@
+<resources>
+    <string name="wall_title">Две камеры</string>
+    <string name="wall_open">Смотреть две камеры</string>
+    <string name="wall_muted">Эфир без звука</string>
+    <string name="wall_play_all">Смотреть обе</string>
+    <string name="wall_stop_all">Остановить все</string>
+    <string name="wall_stop">Остановить трансляцию</string>
+    <string name="wall_change">Выбрать камеру или объектив</string>
+    <string name="wall_live">Прямой эфир</string>
+    <string name="wall_unavailable">Чтобы смотреть две камеры одновременно, сохраните камеры с разными локальными адресами.</string>
+    <string name="card_live_left">Эфир · %1$d с</string>
+    <string name="card_live_more">+30 с</string>
+</resources>

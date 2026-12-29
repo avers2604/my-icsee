@@ -1,0 +1,25 @@
+<resources>
+    <string name="cloud_title">Xiongmai remote access</string>
+    <string name="cloud_help">Enter your camera serial from iCSee or choose a screenshot with the entire QR code. The serial is stored encrypted on this phone.</string>
+    <string name="cloud_serial">Camera serial number</string>
+    <string name="cloud_reveal">Show number</string>
+    <string name="cloud_hide">Hide number</string>
+    <string name="cloud_pick">Choose a QR image</string>
+    <string name="cloud_channel">Camera channel (1–64)</string>
+    <string name="cloud_disabled">P2P is off in this build. It requires Xiongmai approval. For remote viewing, choose Home VPN from the camera menu.</string>
+    <string name="cloud_pinned">Home VPN is selected. This camera requires that route, even if the connection drops.</string>
+    <string name="cloud_consent">When you open live video outside the local network, the Xiongmai SDK receives the serial and saved control credentials. The SDK may store data on this phone. Video only. Verify the serial and enable only for your own camera.</string>
+    <string name="cloud_auto">Allow P2P outside the local network</string>
+    <string name="cloud_save">Save on phone</string>
+    <string name="cloud_remove">Forget number on phone</string>
+    <string name="cloud_qr_failed">Cannot read the serial. Choose a clear picture of the entire QR code or type the number.</string>
+    <string name="cloud_invalid">Enter 16 characters (0–9, A–F) and channel 1–64.</string>
+    <string name="cloud_save_failed">Could not save. Open camera settings again.</string>
+    <string name="cloud_connecting">Connecting through Xiongmai…</string>
+    <string name="cloud_playing">Live · Xiongmai P2P</string>
+    <string name="cloud_denied">Camera denied login. Check serial and control credentials. No retry was made.</string>
+    <string name="cloud_error">Could not open P2P. Check the connection and camera channel.</string>
+    <string name="cloud_unavailable">P2P unavailable. Check your internet connection and remote access settings.</string>
+    <string name="cloud_close">Back</string>
+    <string name="cloud_locked">Stream already active or access denied. After a denial you can retry manually in 5 minutes.</string>
+</resources>

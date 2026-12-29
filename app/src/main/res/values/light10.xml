@@ -1,0 +1,11 @@
+<resources>
+    <string name="quick_light_title">White light</string>
+    <string name="quick_light_enabled">The camera reports the light is on. You can turn it off without changing night mode.</string>
+    <string name="quick_light_disabled">The camera reports the light is off. You can turn it on without changing night mode.</string>
+    <string name="quick_light_on">Turn on</string>
+    <string name="quick_light_off">Turn off</string>
+    <string name="quick_light_modes">Mode</string>
+    <string name="quick_light_change_mode">Change mode</string>
+    <string name="quick_light_now_off">The camera confirmed the light setting is off.</string>
+    <string name="quick_light_now_on">The camera confirmed the light setting is on.</string>
+</resources>

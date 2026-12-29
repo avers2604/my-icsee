@@ -1,0 +1,17 @@
+EfficientDet Lite0 INT8 object detector, TensorFlow authors
+TensorFlow / efficientdet / TfLite / lite0-detection-metadata / version 1
+https://www.kaggle.com/models/tensorflow/efficientdet/TfLite/lite0-detection-metadata/1
+
+Apache License 2.0 (see vision-apache-2.txt). The upstream model archive is
+available through the official Kaggle endpoint
+https://www.kaggle.com/api/v1/models/tensorflow/efficientdet/tfLite/lite0-detection-metadata/1/download
+
+File 1.tflite is packaged without content changes as vision/efficientdet-lite0.tflite.
+SHA-256 2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b
+Size 4563519 bytes. Embedded labelmap.txt identifies class 0 as person.
+Publisher model metadata lists Apache 2.0 and COCO 2017 training data.
+
+Android execution uses Google AI Edge LiteRT 1.4.2, CPU Interpreter.
+https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert/1.4.2/litert-1.4.2.aar
+The original AAR license is included as litert-1.4.2.txt.
+No model download, remote inference, Google Play Services or user identity matching.

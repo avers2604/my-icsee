@@ -37,6 +37,8 @@ internal class HomeViewModel(
     private val mutableState = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()
 
+    val lenses = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    val refusals = myicsee.app.camera.HomeRefusals()
     val discovery = DiscoveryState(viewModelScope, repository, mutableState)
 
     fun startSession() {

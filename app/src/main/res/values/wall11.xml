@@ -1,0 +1,13 @@
+<resources>
+    <string name="wall_title">Two cameras</string>
+    <string name="wall_open">View two cameras</string>
+    <string name="wall_muted">Live video · muted</string>
+    <string name="wall_play_all">Play both</string>
+    <string name="wall_stop_all">Stop all</string>
+    <string name="wall_stop">Stop this stream</string>
+    <string name="wall_change">Choose camera or lens</string>
+    <string name="wall_live">Live</string>
+    <string name="wall_unavailable">Save cameras at two different local addresses to view both at once.</string>
+    <string name="card_live_left">Live · %1$d s</string>
+    <string name="card_live_more">+30 s</string>
+</resources>

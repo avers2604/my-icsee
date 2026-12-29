@@ -319,7 +319,7 @@
     <string name="home_preview_refresh">Refresh preview</string>
     <string name="home_preview_frame">Captured camera still</string>
     <string name="home_preview_failed">Preview unavailable. Check the local connection or open the player.</string>
-    <string name="home_preview_note">Card previews use one muted stream at a time, manually or by explicit auto-refresh. Frames are kept in memory only and cleared when leaving the app or camera tab.</string>
+    <string name="home_preview_note">Up to two muted cameras play automatically on Home. Pause above the list to use stills and short previews. Leaving the screen stops playback.</string>
     <string name="preview_auto_interval">Auto-refresh interval</string>
     <string name="preview_auto_seconds">%1$d s</string>
     <string name="preview_auto_start">Auto-refresh this lens</string>
@@ -408,8 +408,8 @@
     <string name="control_guest">Guest access · Change</string>
     <string name="control_saved">Camera login · Change</string>
     <string name="control_fold">Hide sign-in details</string>
-    <string name="control_remember">Remember on this phone for camera controls after a successful request</string>
-    <string name="control_reset">Restore viewing credentials</string>
+    <string name="control_remember">Remember control login and XM mode on this phone after successful sign-in</string>
+    <string name="control_reset">Forget control login and XM mode</string>
     <string name="control_invalid">Enter a camera username or leave both fields blank.</string>
     <string name="x3_rtsp">X3-WQ-B · Use RTSP</string>
     <string name="x3_hint">Enter the local camera IP to try port 554 and path /1 for video. Use ONVIF for lens selection. XM controls are available separately.</string>
@@ -431,7 +431,6 @@
     <string name="ptz_command_unsupported">T4 · Command unsupported. Select another movement mode.</string>
     <string name="ptz_pulse">Hold</string>
     <string name="ptz_xm">iCSee / XM pan and tilt</string>
-    <string name="ptz_xm_consent">Camera %1$s, channel 1. Opening the pad starts one DVRIP login. The login is unencrypted. Use a trusted network. The motor may ignore Stop. Check that it can move freely.</string>
     <string name="ptz_xm_show">Open controls</string>
     <string name="ptz_xm_ready">Hold an arrow for up to 3 s. Release to stop. Session ends after 15 s idle.</string>
     <string name="ptz_rtsp">RTSP carries video. For compatible cameras, select iCSee / XM control.</string>
@@ -440,10 +439,8 @@
     <string name="search_verified">Verified hosts · ONVIF %1$d · XM %2$d</string>
     <string name="direct_stream_note">For a camera with RTSP, try adding video via /1. Confirm the new endpoint separately.</string>
     <string name="direct_stream_open">Add via RTSP · 554/1</string>
-    <string name="ptz_connecting">Connecting to XM controls…</string>
     <string name="ptz_reopen">XM session closed. Reopen the pad to continue.</string>
     <string name="ptz_stopped">Stop acknowledged. Hold an arrow to move.</string>
-    <string name="ptz_holding">Release to stop. Up to 3 s per hold.</string>
     <string name="ptz_stopping">Stopping…</string>
     <string name="ptz_hold_finished">Hold an arrow to turn. Check the video after releasing.</string>
     <string name="ptz_live_ready">Hold an arrow for up to 3 s. Release to stop.</string>

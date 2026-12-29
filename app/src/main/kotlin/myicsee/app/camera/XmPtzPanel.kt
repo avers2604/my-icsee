@@ -14,11 +14,14 @@ import android.widget.TextView
 import myicsee.app.R
 import myicsee.app.camera.OnvifMediaCodec.Direction
 
-/** One confirmed channel for deliberate movements of the first physical lens. */
+/** The display can have one or more lenses, independent of the authenticated motor channels. */
 internal class XmPtzPanel(
     private val host: Activity,
     private val camera: CameraProfile,
     private val back: Runnable,
+    private val gestureSurface: View? = null,
+    private val dualLens: Boolean = camera.hasSecondLens(),
+    private val overlay: PtzOverlay? = null,
 ) : AutoCloseable,
     PtzTouch.Motor {
     private val actions = mutableListOf<Button>()
@@ -28,10 +31,11 @@ internal class XmPtzPanel(
     private var session: XmPtzSession? = null
     private lateinit var status: TextView
     private lateinit var panel: LinearLayout
-    private lateinit var dial: View
+    private lateinit var halt: Button
     private lateinit var retry: Button
     private var closed = false
-    private var compatibility = false
+    private var compatibility: Boolean? = null
+    private lateinit var controls: XmPtzControls
     private var moving = false
     private var stopping = false
     private var problem = 0
@@ -48,11 +52,16 @@ internal class XmPtzPanel(
             disconnected(null)
             return
         }
-        val fields = ControlFields(host, camera, CameraVault.controlLogin(host, camera))
+        val access = CameraVault.controlAccess(host, camera)
+        val fields = ControlFields(host, camera, access.profile)
         val compatible =
             CheckBox(host).apply {
                 setText(R.string.dvrip_compat_mode)
-                isChecked = compatibility
+                isChecked = compatibility ?: access.compatible
+                fields.onReset {
+                    compatibility = null
+                    isChecked = false
+                }
             }
         val form =
             LinearLayout(host).apply {
@@ -64,7 +73,7 @@ internal class XmPtzPanel(
             AlertDialog
                 .Builder(host)
                 .setTitle(R.string.ptz_xm)
-                .setMessage(host.getString(R.string.ptz_xm_consent, camera.host()))
+                .setMessage(host.getString(R.string.xm_motor_consent, camera.host()))
                 .setView(ScrollView(host).apply { addView(form) })
                 .setPositiveButton(R.string.ptz_xm_show, null)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -78,12 +87,11 @@ internal class XmPtzPanel(
         confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (closed || session != null || !fields.ready()) return@setOnClickListener
             compatibility = compatible.isChecked
-            val client = DvripLightingClient(host, camera, compatibility)
+            val client = DvripLightingClient(host, camera, compatible.isChecked)
             client.rememberOnSuccess(fields.remember())
             val events = SessionEvents()
-            val next = XmPtzSession(client, fields.user(), fields.password(), events)
+            val next = events.connect(client, fields)
             session = next
-            events.owner = next
             confirm.dismiss()
             replaceOnvif.run()
             render(formPanel)
@@ -94,27 +102,62 @@ internal class XmPtzPanel(
     private inner class SessionEvents : XmPtzSession.Listener {
         lateinit var owner: XmPtzSession
 
+        fun connect(
+            client: DvripLightingClient,
+            fields: ControlFields,
+        ): XmPtzSession {
+            owner =
+                XmPtzSession(
+                    client,
+                    fields.user(),
+                    fields.password(),
+                    this,
+                    dualLens,
+                    XmPtzControls.load(host, camera.id),
+                )
+            return owner
+        }
+
         private fun post(action: () -> Unit) {
             host.runOnUiThread {
                 if (!closed && session === owner && !host.isFinishing) action()
             }
         }
 
-        override fun ready() =
-            post {
-                actions.forEach { it.isEnabled = true }
-                status.setText(R.string.ptz_xm_ready)
-            }
+        override fun ready() = post { showMotor(owner) }
 
         override fun stopped(acknowledged: Boolean) =
             post {
-                touch.clear()
                 stopping = false
                 moving = false
-                status.setText(if (acknowledged) R.string.ptz_stopped else R.string.ptz_xm_ready)
+                controls.display(owner, true)
+                status.motion(overlay, if (acknowledged) R.string.ptz_stopped else R.string.ptz_xm_ready)
+                touch.stopped(acknowledged)
             }
 
         override fun ended(failure: Exception?) = post { disconnected(failure) }
+    }
+
+    private fun showMotor(owner: XmPtzSession) {
+        controls.display(owner, true)
+        val motor = owner.selection?.motor
+        actions.forEach { button ->
+            val direction = button.tag as? Direction
+            button.isEnabled = motor != null && (direction == null || motor.allows(direction))
+        }
+        if (motor == null) {
+            status.setText(R.string.xm_motor_multiple)
+            return
+        }
+        touch.attachVideo(gestureSurface)
+        overlay?.bind(touch, halt, host.getString(R.string.overlay_motor, motor.channel))
+        val hint = if (gestureSurface == null) R.string.ptz_xm_ready else R.string.ptz_swipe_hint
+        status.text =
+            if (dualLens) {
+                host.getString(R.string.xm_motor_dual) + " " + host.getString(hint)
+            } else {
+                host.getString(hint)
+            }
     }
 
     private fun render(formPanel: LinearLayout) {
@@ -127,26 +170,34 @@ internal class XmPtzPanel(
         LiveLayout.panHeading(heading, R.string.ptz_xm_title, back)
         status = TextView(host)
         LiveLayout.hint(status)
-        status.setText(R.string.ptz_connecting)
-        dial = touch.install(panel, actions).parent as View
+        status.setText(R.string.xm_motor_read)
+        controls =
+            XmPtzControls(host, camera.id, panel) { owner ->
+                if (!closed && session === owner) showMotor(owner)
+            }
+        halt = touch.install(panel, actions)
         actions.forEach { it.isEnabled = false }
         panel.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
     private fun disconnected(failure: Exception?) {
         session = null
-        touch.clear()
+        controls.hide()
+        overlay?.clear()
+        touch.dispose()
         stopping = false
         moving = false
         actions.forEach { it.isEnabled = false }
-        dial.visibility = View.GONE
+        (halt.parent as View).visibility = View.GONE
         problem =
             when (failure) {
                 is XmPtzSession.Unconfirmed -> R.string.ptz_xm_uncertain
+                is XmPtzRouting.Unknown -> R.string.xm_motor_unknown
                 null, is DvripLightingClient.Cooldown -> R.string.ptz_reopen
                 is DvripLightingClient.LoginDenied -> R.string.dvrip_denied
                 else -> R.string.ptz_xm_offline
             }
+        overlay?.warn(problem)
         retry = Button(host)
         panel.addView(retry, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         PlayerControls.tile(retry, 0, R.string.ptz_xm_show)
@@ -175,9 +226,11 @@ internal class XmPtzPanel(
 
     override fun start(direction: Direction): Boolean {
         if (closed || moving || stopping) return false
-        if (session?.press(direction) != true) return false
+        val current = session ?: return false
+        if (!current.press(direction)) return false
         moving = true
-        status.setText(R.string.ptz_holding)
+        controls.display(current, false)
+        status.motion(overlay, R.string.ptz_drag_active)
         return true
     }
 
@@ -186,22 +239,24 @@ internal class XmPtzPanel(
         if (!moving || stopping) return
         stopping = true
         current.release()
-        status.setText(R.string.ptz_stopping)
+        status.motion(overlay, R.string.ptz_stopping)
     }
 
     override fun stop() {
         val current = session ?: return
-        if (closed || stopping) return
+        if (closed || stopping || current.selection == null) return
         stopping = true
+        controls.display(current, false)
         current.stop()
-        status.setText(R.string.ptz_stopping)
+        status.motion(overlay, R.string.ptz_stopping)
     }
 
     fun focusLost() = touch.release()
 
     override fun close() {
         closed = true
-        touch.release()
+        touch.dispose()
+        if (::controls.isInitialized) controls.hide()
         if (::status.isInitialized) status.removeCallbacks(refresh)
         consent?.dismiss()
         session?.close()

@@ -38,17 +38,45 @@ internal class XmPtzSession(
     private var active: XmPtzMove? = null
     private var expires = 0L
     private var idle = 0L
+    private var candidates = emptyList<XmPtzMotor>()
+    private var selected: XmPtzCommand? = null
+    private var preferredSpeed = XmPtzSpeed.NORMAL
+    var dual = false
+        private set
 
+    val motors: List<XmPtzMotor> get() = lock.withLock { candidates }
+
+    val selection: XmPtzCommand? get() = lock.withLock { selected }
+
+    // Never switch target or speed between Move and its paired Stop.
+    fun select(
+        motor: XmPtzMotor,
+        speed: XmPtzSpeed,
+    ): Boolean =
+        lock.withLock {
+            if (!available || motor !in candidates) return false
+            selected = XmPtzCommand(motor, speed)
+            idle = System.nanoTime() + idleNanos
+            changed.signalAll()
+            true
+        }
+
+    @JvmOverloads
     constructor(
         client: DvripLightingClient,
         username: String,
         password: String,
         listener: Listener,
+        dual: Boolean = false,
+        speed: XmPtzSpeed = XmPtzSpeed.NORMAL,
     ) : this(
         Connection { controller -> client.use { it.controlPtz(username, password, controller) } },
         listener,
         IDLE_MS,
-    )
+    ) {
+        this.dual = dual
+        preferredSpeed = speed
+    }
 
     fun start() {
         lock.withLock {
@@ -63,11 +91,11 @@ internal class XmPtzSession(
     private fun run(once: Connection) {
         var failure: Exception? = null
         try {
-            if (!closed()) once.run(this)
+            if (!closed) once.run(this)
         } catch (unconfirmed: Unconfirmed) {
             failure = unconfirmed
         } catch (problem: Exception) {
-            if (!closed()) failure = problem
+            if (!closed) failure = problem
         } finally {
             lock.withLock {
                 closing = true
@@ -78,11 +106,12 @@ internal class XmPtzSession(
         }
     }
 
-    fun closed(): Boolean = lock.withLock { closing }
+    @get:JvmName("closed")
+    val closed: Boolean get() = lock.withLock { closing }
 
     fun press(direction: Direction?): Boolean =
         lock.withLock {
-            if (direction == null || !available) return false
+            if (direction == null || !available || selected?.motor?.allows(direction) != true) return false
             active = XmPtzMove(direction)
             changed.signalAll()
             true
@@ -97,7 +126,7 @@ internal class XmPtzSession(
             val current = active
             if (current != null) {
                 current.cancel()
-            } else if (available) {
+            } else if (available && selected != null) {
                 active = XmPtzMove(null)
                 changed.signalAll()
             }
@@ -135,15 +164,21 @@ internal class XmPtzSession(
     // Every failure after dispatch, including interruption, leaves motion unconfirmed.
     @Suppress("TooGenericExceptionCaught")
     @Throws(Exception::class)
-    fun connected(link: XmPtzMove.Link) {
+    @JvmOverloads
+    fun connected(
+        link: XmPtzMove.Link,
+        plan: XmPtzRouting.Plan = XmPtzRouting.Plan(listOf(XmPtzMotor.DEFAULT), 1),
+    ) {
         lock.withLock {
             if (closing) return
+            candidates = plan.motors.toList()
+            selected = candidates.singleOrNull()?.let { XmPtzCommand(it, preferredSpeed) }
             ready = true
             expires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_SESSION_MS.toLong())
             idle = System.nanoTime() + idleNanos
         }
         listener.ready()
-        var next = 1
+        var next = plan.nextSequence
         while (true) {
             val move = awaitPress() ?: break
             next =

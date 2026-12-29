@@ -38,11 +38,6 @@ internal class CameraVault private constructor(
             Context.MODE_PRIVATE,
         )
 
-    private fun aad(id: String): ByteArray {
-        val domain = if (controls) "myicsee-control-v1:" else "myicsee-camera-v1:"
-        return (domain + id).toByteArray(Charsets.US_ASCII)
-    }
-
     private fun encode(profile: CameraProfile): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
@@ -68,17 +63,61 @@ internal class CameraVault private constructor(
         var plain: ByteArray? = null
         return try {
             plain = encode(p)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key(true))
-            cipher.updateAAD(aad(p.id))
-            val encoder = Base64.getEncoder()
-            val record = encoder.encodeToString(cipher.iv) + "." + encoder.encodeToString(cipher.doFinal(plain))
+            val record = encrypt(p.id, plain)
             prefs.edit().putString(p.id, record).commit()
         } catch (_: Exception) {
             false
         } finally {
             plain?.fill(0)
         }
+    }
+
+    private fun encrypt(
+        id: String,
+        plain: ByteArray,
+    ): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
+        cipher.updateAAD(aad(controls, id))
+        val encoder = Base64.getEncoder()
+        return encoder.encodeToString(cipher.iv) + "." + encoder.encodeToString(cipher.doFinal(plain))
+    }
+
+    private val links get() = context.getSharedPreferences("camera_p2p_v1", Context.MODE_PRIVATE)
+
+    val cloud by lazy { CloudStore() }
+
+    inner class CloudStore {
+        fun find(camera: CameraProfile): CloudLink? {
+            val encrypted = links.getString(camera.id, null)?.takeIf { it.length <= VAULT_RECORD_LIMIT } ?: return null
+            val key = "link:${camera.id}:${camera.host()}"
+            val bytes = runCatching { decrypt(key, encrypted) }.getOrNull() ?: return null
+            return try {
+                CloudLink.decode(bytes)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+
+        fun update(
+            id: String,
+            host: String?,
+            link: CloudLink?,
+        ): Boolean =
+            synchronized(CameraVault::class.java) {
+                val stored = read(id) ?: return@synchronized false
+                if (stored.host() != host || controls) return@synchronized false
+                if (link == null) return@synchronized links.edit().remove(id).commit()
+                val plain = link.encode()
+                try {
+                    val sealed = encrypt("link:$id:$host", plain)
+                    links.edit().putString(id, sealed).commit()
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    plain.fill(0)
+                }
+            }
     }
 
     private fun decrypt(
@@ -94,7 +133,7 @@ internal class CameraVault private constructor(
         val secret = key(false) ?: return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(VAULT_TAG_BITS, nonce))
-        cipher.updateAAD(aad(id))
+        cipher.updateAAD(aad(controls, id))
         return cipher.doFinal(ciphertext)
     }
 
@@ -149,18 +188,29 @@ internal class CameraVault private constructor(
             if (!CameraZoneStore.delete(context, id)) return@synchronized false
             val removed =
                 synchronized(CameraVault::class.java) {
-                    forgetControls(context, id) && prefs.edit().remove(id).commit()
+                    links.edit().remove(id).commit() && forgetControls(context, id) && prefs.edit().remove(id).commit()
                 }
-            if (removed) CameraObservationService.stopIfCamera(context, id)
+            if (removed) {
+                CameraObservationService.stopIfCamera(context, id)
+                FrameRegionPicker.forget(context, id)
+                HomeVpn.local(context, id)
+                XmPtzControls.forget(context, id)
+            }
             removed
         }
 
     companion object {
         @JvmStatic
+        fun controlAccess(
+            context: Context,
+            camera: CameraProfile,
+        ): ControlAccess = ControlAccess.restore(camera, CameraVault(context, true).read(camera.id))
+
+        @JvmStatic
         fun controlLogin(
             context: Context,
             camera: CameraProfile,
-        ): CameraProfile = CameraVault(context, true).read(camera.id)?.takeIf { it.host() == camera.host() } ?: camera
+        ): CameraProfile = controlAccess(context, camera).profile
 
         @JvmStatic
         fun rememberControls(
@@ -168,19 +218,19 @@ internal class CameraVault private constructor(
             camera: CameraProfile,
             user: String,
             password: String,
+            compatible: Boolean = false,
         ): Boolean =
             synchronized(CameraVault::class.java) {
                 val stored = CameraVault(context).read(camera.id) ?: return@synchronized false
                 if (stored.host() != camera.host() || !ControlFields.valid(user, password)) return@synchronized false
                 val controls = CameraVault(context, true)
-                if (stored.user == user && stored.password == password) {
+                if (!compatible && stored.user == user && stored.password == password) {
                     controls.prefs
                         .edit()
                         .remove(camera.id)
                         .commit()
                 } else {
-                    val endpoint = "rtsp://${camera.host()}/"
-                    controls.save(CameraProfile.of(camera.id, "Control", endpoint, user, password))
+                    controls.save(ControlAccess.record(stored, user, password, compatible))
                 }
             }
 
@@ -197,6 +247,14 @@ internal class CameraVault private constructor(
                         .remove(id)
                         .commit()
             }
+
+        private fun aad(
+            controls: Boolean,
+            id: String,
+        ): ByteArray {
+            val domain = if (controls) "myicsee-control-v1:" else "myicsee-camera-v1:"
+            return (domain + id).toByteArray(Charsets.US_ASCII)
+        }
 
         private fun key(create: Boolean): SecretKey? =
             synchronized(CameraVault::class.java) {

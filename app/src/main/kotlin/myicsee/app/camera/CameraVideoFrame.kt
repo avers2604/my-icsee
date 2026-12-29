@@ -3,9 +3,13 @@ package myicsee.app.camera
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Matrix
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 import android.widget.FrameLayout
 import myicsee.core.DetectionOverlayTransform
 import myicsee.core.PixelBounds
@@ -24,6 +28,16 @@ internal class CameraVideoFrame(
 ) : FrameLayout(context) {
     @JvmField
     val surface = SurfaceView(context)
+    val zoom by lazy { FrameZoom(this) }
+    var visionStop: android.widget.Button? = null
+    var onAspectChanged: ((Double) -> Unit)? = null
+    val displayAspect: Double? get() = if (videoSizeKnown) region.aspect(aspect) else null
+    var region = FrameRegion.FULL
+        private set
+    var texture: TextureView? = null
+        private set
+    val videoOutput: View get() = texture ?: surface
+    private val transform = Matrix()
     private var aspect = INITIAL_ASPECT
     private var videoSizeKnown = false
     private var analysisOverlay: LocalPersonOverlay? = null
@@ -39,6 +53,28 @@ internal class CameraVideoFrame(
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     }
 
+    /** Use a texture only when the viewer explicitly wants a crop. Keep one decoder and one source. */
+    fun selectRegion(next: FrameRegion) {
+        if (next == region) return
+        clearAnalysisOverlay()
+        region = next
+        if (next.cropped && texture == null) {
+            texture =
+                TextureView(context).also {
+                    addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+                }
+            surface.visibility = GONE
+        } else if (!next.cropped) {
+            texture?.let { removeView(it) }
+            texture = null
+            surface.visibility = VISIBLE
+        }
+        requestLayout()
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean = zoom.touch(event) || super.onTouchEvent(event)
+
     fun videoSize(
         width: Int,
         height: Int,
@@ -49,9 +85,11 @@ internal class CameraVideoFrame(
             resetAnalysisVideo()
             return
         }
+        val changed = !videoSizeKnown || abs(next - aspect) > CHANGE_THRESHOLD
         videoSizeKnown = true
-        if (abs(next - aspect) > CHANGE_THRESHOLD) {
+        if (changed) {
             aspect = next
+            onAspectChanged?.invoke(region.aspect(next))
             requestLayout()
         }
     }
@@ -61,8 +99,8 @@ internal class CameraVideoFrame(
         heightMeasureSpec: Int,
     ) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        val fit = CameraGridPolicy.fit(measuredWidth, measuredHeight, aspect)
-        surface.measure(
+        val fit = CameraGridPolicy.fit(measuredWidth, measuredHeight, region.aspect(aspect))
+        videoOutput.measure(
             MeasureSpec.makeMeasureSpec(fit[0], MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(fit[1], MeasureSpec.EXACTLY),
         )
@@ -76,8 +114,8 @@ internal class CameraVideoFrame(
         mirror: Boolean,
         onRetired: Runnable?,
     ): Boolean {
-        requireMain()
-        val sourceReady = context is Activity && videoSizeKnown && epoch > 0
+        requirePreviewThread()
+        val sourceReady = context is Activity && videoSizeKnown && !region.cropped && epoch > 0
         val validRotation = rotation in 0 until FULL_TURN && rotation % QUARTER_TURN == 0
         val attachable = sourceReady && validRotation && overlay?.parent == null
         if (!attachable || overlay == null || onRetired == null) return false
@@ -107,7 +145,7 @@ internal class CameraVideoFrame(
 
     /** Retire display and notify its session owner exactly once, without joining the worker. */
     fun clearAnalysisOverlay() {
-        requireMain()
+        requirePreviewThread()
         val old = analysisOverlay
         val retired = analysisRetired
         analysisOverlay = null
@@ -125,12 +163,12 @@ internal class CameraVideoFrame(
 
     /** A retired controller cannot detach another controller's overlay. */
     fun clearAnalysisOverlay(expected: LocalPersonOverlay) {
-        requireMain()
+        requirePreviewThread()
         if (analysisOverlay === expected) clearAnalysisOverlay()
     }
 
     fun resetAnalysisVideo() {
-        requireMain()
+        requirePreviewThread()
         videoSizeKnown = false
         clearAnalysisOverlay()
     }
@@ -143,9 +181,15 @@ internal class CameraVideoFrame(
         bottom: Int,
     ) {
         super.onLayout(changed, left, top, right, bottom)
+        texture?.let { view ->
+            transform.setScale(region.columns.toFloat(), region.rows.toFloat())
+            transform.postTranslate(region.translateX(view.width), region.translateY(view.height))
+            view.setTransform(transform)
+        }
+        if (zoom.factor != 1f) zoom.applyScale()
         val overlay = analysisOverlay ?: return
         // Both children share this FrameLayout's coordinate space. Preserve letterboxing.
-        val bounds = measuredBounds(overlay)
+        val bounds = measuredBounds(overlay, surface, lastBounds)
         if (bounds === lastBounds && overlay.width == overlayWidth && overlay.height == overlayHeight) return
         overlayWidth = overlay.width
         overlayHeight = overlay.height
@@ -161,19 +205,23 @@ internal class CameraVideoFrame(
         )
     }
 
-    private fun measuredBounds(overlay: LocalPersonOverlay): PixelBounds {
-        val x = surface.left - overlay.left
-        val y = surface.top - overlay.top
-        val endX = surface.right - overlay.left
-        val endY = surface.bottom - overlay.top
-        return lastBounds?.takeIf { it.left == x && it.top == y && it.right == endX && it.bottom == endY }
-            ?: PixelBounds(x, y, endX, endY)
-    }
-
     override fun onDetachedFromWindow() {
         clearAnalysisOverlay()
         super.onDetachedFromWindow()
     }
+}
 
-    private fun requireMain() = check(Looper.myLooper() === Looper.getMainLooper()) { "Preview UI owner required" }
+private fun requirePreviewThread() = check(Looper.myLooper() === Looper.getMainLooper()) { "Preview UI owner required" }
+
+private fun measuredBounds(
+    overlay: LocalPersonOverlay,
+    surface: SurfaceView,
+    lastBounds: PixelBounds?,
+): PixelBounds {
+    val x = surface.left - overlay.left
+    val y = surface.top - overlay.top
+    val endX = surface.right - overlay.left
+    val endY = surface.bottom - overlay.top
+    return lastBounds?.takeIf { it.left == x && it.top == y && it.right == endX && it.bottom == endY }
+        ?: PixelBounds(x, y, endX, endY)
 }

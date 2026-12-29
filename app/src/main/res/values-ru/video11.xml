@@ -1,0 +1,13 @@
+<resources>
+    <string name="live_video_stats">Текущий поток · RTSP по TCP</string>
+    <string name="live_decoder_label">%1$s · %2$s</string>
+    <string name="live_decoder_hardware">Аппаратный декодер</string>
+    <string name="live_decoder_software">Программный декодер</string>
+    <string name="live_decoder_low_latency">Запрошен режим малой задержки</string>
+    <string name="live_first_frame">Первый кадр за %1$d мс</string>
+    <string name="live_waiting_frame">Ожидаем первый кадр</string>
+    <string name="live_buffer_stats">В буфере %1$d мс · Пауз на загрузку %2$d</string>
+    <string name="live_device_charge">Заряд всего телефона за %1$d с · %2$d%% → %3$d%%</string>
+    <string name="live_decoder_busy">Декодер недоступен. Закройте другие потоки и повторите попытку.</string>
+    <string name="live_stream_unsupported">Формат потока не поддерживается. Попробуйте выбрать на камере H.264 или меньшее разрешение.</string>
+</resources>

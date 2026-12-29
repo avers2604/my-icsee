@@ -66,7 +66,13 @@ internal class PreviewRoute(
                     .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build()
-            manager.registerNetworkCallback(request, listener)
+            val peer = ConnectLan.parsePrivateV4(camera.host())
+            val home = peer?.let { PairedRoutes.local(context, camera.id, it) }
+            if (HomeVpn.selected(context, camera.id) && home == null) {
+                manager.registerDefaultNetworkCallback(listener)
+            } else {
+                manager.registerNetworkCallback(request, listener)
+            }
             owner = manager
             callback = listener
             network = current

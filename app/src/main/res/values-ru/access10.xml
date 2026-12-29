@@ -1,0 +1,4 @@
+<resources>
+    <string name="events_bg_other">Наблюдение запущено для другой камеры</string>
+    <string name="events_bg_blocking">Эту камеру занимает фоновое наблюдение. Остановите его в уведомлении или на экране «События» и повторите попытку.</string>
+</resources>

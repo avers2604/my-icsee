@@ -2,6 +2,7 @@ package myicsee.app.camera
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.net.Network
 import androidx.annotation.StringRes
 import myicsee.app.R
 import myicsee.app.camera.OnvifMediaCodec.Profile
@@ -16,6 +17,7 @@ internal class CameraQualityDialog(
     private val anchor: CameraProfile,
     private val current: CameraProfile,
     private val expectedSource: String,
+    private val expectedNetwork: Network,
     private val selection: Selection,
 ) : AutoCloseable {
     fun interface Selection {
@@ -73,6 +75,8 @@ internal class CameraQualityDialog(
                         OnvifDiscovery.Result(anchor.host(), anchor.deviceService),
                         anchor.user,
                         anchor.password,
+                        expectedNetwork = expectedNetwork,
+                        cameraId = anchor.id,
                     )
                 client = connection
                 if (closed) {
@@ -81,8 +85,12 @@ internal class CameraQualityDialog(
                 }
                 val choices = availableProfiles(connection.profiles(), anchor.profileToken, expectedSource)
                 display { choose(connection, choices) }
-            } catch (_: Exception) {
-                message(R.string.quality_unknown)
+            } catch (failure: IOException) {
+                client?.close()
+                message(qualityError(failure, R.string.quality_unknown))
+            } catch (_: SecurityException) {
+                client?.close()
+                message(R.string.onvif_connect)
             }
         }
     }
@@ -92,10 +100,20 @@ internal class CameraQualityDialog(
         choices: List<Profile>,
     ) {
         if (choices.isEmpty()) {
+            connection.close()
             message(R.string.quality_unknown)
             return
         }
-        val labels = choices.map { "${it.name} · ${it.width} × ${it.height} · ${it.encoding}" }.toTypedArray()
+        val labels =
+            choices
+                .map { choice ->
+                    val summary = "${choice.name} · ${choice.width} × ${choice.height} · ${choice.encoding}"
+                    if (choice.token == current.profileToken) {
+                        activity.getString(R.string.repair_renew, summary)
+                    } else {
+                        summary
+                    }
+                }.toTypedArray()
         val active = choices.indexOfFirst { it.token == current.profileToken }
         val options =
             builder().setSingleChoiceItems(labels, active) { _, index ->
@@ -108,17 +126,13 @@ internal class CameraQualityDialog(
         connection: OnvifMediaClient,
         choice: Profile,
     ) {
-        if (current.profileToken == choice.token) {
-            close()
-            return
-        }
         loading()
         thread(name = "MyICSee-quality-uri") {
             try {
                 if (closed) return@thread
                 val uri = connection.stream(choice)
                 val playback = CameraProfile.of(anchor.id, anchor.name, uri, anchor.user, anchor.password)
-                if (playback == null || playback.host() != anchor.host() || uri == current.endpoint) {
+                if (playback == null || playback.host() != anchor.host()) {
                     throw IOException("Unchanged or invalid endpoint")
                 }
                 val resolved =
@@ -128,8 +142,10 @@ internal class CameraQualityDialog(
                     close()
                     selection.selected(resolved)
                 }
-            } catch (_: Exception) {
-                message(R.string.quality_failed)
+            } catch (failure: IOException) {
+                message(qualityError(failure, R.string.quality_failed))
+            } catch (_: SecurityException) {
+                message(R.string.onvif_connect)
             } finally {
                 connection.close()
             }
@@ -144,7 +160,18 @@ internal class CameraQualityDialog(
     }
 }
 
-private fun availableProfiles(
+private fun qualityError(
+    failure: Exception,
+    @StringRes fallback: Int,
+): Int =
+    when (failure) {
+        is CameraAccessDenied -> R.string.repair_denied
+        is OnvifFailure -> failure.messageRes
+        is DiscoveryFailure -> failure.messageRes
+        else -> fallback
+    }
+
+internal fun availableProfiles(
     profiles: List<Profile>,
     token: String,
     expectedSource: String,
@@ -152,17 +179,24 @@ private fun availableProfiles(
     val original =
         profiles.singleOrNull { it.token == token }
             ?: throw IOException("Missing or duplicate profile")
-    if (original.sourceToken.isEmpty() || (expectedSource.isNotEmpty() && expectedSource != original.sourceToken)) {
-        throw IOException("Unknown or changed video source")
+    if (expectedSource.isNotEmpty() && expectedSource != original.sourceToken) {
+        throw IOException("Changed video source")
     }
+    // With no source identity only refresh the original profile, never guess a different lens.
+    if (original.sourceToken.isEmpty()) return listOf(original)
+    val unique = profiles.groupingBy { it.token }.eachCount()
     return profiles
         .filter {
-            QualityProfiles.eligible(
-                original.sourceToken,
-                it.sourceToken,
-                it.token,
-                it.encoding,
-                FrameSize(it.width, it.height),
-            )
-        }.sortedWith(compareBy(Profile::pixels, Profile::encoding, Profile::name))
+            it === original ||
+                (
+                    unique[it.token] == 1 &&
+                        QualityProfiles.eligible(
+                            original.sourceToken,
+                            it.sourceToken,
+                            it.token,
+                            it.encoding,
+                            FrameSize(it.width, it.height),
+                        )
+                )
+        }.sortedWith(compareBy({ it.encoding != "H264" }, Profile::pixels, Profile::name))
 }

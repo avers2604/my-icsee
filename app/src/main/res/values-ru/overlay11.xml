@@ -1,0 +1,12 @@
+<resources>
+    <string name="overlay_swap">Перенести джойстик на другую сторону</string>
+    <string name="overlay_hide">Скрыть джойстик и отключить свайпы</string>
+    <string name="overlay_show">Показать джойстик или настроить поворот</string>
+    <string name="overlay_release">Отпустите для остановки</string>
+    <string name="overlay_lens">Объектив %1$d ·\u0020</string>
+    <string name="overlay_motor">XM · мотор %1$d</string>
+    <string name="overlay_onvif">ONVIF · PTZ</string>
+    <string name="overlay_setup">Непрерывный поворот недоступен. Нажмите на джойстик, чтобы открыть пульт.</string>
+    <string name="overlay_caption">%1$s%2$s</string>
+    <string name="overlay_description">%1$s%2$s · %3$s</string>
+</resources>

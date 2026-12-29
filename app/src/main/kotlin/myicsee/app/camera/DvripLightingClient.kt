@@ -31,6 +31,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 
 private const val PORT = 34567
 private const val CONNECT_MS = 2500
@@ -68,6 +69,10 @@ internal class DvripLightingClient
 
         companion object {
             private val guard = DvripAttemptGuard(SystemClock::elapsedRealtime)
+
+            private val owners = ConcurrentHashMap<String, Use>()
+
+            fun busyMessage(host: String) = owners[host]?.label
 
             @JvmStatic fun loginStatus(host: String) = guard.status(host)
         }
@@ -135,10 +140,23 @@ internal class DvripLightingClient
             if (closed || network != CameraReachability.network(context, camera)) throw IOException("LAN unavailable")
         }
 
+        private enum class Use(
+            val label: Int,
+        ) {
+            CONTROL(R.string.session_control_busy),
+            LIGHT(R.string.session_light_busy),
+            TRACKING(R.string.session_tracking_busy),
+            TURN(R.string.session_turn_busy),
+            ARCHIVE(R.string.session_archive_busy),
+            VOICE(R.string.session_voice_busy),
+            EVENTS(R.string.session_events_busy),
+        }
+
         private class Mode(
             val limit: Long = DEFAULT_MS,
             val ptz: XmPtzSession? = null,
-            val talk: Boolean = false,
+            val use: Use = Use.CONTROL,
+            val decision: Boolean = false,
         )
 
         private fun connect(
@@ -147,13 +165,13 @@ internal class DvripLightingClient
         ): Connection {
             val network = CameraReachability.network(context, camera) ?: throw IOException("No LAN")
             val peer = ConnectLan.parsePrivateV4(camera.host()) ?: throw IOException("Invalid DVRIP address")
-            val current = CameraReachability.socket(context, network, peer)
+            val current = CameraReachability.socket(context, network, peer, camera.id)
             own(current)
             if (!main.postDelayed(deadline, mode.limit)) throw IOException("Session deadline unavailable")
             checkNetwork(network)
-            CameraReachability.connect(context, network, current, peer, PORT, CONNECT_MS)
+            CameraReachability.connect(context, network, current, peer, PORT, CONNECT_MS, camera.id)
             if (mode.ptz != null) {
-                if (mode.ptz.closed()) throw IOException("PTZ cancelled")
+                if (mode.ptz.closed) throw IOException("PTZ cancelled")
                 current.tcpNoDelay = true
             }
             current.soTimeout = CONNECT_MS
@@ -161,10 +179,21 @@ internal class DvripLightingClient
             return Connection(current) { checkNetwork(network) }
         }
 
-        // Login keeps its normal deadline. Leave time for the final hold and both replies.
-        private fun extendPtzDeadline(deadline: Runnable) {
+        // Keep the original login budget. A decision adds one bounded wait and a second I/O budget.
+        private fun extendDeadline(
+            deadline: Runnable,
+            mode: Mode,
+        ) {
+            val limit =
+                when {
+                    mode.ptz != null -> XmPtzSession.MAX_SESSION_MS + DEFAULT_MS
+                    mode.use == Use.TRACKING ->
+                        DEFAULT_MS +
+                            PersonTracking.MAX_CHOICES * (DEFAULT_MS + DvripDecision.SECONDS * SECOND_MS)
+                    mode.decision -> DEFAULT_MS * 2 + DvripDecision.SECONDS * SECOND_MS
+                    else -> return
+                }
             main.removeCallbacks(deadline)
-            val limit = XmPtzSession.MAX_SESSION_MS + DEFAULT_MS
             if (!main.postDelayed(deadline, limit)) throw IOException("Session deadline unavailable")
         }
 
@@ -186,67 +215,60 @@ internal class DvripLightingClient
             var outcome: Int? = null
             val deadline = Runnable(::close)
             try {
+                owners[host] = mode.use
                 validateCredentials(username, password)
                 val current = connect(mode, deadline)
                 try {
-                    current.login(username, password, compatibilityMode || mode.talk)
+                    current.login(username, password, compatibilityMode || mode.use == Use.VOICE)
                     outcome = ACK
                 } catch (denied: LoginDenied) {
                     outcome = denied.code
                     throw denied
                 }
                 if (compatibilityMode) current.negotiate()
-                if (mode.ptz != null) extendPtzDeadline(deadline)
-                val result = current.task()
-                if (remember && !closed && !CameraVault.rememberControls(context, camera, username, password)) {
-                    main.post { Toast.makeText(context, R.string.save_error, Toast.LENGTH_SHORT).show() }
+                // A later stream error or interrupted PTZ move does not invalidate a confirmed sign-in.
+                if (remember && !closed) {
+                    current.checkNetwork()
+                    if (!CameraVault.rememberControls(context, camera, username, password, compatibilityMode)) {
+                        main.post { Toast.makeText(context, R.string.save_error, Toast.LENGTH_SHORT).show() }
+                    }
                 }
-                return result
+                extendDeadline(deadline, mode)
+                return current.task()
             } finally {
                 try {
                     main.removeCallbacks(deadline)
                     close()
                 } finally {
+                    owners.remove(host)
                     guard.finish(host, outcome)
                 }
             }
         }
 
-        @Throws(Exception::class)
-        fun inspect(
-            username: String,
+        fun lighting(
+            user: String,
             password: String,
-        ): DvripLightingStatus =
-            session(username, password) {
-                val params = DvripLightingStatus.channel(readConfig(1, Section.PARAMETERS))
-                val extended = DvripLightingStatus.channel(readConfig(2, Section.EXTENDED))
-                checkNetwork()
-                DvripLightingStatus.from(params, extended)
+            choose: (DvripLightingStatus, () -> Unit) -> DvripLightSession.Action,
+        ): DvripLightSession.Result =
+            session(user, password, Mode(use = Use.LIGHT, decision = true)) {
+                DvripLightSession.run(LightPort(this)) { status ->
+                    checkNetwork()
+                    choose(status, checkNetwork)
+                }
             }
-
-        @Throws(Exception::class)
-        fun setWhite(
-            username: String,
-            password: String,
-            expected: String?,
-            target: String?,
-        ): Change {
-            if (target == null || target != DvripWhiteLight.opposite(expected)) return Change.NOT_SENT
-            return session(username, password) {
-                val fresh = readConfig(1, Section.EXTENDED)
-                if (expected != DvripWhiteLight.mode(fresh)) return@session Change.NOT_SENT
-                val packet = DvripLightingWire.encodeWhiteWrite(sid, fresh, expected, target)
-                writeAndVerify(packet, 2, Section.EXTENDED) { target == DvripWhiteLight.mode(it) }
-            }
-        }
 
         @Throws(Exception::class)
         fun personTracking(
             user: String,
             password: String,
-            expected: PersonTracking.State?,
-            action: PersonTracking.Action,
-        ) = session(user, password) { PersonTracking.run(this, expected, action) }
+            choose: (PersonTracking.State, () -> Unit) -> PersonTracking.Action,
+        ) = session(user, password, Mode(use = Use.TRACKING)) {
+            PersonTracking.session(this) { status ->
+                checkNetwork()
+                choose(status, checkNetwork)
+            }
+        }
 
         @Throws(Exception::class)
         fun inspectSmart(
@@ -287,11 +309,26 @@ internal class DvripLightingClient
             }
         }
 
-        @Throws(Exception::class)
-        fun channels(
-            username: String,
+        class SelectedArchive(
+            val count: Int?,
+            val channel: Int,
+            val entries: DvripArchiveCatalog,
+        )
+
+        fun selectArchive(
+            user: String,
             password: String,
-        ): Int? = session(username, password) { channelCount() }
+            day: LocalDate,
+            choose: (Int?, () -> Unit) -> Int,
+        ): SelectedArchive =
+            session(user, password, Mode(use = Use.ARCHIVE, decision = true)) {
+                val count = channelCount()
+                checkNetwork()
+                val channel = choose(count, checkNetwork)
+                if (!ChannelPolicy.permits(count, channel)) throw ChannelUnavailable()
+                checkNetwork()
+                SelectedArchive(count, channel, catalog(day, channel, first = 2))
+            }
 
         @JvmOverloads
         @Throws(Exception::class)
@@ -302,7 +339,7 @@ internal class DvripLightingClient
             channel: Int = 0,
         ): DvripArchiveCatalog {
             if (day == null || channel !in 0..LAST_CHANNEL) throw IOException("Invalid archive selection")
-            return session(username, password) { catalog(day, channel) }
+            return session(username, password, Mode(use = Use.ARCHIVE)) { catalog(day, channel) }
         }
 
         /** Selected catalog entry only. No file writes or automatic retries. */
@@ -342,7 +379,7 @@ internal class DvripLightingClient
             return session(
                 username,
                 password,
-                Mode(PLAYBACK_MS),
+                Mode(PLAYBACK_MS, use = Use.ARCHIVE),
             ) { Playback(this, entry, channel, interval).play(consumer) }
         }
 
@@ -372,7 +409,7 @@ internal class DvripLightingClient
             session(
                 username,
                 password,
-                Mode(duration + ALARM_MARGIN_MS),
+                Mode(duration + ALARM_MARGIN_MS, use = Use.EVENTS),
             ) { Observation(this, listener).monitor(duration) }
         }
 
@@ -382,12 +419,17 @@ internal class DvripLightingClient
             password: String,
             controller: XmPtzSession,
         ) {
-            if (closed || controller.closed()) return
-            session(username, password, Mode(ptz = controller)) {
+            if (closed || controller.closed) return
+            session(username, password, Mode(ptz = controller, use = Use.TURN)) {
                 checkNetwork()
                 val deadline = Runnable(this@DvripLightingClient::close)
                 try {
-                    controller.connected(MotorLink(this, main, deadline))
+                    val plan =
+                        XmPtzRouting.resolve(controller.dual) { sequence, query ->
+                            if (controller.closed) throw IOException("PTZ cancelled")
+                            ptzRead(sequence, query)
+                        }
+                    controller.connected(MotorLink(this, main, deadline, controller), plan)
                 } finally {
                     main.removeCallbacks(deadline)
                 }
@@ -405,7 +447,7 @@ internal class DvripLightingClient
         ): Int {
             if (compatibilityMode || closed) throw IOException("Talk requires a dedicated classic session")
             if (!microphoneAllowed()) throw IOException("Microphone permission unavailable")
-            return session(username, password, Mode(TALK_MS, talk = true)) {
+            return session(username, password, Mode(TALK_MS, use = Use.VOICE)) {
                 checkNetwork()
                 send(DvripTalkWire.control(sid, true))
                 val ack = reply(DvripTalkWire.CLAIM_REPLY, 1, "OPTalk")
@@ -606,7 +648,15 @@ private class Connection(
                     section.key,
                 ).put(section.key, JSONObject())
                 .put("SessionID", DvripLightingWire.wireId(sid))
-        send(DvripLightingWire.encode(sid, seq, DvripLightingWire.READ, query.toString()))
+        val tracking = section == Section.TRACK || section == Section.HUMAN
+        val continued = section == Section.EXTENDED && seq >= DvripLightSession.Step.MODE.fresh
+        val packet =
+            when {
+                tracking -> DvripLightingWire.trackingRead(sid, seq, section)
+                continued -> DvripLightingWire.extendedRead(sid, seq)
+                else -> DvripLightingWire.encode(sid, seq, DvripLightingWire.READ, query.toString())
+            }
+        send(packet)
         val json = reply(DvripLightingWire.READ_REPLY, seq, section.key)
         return if (json.opt("Ret") == ACK) json.opt(section.key) else null
     }
@@ -634,16 +684,40 @@ private class Connection(
     }
 }
 
-private fun Connection.info(storage: Boolean): Any? {
-    val key = if (storage) "StorageInfo" else "SystemInfo"
-    checkNetwork()
-    send(DvripLightingWire.encodeDiagnosticInfo(sid, storage))
-    val reply = reply(DvripLightingWire.INFO_REPLY, 1, key)
-    return if (DvripLightingWire.success(reply.optInt("Ret", -1))) reply.opt(key) else null
+private class LightPort(
+    private val link: Connection,
+) : DvripLightSession.Port {
+    override val sid get() = link.sid
+
+    override fun readConfig(
+        seq: Int,
+        section: Section,
+    ) = link.readConfig(seq, section)
+
+    override fun inputs(seq: Int) = link.channelCount(seq)
+
+    override fun functions(seq: Int) = link.abilities(seq)
+
+    override fun applyLight(
+        packet: ByteArray,
+        seq: Int,
+        matches: (Any?) -> Boolean,
+    ) = link.writeAndVerify(packet, seq, Section.EXTENDED, matches)
 }
 
-private fun Connection.channelCount(): Int? {
-    val info = info(false) as? JSONObject ?: return null
+private fun Connection.info(
+    storage: Boolean,
+    sequence: Int = 1,
+): Any? {
+    val key = if (storage) "StorageInfo" else "SystemInfo"
+    checkNetwork()
+    send(DvripLightingWire.encodeDiagnosticInfo(sid, storage, sequence))
+    val reply = reply(DvripLightingWire.INFO_REPLY, sequence, key)
+    return if (DvripLightingWire.success(DvripLightingWire.returnCode(reply))) reply.opt(key) else null
+}
+
+private fun Connection.channelCount(sequence: Int = 1): Int? {
+    val info = info(false, sequence) as? JSONObject ?: return null
     return ChannelPolicy.count(info.opt("VideoInChannel"), info.opt("DigChannel"))
 }
 
@@ -651,7 +725,7 @@ private fun Connection.abilities(seq: Int): Any? {
     checkNetwork()
     send(DvripLightingWire.encodeAbility(sid, seq))
     val reply = reply(DvripLightingWire.ABILITY_REPLY, seq, "SystemFunction")
-    return if (DvripLightingWire.success(reply.optInt("Ret", -1))) reply.opt("SystemFunction") else null
+    return if (DvripLightingWire.success(DvripLightingWire.returnCode(reply))) reply.opt("SystemFunction") else null
 }
 
 private const val MOTION_SEQ = 3
@@ -725,12 +799,25 @@ private fun Connection.siren(on: Boolean): SirenResult {
     }
 }
 
+private fun Connection.ptzRead(
+    sequence: Int,
+    query: XmPtzRouting.Query,
+): Any? {
+    checkNetwork()
+    send(DvripLightingWire.encodePtzQuery(sid, sequence, query))
+    val answer = reply(query.request + 1, sequence, query.key)
+    if (!DvripLightingWire.success(DvripLightingWire.returnCode(answer))) return null
+    return answer.opt(query.key) ?: throw XmPtzRouting.Unknown()
+}
+
 private class MotorLink(
     private val connection: Connection,
     private val main: Handler,
     private val deadline: Runnable,
+    private val controller: XmPtzSession,
 ) : XmPtzMove.Link {
     private var lastReply = 0
+    private lateinit var command: XmPtzCommand
 
     override fun checkNetwork() = connection.checkNetwork()
 
@@ -738,6 +825,7 @@ private class MotorLink(
         sequence: Int,
         direction: Direction?,
     ) {
+        command = controller.selection ?: throw XmPtzRouting.Unknown()
         lastReply = if (direction == null) sequence else sequence + 1
         if (!main.postDelayed(
                 deadline,
@@ -746,7 +834,7 @@ private class MotorLink(
         ) {
             throw IOException("PTZ deadline unavailable")
         }
-        connection.send(DvripLightingWire.panSession(connection.sid, sequence, direction))
+        connection.send(DvripLightingWire.panSession(connection.sid, sequence, direction, command))
     }
 
     override fun stop(
@@ -754,7 +842,7 @@ private class MotorLink(
         previous: Direction,
     ) {
         // Even after the UI has left, Stop belongs only on the originally authenticated socket.
-        connection.send(DvripLightingWire.panStop(connection.sid, sequence, previous))
+        connection.send(DvripLightingWire.panStop(connection.sid, sequence, previous, command))
     }
 
     override fun acknowledge(sequence: Int) {
@@ -776,9 +864,10 @@ private const val NO_FILES = 119
 private fun Connection.catalog(
     day: LocalDate,
     channel: Int,
+    first: Int = startSequence(channel),
 ): DvripArchiveCatalog {
     val result = DvripArchiveCatalog(day)
-    var seq = startSequence(channel)
+    var seq = first
     val pages = listOf(day, day.minusDays(1)).flatMap { date -> listOf(date to "h264", date to "h265") }
     try {
         for ((date, codec) in pages) {

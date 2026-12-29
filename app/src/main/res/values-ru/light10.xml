@@ -1,0 +1,11 @@
+<resources>
+    <string name="quick_light_title">Белая подсветка</string>
+    <string name="quick_light_enabled">По данным камеры подсветка включена. Можно выключить её без смены ночного режима.</string>
+    <string name="quick_light_disabled">По данным камеры подсветка выключена. Можно включить её без смены ночного режима.</string>
+    <string name="quick_light_on">Включить</string>
+    <string name="quick_light_off">Выключить</string>
+    <string name="quick_light_modes">Режим</string>
+    <string name="quick_light_change_mode">Изменить режим</string>
+    <string name="quick_light_now_off">Камера подтвердила выключение подсветки.</string>
+    <string name="quick_light_now_on">Камера подтвердила включение подсветки.</string>
+</resources>

@@ -50,7 +50,8 @@ internal class OnvifMediaClient
         private val user: String,
         private val password: String,
         expectedNetwork: Network? = null,
-        private val tcp: Tcp = Tcp { ctx, network, peer -> CameraReachability.socket(ctx, network, peer) },
+        private val tcp: Tcp? = null,
+        private val cameraId: String? = null,
     ) : AutoCloseable {
         fun interface Tcp {
             @Throws(IOException::class)
@@ -73,6 +74,20 @@ internal class OnvifMediaClient
         private var options: ByteArray? = null
         private var defaultVelocity = false
         private var presets = emptyList<Preset>()
+        private val movement = OnvifPtz()
+        private var presetRead = false
+
+        val speeds get() = movement.choices
+        val speed get() = movement.speed
+        val allowNewPreset get() = presetRead && PtzBookmarks.hasRoom(presets)
+
+        @Synchronized
+        fun setSpeed(speed: PanSpeed): Boolean {
+            if (closed) return false
+            if (holdArmed || holdInFlight || pulse != null) return false
+            return movement.select(speed)
+        }
+
         private var holdArmed = false
         private var holdInFlight = false
 
@@ -86,6 +101,9 @@ internal class OnvifMediaClient
 
         @Volatile private var pulseCancelled = false
 
+        /** Check freshness after the socket connects and just before a local tracking step is written. */
+        @Volatile var allowRelativeMove: (() -> Boolean)? = null
+
         init {
             if (!OnvifMediaCodec.credential(user) ||
                 !OnvifMediaCodec.credential(password)
@@ -94,13 +112,13 @@ internal class OnvifMediaClient
             }
             if (user.isEmpty() && password.isNotEmpty()) throw IOException("Invalid camera")
             if (OnvifDiscoveryCodec.endpoint(device, peer) == null) throw IOException("Invalid camera")
-            val lan = CameraLan.available(context, peer)
+            val lan = CameraLan.endpoint(context, peer, cameraId)
             if (expectedNetwork != null &&
                 expectedNetwork != lan.network
             ) {
                 throw DiscoveryFailure(R.string.discovery_changed)
             }
-            transport = OnvifConnection(this.context, peer, lan, tcp)
+            transport = OnvifConnection(this.context, peer, lan, tcp, cameraId)
         }
 
         private fun service(motor: Boolean): String =
@@ -167,6 +185,8 @@ internal class OnvifMediaClient
             manualPtz = false
             timedOutProfile = null
             presets = emptyList()
+            presetRead = false
+            movement.configure(null, false)
         }
 
         /** Fetch only the PTZ service. Never test motion or guess another lens during preparation. */
@@ -186,6 +206,7 @@ internal class OnvifMediaClient
             }
             profileToken = token
             manualPtz = true
+            movement.configure(null, true)
         }
 
         fun manualPtz() = manualPtz
@@ -200,14 +221,19 @@ internal class OnvifMediaClient
             ptz = OnvifMediaCodec.manualPtzEndpoint(device, peer) ?: throw OnvifFailure.Unsupported()
             profileToken = token
             manualPtz = true
+            movement.configure(null, true)
         }
 
         @Throws(Exception::class)
-        fun preparePtz(token: String) {
+        @JvmOverloads
+        fun preparePtz(
+            token: String,
+            expectedSource: String = "",
+        ) {
             resetPtz()
             if (!OnvifMediaCodec.token(token)) throw IOException("Invalid profile")
             val selected =
-                OnvifMediaCodec.controlProfile(profiles(), token)
+                OnvifPtz.selectedProfile(profiles(), token, expectedSource)
                     ?: throw OnvifFailure(R.string.ptz_missing_config)
             val endpoint = service(true)
             ptz = endpoint
@@ -221,12 +247,13 @@ internal class OnvifMediaClient
                         null
                     }
                 }
+            describe(R.string.ptz_options_error) { movement.configure(options, defaultVelocity) }
             presets = loadPresets(endpoint)
         }
 
         private fun loadPresets(endpoint: String): List<Preset> =
             try {
-                OnvifMediaCodec.presets(call(endpoint, Operation.PRESETS, profileToken))
+                OnvifMediaCodec.presets(call(endpoint, Operation.PRESETS, profileToken)).also { presetRead = true }
             } catch (changed: DiscoveryFailure) {
                 throw changed
             } catch (denied: CameraAccessDenied) {
@@ -239,16 +266,38 @@ internal class OnvifMediaClient
         fun supports(step: Step): Boolean =
             try {
                 val limits = options
-                when {
-                    step != Step.PULSE -> limits != null && OnvifMediaCodec.relativeSupported(limits, step)
-                    limits == null -> defaultVelocity || manualPtz
-                    else -> OnvifMediaCodec.holdSupported(limits) || OnvifMediaCodec.pulseSupported(limits)
+                if (step == Step.PULSE) {
+                    movement.operation != null
+                } else {
+                    limits != null && OnvifMediaCodec.relativeSupported(limits, step)
                 }
             } catch (_: Exception) {
                 false
             }
 
         fun presets(): List<Preset> = ArrayList(presets)
+
+        @Throws(Exception::class)
+        fun createPreset(name: String) {
+            val endpoint = ptz ?: throw OnvifFailure.Unsupported()
+            val token = profileToken ?: throw OnvifFailure.Unsupported()
+            if (!allowNewPreset || !PtzBookmarks.canCreate(presets, name)) throw OnvifFailure.Unsupported()
+            // On an uncertain answer force a fresh reload before another explicit save.
+            presetRead = false
+            presets =
+                describe(R.string.ptz_preset_uncertain) {
+                    PtzBookmarks.create(
+                        name,
+                        read = { OnvifMediaCodec.presets(call(endpoint, Operation.PRESETS, token), strict = true) },
+                        write = {
+                            OnvifMediaCodec.createdPreset(
+                                call(endpoint, Operation.NEW_PRESET, token, preset = it),
+                            )
+                        },
+                    )
+                }
+            presetRead = true
+        }
 
         @Throws(Exception::class)
         fun move(
@@ -263,7 +312,7 @@ internal class OnvifMediaClient
                 return
             }
             val limits = options
-            if (limits != null && !OnvifMediaCodec.pulseSupported(limits)) throw OnvifFailure.Unsupported()
+            if (limits != null && !OnvifMediaCodec.pulseSupported(limits, speed)) throw OnvifFailure.Unsupported()
             continuous(direction, Operation.PULSE, SHORT_PULSE_MS)
         }
 
@@ -280,35 +329,41 @@ internal class OnvifMediaClient
         private class CancelledHold : IOException()
 
         @Throws(Exception::class)
-        fun hold(direction: Direction?) {
+        fun hold(direction: Direction?): Boolean {
             synchronized(this) {
                 val cancelled = closed || pulseCancelled
-                if (cancelled || !holdArmed || holdInFlight) return
+                if (cancelled || !holdArmed || holdInFlight) return false
                 holdArmed = false
                 holdInFlight = true
             }
-            try {
+            return try {
                 if (ptz == null || profileToken == null || direction == null) throw IOException("PTZ unavailable")
                 moveWhileHeld(direction)
                 // Both the move and the independent Stop were acknowledged.
                 defaultVelocity = true
                 manualPtz = false
+                true
             } catch (_: CancelledHold) {
                 // Finger lifted during connection. Nothing was sent.
+                false
             } finally {
                 synchronized(this) { holdInFlight = false }
             }
         }
 
         private fun moveWhileHeld(direction: Direction) {
-            val limits = options
-            if (limits != null && !OnvifMediaCodec.holdSupported(limits)) {
-                if (!OnvifMediaCodec.pulseSupported(limits)) throw OnvifFailure.Unsupported()
-                continuous(direction, Operation.PULSE, SECOND_MS)
-            } else {
-                if (limits == null && !defaultVelocity && !manualPtz) throw OnvifFailure.Unsupported()
-                continuous(direction, Operation.HOLD, PtzPulse.HOLD_SECONDS * SECOND_MS)
+            when (movement.operation) {
+                Operation.PULSE -> continuous(direction, Operation.PULSE, SECOND_MS)
+                Operation.HOLD -> continuous(direction, Operation.HOLD, PtzPulse.HOLD_SECONDS * SECOND_MS)
+                else -> throw OnvifFailure.Unsupported()
             }
+        }
+
+        /** A patrol can be cancelled while a GotoPreset reply is pending or the panel is closing. */
+        fun stopPatrol() {
+            val endpoint = ptz ?: return
+            val token = profileToken ?: return
+            independentStop(endpoint, token)
         }
 
         private fun independentStop(
@@ -316,7 +371,7 @@ internal class OnvifMediaClient
             token: String,
         ) {
             val target = OnvifDiscovery.Result(host, device)
-            OnvifMediaClient(context, target, user, password, transport.network, tcp).use { halt ->
+            OnvifMediaClient(context, target, user, password, transport.network, tcp, cameraId).use { halt ->
                 if (transport.handle != halt.transport.handle) throw DiscoveryFailure(R.string.discovery_changed)
                 halt.ptz = endpoint
                 halt.profileToken = token
@@ -391,6 +446,11 @@ internal class OnvifMediaClient
             OnvifMediaCodec.acknowledged(call(endpoint, Operation.STOP, profileToken), Operation.STOP)
         }
 
+        private fun checkDispatch(op: Operation) {
+            if (op.continuous() && pulseCancelled) throw CancelledHold()
+            if (op == Operation.RELATIVE && allowRelativeMove?.invoke() == false) throw IOException("Frame expired")
+        }
+
         private fun call(
             endpoint: String,
             op: Operation,
@@ -402,7 +462,7 @@ internal class OnvifMediaClient
             transport.checkLan()
             if (OnvifDiscoveryCodec.endpoint(endpoint, peer) == null) throw IOException("Network or endpoint denied")
             val uri = URI.create(endpoint)
-            val body = OnvifMediaCodec.request(op, token, user, password, preset, direction, step)
+            val body = OnvifMediaCodec.request(op, token, user, password, preset, direction, step, speed)
             return transport.exchange(uri) { connection, port ->
                 val output = connection.getOutputStream()
                 val action = OnvifMediaCodec.action(op)
@@ -412,7 +472,7 @@ internal class OnvifMediaClient
                         "SOAPAction: \"$action\"\r\nContent-Length: ${body.size}\r\n$CLOSE_HEADERS"
                 // Small embedded servers may expect a complete request in one write.
                 val packet = header.toByteArray(Charsets.US_ASCII) + body
-                if (op.continuous() && pulseCancelled) throw CancelledHold()
+                checkDispatch(op)
                 try {
                     output.write(packet)
                     output.flush()
@@ -431,12 +491,13 @@ internal class OnvifMediaClient
         }
     }
 
-/** Direct LAN only. Validate the selected transport before and after each exchange. */
+/** Validate the selected transport before and after each exchange. */
 private class OnvifConnection(
     private val context: Context,
     private val peer: InetAddress,
     lan: CameraLan,
-    private val tcp: OnvifMediaClient.Tcp,
+    private val tcp: OnvifMediaClient.Tcp?,
+    private val cameraId: String?,
 ) : AutoCloseable {
     val network: Network = lan.network
     val handle = lan.handle()
@@ -446,7 +507,7 @@ private class OnvifConnection(
     @Volatile private var closed = false
 
     fun checkLan() {
-        if (closed || CameraLan.available(context, peer).handle() != handle) {
+        if (closed || CameraLan.endpoint(context, peer, cameraId).handle() != handle) {
             throw DiscoveryFailure(R.string.discovery_changed)
         }
     }
@@ -484,12 +545,21 @@ private class OnvifConnection(
             } else {
                 HTTP_PORT
             }
-        val raw = describe(R.string.onvif_connect) { tcp.open(context, network, peer).also(::own) }
+        val raw =
+            describe(R.string.onvif_connect) {
+                (
+                    tcp?.open(
+                        context,
+                        network,
+                        peer,
+                    ) ?: CameraReachability.socket(context, network, peer, cameraId)
+                ).also(::own)
+            }
         val timeout = Runnable { discard(raw) }
         main.postDelayed(timeout, TOTAL_MS)
         try {
             describe(R.string.onvif_connect) {
-                CameraReachability.connect(context, network, raw, peer, port, CONNECT_MS)
+                CameraReachability.connect(context, network, raw, peer, port, CONNECT_MS, cameraId)
                 raw.soTimeout = READ_MS
             }
             val connection = if (tls) secure(raw, uri.host, port) else raw

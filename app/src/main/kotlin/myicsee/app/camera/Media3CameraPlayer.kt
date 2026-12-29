@@ -25,17 +25,18 @@ internal class Media3CameraPlayer(
     private var playerListener: Player.Listener? = null
     private var used = false
     private var closed = false
-    private val session = VideoSessionMetrics(SystemClock.elapsedRealtime())
+    private var session = VideoSessionMetrics(SystemClock.elapsedRealtime())
 
     override fun metrics() = session.snapshot()
 
     override fun start(listener: CameraPlayer.Listener) {
         check(!used && !closed)
         used = true
+        session = VideoSessionMetrics(SystemClock.elapsedRealtime())
         var configured = false
         try {
             requireNotNull(CameraStreamPolicy.playbackUri(profile))
-            val current = Media3LiveFactory.player(context, 1, true)
+            val current = Media3LiveFactory.player(context, 1, true, HomeVpn.selected(context, profile.id))
             player = current
             current.setVideoTextureView(texture)
             current.volume = 0f

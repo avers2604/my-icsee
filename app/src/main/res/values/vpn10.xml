@@ -1,0 +1,13 @@
+<resources>
+    <string name="home_vpn_name">Home VPN</string>
+    <string name="home_vpn_badge">VPN only</string>
+    <string name="home_vpn_inactive">Connect to your home VPN on this phone, then tap Check.</string>
+    <string name="home_vpn_route">Route found. Confirm this is your own trusted home VPN. Open live view to check video.</string>
+    <string name="home_vpn_missing">VPN is on, but a specific route to the camera subnet is missing. A default internet route is insufficient.</string>
+    <string name="home_vpn_help">For remote viewing, configure a VPN on your home router or another home device with a route to the camera network.\n\nAfter confirmation this camera will use only this tunnel. Confirm again after a VPN change or app restart. Local discovery does not require this mode.</string>
+    <string name="home_vpn_local">Return to local network</string>
+    <string name="home_vpn_refresh">Check</string>
+    <string name="home_vpn_confirm">Trust this VPN</string>
+    <string name="home_vpn_failed">The network changed or the setting could not be saved. Check your connection.</string>
+    <string name="home_vpn_lost">Home VPN disconnected or needs confirmation. Open the camera menu → Home VPN to select a connection.</string>
+</resources>

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraEventStore
@@ -70,6 +71,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private const val ARCHIVE_STATUS_MS = 1000L
 private const val ARROW_SIZE = 18
 private const val MARKER_SIZE = 36
 private const val MARKER_OFFSET = 14
@@ -495,7 +497,14 @@ private fun EventArchive(
     dismiss: () -> Unit,
     open: () -> Unit,
 ) {
-    val blocked = CameraObservationService.activeCameraId != null
+    fun conflict() = CameraObservationService.blocksArchive(row.camera.id, row.camera.host)
+    var blocked by remember(row.camera) { mutableStateOf(conflict()) }
+    LaunchedEffect(row.camera) {
+        while (true) {
+            delay(ARCHIVE_STATUS_MS)
+            blocked = conflict()
+        }
+    }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.feed_archive, day)) },

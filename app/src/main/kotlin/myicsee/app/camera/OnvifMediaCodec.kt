@@ -68,6 +68,7 @@ internal object OnvifMediaCodec {
         PTZ_CAPABILITIES("$DEVICE/GetCapabilities"),
         OPTIONS("$PTZ/GetConfigurationOptions"),
         PRESETS("$PTZ/GetPresets"),
+        NEW_PRESET("$PTZ/SetPreset"),
         GOTO("$PTZ/GotoPreset"),
         RELATIVE("$PTZ/RelativeMove"),
         PULSE("$PTZ/ContinuousMove"),
@@ -153,11 +154,13 @@ internal object OnvifMediaCodec {
         preset: String? = null,
         direction: Direction? = null,
         step: Step? = null,
+        speed: PanSpeed = PanSpeed.NORMAL,
     ): ByteArray {
         if (user == null || password == null) throw IOException("Invalid credentials")
         val missingName = user.isEmpty() && password.isNotEmpty()
         if (!credential(user) || !credential(password) || missingName) throw IOException("Invalid credentials")
-        val body = SoapWriter.body(op, profile, preset, direction, step)
+        val movement = MotorVector(direction, step, speed)
+        val body = SoapWriter.body(op, profile, preset, movement)
         return SoapWriter.envelope(body, user, password)
     }
 
@@ -287,28 +290,55 @@ internal object OnvifMediaCodec {
     fun relativeSupported(
         bytes: ByteArray,
         step: Step,
-    ) = step != Step.PULSE && ptzOptions(bytes).spaceSupported(step, "RelativePanTiltTranslationSpace", GENERIC)
+    ) = step != Step.PULSE && ptzOptions(bytes).spaceSupported(step.value, "RelativePanTiltTranslationSpace", GENERIC)
 
     @JvmStatic
     @Throws(Exception::class)
-    fun pulseSupported(bytes: ByteArray) = ptzOptions(bytes).continuousSupported(1)
+    fun pulseSupported(bytes: ByteArray) = pulseSupported(bytes, PanSpeed.NORMAL)
+
+    fun pulseSupported(
+        bytes: ByteArray,
+        speed: PanSpeed,
+    ) = ptzOptions(bytes).continuousSupported(1, speed)
 
     @JvmStatic
     @Throws(Exception::class)
     fun holdSupported(bytes: ByteArray) = ptzOptions(bytes).continuousSupported(PtzPulse.HOLD_SECONDS)
 
+    fun velocities(bytes: ByteArray): Map<PanSpeed, Operation> {
+        val config = ptzOptions(bytes)
+        return buildMap {
+            for (speed in PanSpeed.entries) {
+                when {
+                    config.continuousSupported(PtzPulse.HOLD_SECONDS, speed) -> put(speed, Operation.HOLD)
+                    config.continuousSupported(1, speed) -> put(speed, Operation.PULSE)
+                }
+            }
+        }
+    }
+
+    fun createdPreset(bytes: ByteArray): String =
+        response(bytes, PTZ, "SetPresetResponse").required(PTZ, "PresetToken").value().takeIf(::token)
+            ?: throw IOException("No preset token")
+
     @JvmStatic
+    @JvmOverloads
     @Throws(Exception::class)
-    fun presets(bytes: ByteArray): List<Preset> {
+    fun presets(
+        bytes: ByteArray,
+        strict: Boolean = false,
+    ): List<Preset> {
         val body = response(bytes, PTZ, "GetPresetsResponse")
         val result = mutableListOf<Preset>()
         val seen = mutableSetOf<String>()
-        for (node in body.children) {
-            node.validId(PTZ, "Preset", seen)?.let { id ->
+        for (node in body.children.filter { it.matches(PTZ, "Preset") }) {
+            val id = node.validId(PTZ, "Preset", seen)
+            if (strict && (id == null || result.size >= MAX_PRESETS)) throw IOException("Ambiguous presets")
+            if (id != null) {
                 val name = node.displayName("Preset ${result.size + 1}")
                 result.add(Preset(id, name))
             }
-            if (result.size >= MAX_PRESETS) break
+            if (!strict && result.size >= MAX_PRESETS) break
         }
         return result
     }
@@ -355,6 +385,12 @@ internal object OnvifMediaCodec {
         return uri
     }
 }
+
+private class MotorVector(
+    val direction: Direction?,
+    val step: Step?,
+    val speed: PanSpeed,
+)
 
 private object SoapWriter {
     private const val NONCE_BYTES = 16
@@ -405,8 +441,7 @@ private object SoapWriter {
         op: Operation,
         profile: String?,
         preset: String?,
-        direction: Direction?,
-        step: Step?,
+        movement: MotorVector,
     ): String =
         when (op) {
             Operation.SERVICES ->
@@ -423,25 +458,28 @@ private object SoapWriter {
                 "<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream>" +
                     "<tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup>" +
                     "<trt:ProfileToken>${checked(profile)}</trt:ProfileToken></trt:GetStreamUri>"
-            else -> ptzBody(op, checked(profile), preset, direction, step)
+            else -> ptzBody(op, checked(profile), preset, movement)
         }
 
     private fun ptzBody(
         op: Operation,
         profile: String,
         preset: String?,
-        direction: Direction?,
-        step: Step?,
+        movement: MotorVector,
     ): String {
         val field = "<tptz:ProfileToken>$profile</tptz:ProfileToken>"
         return when (op) {
             Operation.PRESETS -> "<tptz:GetPresets>$field</tptz:GetPresets>"
+            Operation.NEW_PRESET -> {
+                if (preset == null || !PtzBookmarks.validName(preset)) throw IOException("Invalid name")
+                "<tptz:SetPreset>$field<tptz:PresetName>${esc(preset)}</tptz:PresetName></tptz:SetPreset>"
+            }
             Operation.GOTO ->
                 "<tptz:GotoPreset>$field<tptz:PresetToken>${checked(preset, "preset")}" +
                     "</tptz:PresetToken></tptz:GotoPreset>"
             Operation.STOP ->
                 "<tptz:Stop>$field<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom></tptz:Stop>"
-            Operation.RELATIVE, Operation.PULSE, Operation.HOLD -> move(op, field, direction, step)
+            Operation.RELATIVE, Operation.PULSE, Operation.HOLD -> move(op, field, movement)
             else -> throw IOException("Unsupported operation")
         }
     }
@@ -449,22 +487,24 @@ private object SoapWriter {
     private fun move(
         op: Operation,
         field: String,
-        direction: Direction?,
-        step: Step?,
+        movement: MotorVector,
     ): String {
+        val direction = movement.direction
+        val step = movement.step
         if (direction == null || step == null || op.continuous() != (step == Step.PULSE)) {
             throw IOException("Invalid move")
         }
+        val magnitude = if (op.continuous()) movement.speed.magnitude else step.value
         val x =
             when (direction) {
-                Direction.LEFT -> -step.value
-                Direction.RIGHT -> step.value
+                Direction.LEFT -> -magnitude
+                Direction.RIGHT -> magnitude
                 else -> 0.0
             }
         val y =
             when (direction) {
-                Direction.DOWN -> -step.value
-                Direction.UP -> step.value
+                Direction.DOWN -> -magnitude
+                Direction.UP -> magnitude
                 else -> 0.0
             }
         val vector = "<tt:PanTilt x=\"$x\" y=\"$y\""
@@ -671,7 +711,10 @@ private fun SoapNode.profile(
 private fun ptzOptions(bytes: ByteArray) =
     response(bytes, PTZ, "GetConfigurationOptionsResponse").required(PTZ, "PTZConfigurationOptions")
 
-private fun SoapNode.continuousSupported(seconds: Int): Boolean {
+private fun SoapNode.continuousSupported(
+    seconds: Int,
+    speed: PanSpeed = PanSpeed.NORMAL,
+): Boolean {
     val timeout = child(TT, "PTZTimeout")
     if (timeout != null) {
         val min = Duration.parse(timeout.required(TT, "Min").value())
@@ -679,7 +722,7 @@ private fun SoapNode.continuousSupported(seconds: Int): Boolean {
         val requested = Duration.ofSeconds(seconds.toLong())
         if (min.isNegative || requested < min || requested > max) return false
     }
-    return spaceSupported(Step.PULSE, "ContinuousPanTiltVelocitySpace", VELOCITY)
+    return spaceSupported(speed.magnitude, "ContinuousPanTiltVelocitySpace", VELOCITY)
 }
 
 // Published examples use SpaceURI / Xrange while the schema uses URI / XRange.
@@ -701,7 +744,7 @@ private fun SoapNode.rangeCovers(value: Double): Boolean {
 }
 
 private fun SoapNode.spaceSupported(
-    step: Step,
+    magnitude: Double,
     kind: String,
     uri: String,
 ): Boolean =
@@ -710,5 +753,5 @@ private fun SoapNode.spaceSupported(
         if (space.spaceField("URI", "SpaceURI")?.value() != uri) return@any false
         val x = space.spaceField("XRange", "Xrange")
         val y = space.spaceField("YRange", "Yrange")
-        x?.rangeCovers(step.value) == true && y?.rangeCovers(step.value) == true
+        x?.rangeCovers(magnitude) == true && y?.rangeCovers(magnitude) == true
     }

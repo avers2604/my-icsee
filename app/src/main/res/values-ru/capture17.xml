@@ -1,0 +1,13 @@
+<resources>
+    <string name="capture_photo">Снимок</string>
+    <string name="capture_video">Запись</string>
+    <string name="capture_stop">Остановить запись</string>
+    <string name="capture_start">Идёт запись без звука, до 60 секунд</string>
+    <string name="capture_wait">Сохраняем предыдущую запись</string>
+    <string name="capture_unavailable">Дождитесь изображения с камеры</string>
+    <string name="capture_photo_ok">Снимок сохранён в Pictures/My iCSee</string>
+    <string name="capture_video_ok">Видео сохранено в Movies/My iCSee</string>
+    <string name="capture_photo_failed">Не удалось сохранить снимок. Проверьте эфир и свободное место.</string>
+    <string name="capture_video_failed">Не удалось сохранить видео. Проверьте эфир, поддержку записи H.264 и свободное место.</string>
+    <string name="capture_short">Видео не сохранено. Запишите хотя бы одну секунду.</string>
+</resources>

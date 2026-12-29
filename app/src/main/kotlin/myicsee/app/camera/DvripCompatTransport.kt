@@ -33,7 +33,14 @@ internal class DvripCompatTransport private constructor(
         val seq = b.getInt(SEQUENCE_OFFSET)
         val id = b.getShort(COMMAND_OFFSET).toInt() and WORD_MASK
         val len = b.getInt(LENGTH_OFFSET)
-        val maxSequence = if (id == DvripLightingWire.PTZ) DvripLightingWire.MAX_PTZ_SEQUENCE else MAX_SEQUENCE
+        val maxSequence =
+            when (id) {
+                DvripLightingWire.PTZ -> DvripLightingWire.MAX_PTZ_SEQUENCE
+                DvripLightingWire.READ -> PersonTracking.LAST_READ
+                DvripLightingWire.WRITE -> PersonTracking.LAST_WRITE
+                DvripLightingWire.ABILITY -> DvripLightSession.Step.QUICK.count + 1
+                else -> MAX_SEQUENCE
+            }
         if (session != sid ||
             seq !in 1..maxSequence ||
             len != logical.size - HEADER_SIZE

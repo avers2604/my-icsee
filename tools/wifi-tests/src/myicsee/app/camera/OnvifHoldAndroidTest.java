@@ -191,10 +191,21 @@ public class OnvifHoldAndroidTest {
             camera.prepareLivePtz("main");
             camera.armHold();
             duringConnect = camera::endHold;
-            camera.hold(OnvifMediaCodec.Direction.DOWN);
+            assertFalse(camera.hold(OnvifMediaCodec.Direction.DOWN));
             assertEquals(1, requests.size());
             assertEquals(1, moving.getCount());
             assertEquals(1, stopped.getCount());
         }
+    }
+
+    @Test public void patrolStopUsesTheSameProfileAndRouteEvenAfterPanelCloses() throws Exception {
+        OnvifMediaClient camera = simulated(CAPS, STOP);
+        camera.prepareLivePtz("motor-2");
+        camera.close();
+        camera.stopPatrol();
+        assertEquals(2, requests.size());
+        assertTrue(requests.get(1).contains("<tptz:Stop>"));
+        assertTrue(requests.get(1).contains("<tptz:ProfileToken>motor-2"));
+        assertTrue(requests.get(1).startsWith("POST /onvif/motor "));
     }
 }

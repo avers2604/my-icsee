@@ -1,0 +1,14 @@
+<resources>
+    <string name="session_choose">Сеанс открыт на %1$d с. Подтвердите действие, чтобы продолжить без повторного входа.</string>
+    <string name="session_expired">Время подтверждения истекло. Сеанс закрыт, команда не отправлена. Откройте раздел ещё раз.</string>
+    <string name="session_light_channels">Камера не подтвердила единственный канал. Подсветка доступна только для чтения.</string>
+    <string name="session_control_busy">Выполняется запрос к камере. Дождитесь ответа или закройте окно запроса.</string>
+    <string name="session_light_busy">Сейчас открыта подсветка. Завершите изменение или закройте окно подсветки.</string>
+    <string name="session_turn_busy">Камера занята поворотом. Закройте пульт и дождитесь завершения остановки.</string>
+    <string name="session_archive_busy">Камера работает с архивом. Закройте архив или дождитесь окончания операции.</string>
+    <string name="session_voice_busy">Микрофон занимает канал управления. Завершите разговор.</string>
+    <string name="session_events_busy">Идёт наблюдение за событиями. Остановите его на экране «События».</string>
+    <string name="session_tracking_busy">Сейчас открыто управление слежением. Завершите изменение или закройте «ИИ камеры».</string>
+    <string name="session_tracking_new">Сеанс завершён. Открыть новый сеанс и прочитать настройки</string>
+    <string name="session_tracking_expired">Ожидание завершено. Последняя команда не отправлена.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="events_bg_other">Another camera is being monitored</string>
+    <string name="events_bg_blocking">Background observation is using this camera. Stop it from the notification or Events, then try again.</string>
+</resources>

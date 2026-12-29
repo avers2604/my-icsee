@@ -3,6 +3,7 @@ package myicsee.app.camera
 import android.net.Network
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Rational
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
@@ -44,15 +45,26 @@ internal class LiveCameraStream(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val deadline = Runnable { callbacks.failed(this, R.string.camera_preview_timeout) }
+    private var lastReport: LivePlaybackReport? = null
+    var lastFailure: Int? = null
+        private set
+    var compatible = false
     private var frame: CameraVideoFrame? = null
     private var player: ExoPlayer? = null
-    private var events: Player.Listener? = null
+    private var events: Listener? = null
+    private var stats: LivePlaybackStats? = null
+    var videoClock =
+        java.util.concurrent.atomic
+            .AtomicLong(-1L)
+        private set
+    var ready = false
+        private set
     var rendered = false
         private set
     val playing get() = player != null
     var quality: CameraProfile? = null
 
+    @Suppress("TooGenericExceptionCaught") // Platform players may throw vendor-specific RuntimeExceptions during setup.
     fun open(
         target: CameraVideoFrame,
         profile: CameraProfile,
@@ -60,81 +72,168 @@ internal class LiveCameraStream(
         dual: Boolean,
     ) {
         if (playing) return
+        clearFailure()
         val error =
             when {
                 CameraStreamPolicy.playbackUri(profile) == null -> R.string.camera_preview_credentials
-                CameraReachability.network(target.context, profile) != route -> R.string.camera_preview_network
+                CameraReachability.network(target.context, profile) != route ->
+                    if (HomeVpn.selected(target.context, profile.id)) {
+                        R.string.home_vpn_lost
+                    } else {
+                        R.string.camera_preview_network
+                    }
                 else -> null
             }
         if (error != null) {
-            callbacks.failed(this, error)
+            fail(error)
             return
         }
         try {
+            videoClock =
+                java.util.concurrent.atomic
+                    .AtomicLong(-1L)
             frame = target
-            val current = Media3LiveFactory.player(target.context, if (dual) 2 else 1, false)
+            val context = target.context
+            stats = LivePlaybackStats(SystemClock.elapsedRealtime(), phoneCharge(context), compatible)
+            val current =
+                Media3LiveFactory.player(
+                    context,
+                    if (dual) 2 else 1,
+                    card = false,
+                    remote = HomeVpn.selected(context, profile.id),
+                    stats = stats,
+                )
             player = current
-            current.setVideoSurfaceView(target.surface)
+            bindOutput(current, target)
             current.volume = 0f
             configureTracks(current, false)
-            events = Listener(current).also { current.addListener(it) }
+            val listener = Listener(current)
+            events = listener
+            current.addListener(listener)
             if (player === current) {
-                current.setMediaSource(Media3LiveFactory.source(target.context, route, profile))
+                current.setMediaSource(Media3LiveFactory.source(target.context, route, profile, stats))
             }
             if (player === current) {
-                waitForFrame(CONNECT_MS)
+                listener.waitForFrame(if (compatible) COMPATIBLE_CONNECT_MS else CONNECT_MS)
+                val clock = videoClock
+                current.setVideoFrameMetadataListener { _, _, _, _ -> clock.set(SystemClock.elapsedRealtime()) }
                 current.prepare()
             }
             if (player === current) current.play()
-        } catch (_: RuntimeException) {
-            callbacks.failed(this, R.string.camera_preview_failed)
+        } catch (failure: RuntimeException) {
+            fail(LiveFailure.exception(failure))
         }
     }
 
-    private fun waitForFrame(delay: Long) {
-        main.removeCallbacks(deadline)
-        main.postDelayed(deadline, delay)
-        callbacks.buffering(this)
+    fun clearFailure() {
+        lastFailure = null
+        lastReport = null
     }
 
-    private fun ready() {
-        main.removeCallbacks(deadline)
-        callbacks.streaming(this)
+    private fun fail(
+        @StringRes message: Int,
+    ) {
+        if (lastFailure != null) return
+        lastFailure = message
+        events?.let { main.removeCallbacks(it) }
+        lastReport = diagnostics()?.copy(finished = true)
+        callbacks.failed(this, message)
+    }
+
+    fun diagnostics(): LivePlaybackReport? =
+        lastReport ?: stats?.let { metric ->
+            val buffered = runCatching { player?.totalBufferedDuration }.getOrNull() ?: 0L
+            metric.snapshot(SystemClock.elapsedRealtime(), buffered, frame?.context?.let(::phoneCharge))
+        }
+
+    val videoFormat get() = player?.videoFormat
+
+    private fun bindOutput(
+        current: ExoPlayer,
+        target: CameraVideoFrame,
+    ) {
+        val texture = target.texture
+        if (texture != null) current.setVideoTextureView(texture) else current.setVideoSurfaceView(target.surface)
+    }
+
+    fun selectRegion(
+        target: CameraVideoFrame,
+        next: FrameRegion,
+    ) {
+        val previous = target.videoOutput
+        target.selectRegion(next)
+        val current = player
+        if (current != null && target === frame && target.videoOutput !== previous) {
+            bindOutput(current, target)
+        }
     }
 
     private inner class Listener(
         private val current: ExoPlayer,
-    ) : Player.Listener {
+    ) : Player.Listener,
+        Runnable {
+        private var issue: Int? = null
+        private val active get() = player === current && lastFailure == null
+
+        fun waitForFrame(delay: Long) {
+            main.removeCallbacks(this)
+            main.postDelayed(this, delay)
+            this@LiveCameraStream.ready = false
+            stats?.buffering()
+            callbacks.buffering(this@LiveCameraStream)
+        }
+
+        // Media3 can signal ENDED when the final RTP reader times out. Don't infer a login failure.
+        private fun stopped(ended: Boolean) {
+            val failure = current.playerError?.let(LiveFailure::exception)
+            fail(failure ?: LiveFailure.stopped(ended, rendered, issue, compatible))
+        }
+
+        override fun run() {
+            if (active) stopped(ended = false)
+        }
+
+        private fun ready() {
+            main.removeCallbacks(this)
+            this@LiveCameraStream.ready = true
+            stats?.ready()
+            callbacks.streaming(this@LiveCameraStream)
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
-            if (player === current && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
+            if (!active) return
+            // Wait for a terminal event, not an intermediate empty or audio-only track update.
+            if (!tracks.isEmpty) issue = LiveFailure.videoIssue(tracks)
+            if (!tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
                 callbacks.audioUnavailable(this@LiveCameraStream)
             }
         }
 
         override fun onRenderedFirstFrame() {
-            if (player !== current) return
+            if (!active) return
+            stats?.firstFrame(SystemClock.elapsedRealtime())
             rendered = true
             ready()
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (player === current) {
+            if (active) {
                 frame?.videoSize(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio)
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (player !== current) return
+            if (!active) return
             when (playbackState) {
                 Player.STATE_IDLE -> Unit
-                Player.STATE_ENDED -> callbacks.failed(this@LiveCameraStream, R.string.camera_preview_failed)
+                Player.STATE_ENDED -> stopped(ended = true)
                 Player.STATE_BUFFERING -> if (rendered) waitForFrame(if (index == 0) REBUFFER_MS else CONNECT_MS)
                 Player.STATE_READY -> if (rendered) ready()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (player === current) callbacks.failed(this@LiveCameraStream, R.string.camera_preview_failed)
+            if (active) fail(LiveFailure.exception(error))
         }
     }
 
@@ -168,7 +267,8 @@ internal class LiveCameraStream(
     fun pipRatio(): Rational {
         val size = player?.videoSize
         if (size != null && size.width > 0 && size.height > 0) {
-            val aspect = size.width.toDouble() * size.pixelWidthHeightRatio / size.height
+            val full = size.width.toDouble() * size.pixelWidthHeightRatio / size.height
+            val aspect = frame?.region?.aspect(full) ?: full
             if (aspect in 1 / MAX_PIP_ASPECT..MAX_PIP_ASPECT) {
                 return Rational((aspect * RATIO_SCALE).roundToInt(), RATIO_SCALE)
             }
@@ -177,19 +277,56 @@ internal class LiveCameraStream(
     }
 
     override fun close() {
-        main.removeCallbacks(deadline)
+        events?.let { main.removeCallbacks(it) }
         val old = player
         val target = frame
         val listener = events
         player = null
         rendered = false
+        ready = false
+        videoClock.set(-1L)
         events = null
+        stats = null
         frame = null
         target?.resetAnalysisVideo()
         if (old != null) {
             if (listener != null) runCatching { old.removeListener(listener) }
-            if (target != null) runCatching { old.clearVideoSurfaceView(target.surface) }
+            if (target != null) runCatching { old.clearVideoSurface() }
             runCatching { old.release() }
         }
     }
+}
+
+@OptIn(markerClass = [UnstableApi::class])
+@StringRes
+internal fun livePlaybackFailure(code: Int): Int =
+    when (code) {
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
+        -> R.string.live_decoder_busy
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+        -> R.string.live_stream_unsupported
+        else -> R.string.camera_preview_failed
+    }
+
+internal fun LiveCameraStream.indicator(context: android.content.Context): String {
+    val format = videoFormat
+    val size = if (format != null && format.width > 0) "${format.width}×${format.height}" else "RTSP"
+    val codec =
+        when (format?.sampleMimeType) {
+            "video/hevc" -> "H.265"
+            "video/avc" -> "H.264"
+            else -> null
+        }
+    val report = diagnostics()
+    return listOfNotNull(
+        size,
+        codec,
+        report?.firstFrameMs?.let { context.getString(R.string.live_start_ms, it) },
+        report?.let { context.getString(R.string.live_buffer_ms, it.bufferedMs) },
+    ).joinToString("  ·  ")
 }

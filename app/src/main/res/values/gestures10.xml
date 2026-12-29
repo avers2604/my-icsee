@@ -1,0 +1,5 @@
+<resources>
+    <string name="ptz_swipe_hint">Hold an arrow or drag on the video. Release to stop. Up to 3 seconds per gesture.</string>
+    <string name="ptz_drag_active">Release to stop. Maximum 3 seconds.</string>
+    <string name="ptz_swipe_try">Try holding an arrow or dragging on the video. Release to stop. PTZ support is unconfirmed.</string>
+</resources>

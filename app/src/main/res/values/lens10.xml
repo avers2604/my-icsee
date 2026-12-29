@@ -1,0 +1,17 @@
+<resources>
+    <string name="frame_title">Lens layout</string>
+    <string name="frame_hint">For two views in one stream, choose their layout. Enlarging part of the picture does not change the PTZ channel.</string>
+    <string name="frame_whole">Full frame</string>
+    <string name="frame_stacked">One above the other</string>
+    <string name="frame_side_by_side">Side by side</string>
+    <string name="frame_choose">Split frame</string>
+    <string name="frame_all">Full frame</string>
+    <string name="frame_top">Top</string>
+    <string name="frame_bottom">Bottom</string>
+    <string name="frame_left">Left</string>
+    <string name="frame_right">Right</string>
+    <string name="frame_unavailable">Cannot enlarge this area. Select the full frame.</string>
+    <string name="live_lens_only">Show only lens %1$d</string>
+    <string name="live_lens_both">Lens %1$d · show both</string>
+    <string name="live_lens_unavailable">Selected lens unavailable. Choose the other lens or retry.</string>
+</resources>

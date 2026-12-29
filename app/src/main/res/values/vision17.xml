@@ -1,0 +1,20 @@
+<resources>
+    <string name="vision_phone">On-device AI</string>
+    <string name="vision_info">The phone highlights a person after three matching detections. Zones for the selected lens apply. Processing runs locally until you stop, switch views or leave live video.</string>
+    <string name="vision_alerts">Notify me with a cropped picture. The picture appears in notifications for up to 30 seconds. The app does not save it to the gallery.</string>
+    <string name="vision_grant">Allow notifications</string>
+    <string name="vision_follow">Allow the camera to follow a person horizontally for up to 6 small ONVIF steps in one minute. Zones move with the camera. Turn off camera tracking before starting.</string>
+    <string name="vision_no_motor">The outline follows a person. Motor tracking requires a single lens and ONVIF relative steps.</string>
+    <string name="vision_need_frame">Wait for live video and select the whole frame of your lens.</string>
+    <string name="vision_start">Start analysis</string>
+    <string name="vision_loading">Starting AI · Stop</string>
+    <string name="vision_stop">AI · Stop</string>
+    <string name="vision_patrol_stop">Tracking · Stop</string>
+    <string name="vision_error">Could not analyze video. Check device compatibility and restart live video.</string>
+    <string name="vision_person">Person detected</string>
+    <string name="vision_notification">On-device AI · monitoring zone activity</string>
+    <string name="vision_motion_unavailable">Small ONVIF steps unavailable. Start analysis without movement.</string>
+    <string name="vision_motion_ended">Tracking finished. Start on-device AI again to continue.</string>
+    <string name="vision_motion_failed">The camera did not confirm movement. Tracking stopped.</string>
+    <string name="vision_stalled">No fresh frames. On-device AI stopped.</string>
+</resources>

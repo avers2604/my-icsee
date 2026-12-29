@@ -1,0 +1,23 @@
+<resources>
+    <string name="repair_title">Восстановить видео</string>
+    <string name="repair_lens">Восстановить видео · объектив %1$d</string>
+    <string name="repair_profiles">Выбрать поток ONVIF</string>
+    <string name="repair_renew">%1$s · обновить адрес</string>
+    <string name="repair_denied">Камера отклонила запрос ONVIF. Проверьте локальный логин, пароль и права на просмотр.</string>
+    <string name="repair_edit">Путь RTSP и данные входа</string>
+    <string name="repair_change_login">Изменить логин и пароль камеры</string>
+    <string name="repair_endpoint">Камера %1$s · порт %2$d</string>
+    <string name="repair_path">Путь потока, например /1</string>
+    <string name="repair_paths_note">Кнопки подставляют возможные пути XM. Путь /2 может открывать дополнительный поток. Номер объектива определяется камерой.</string>
+    <string name="repair_hint">До проверки эфира сохранённые настройки останутся прежними. Для входа используйте данные самой камеры. Пустые поля подходят только для гостевого доступа.</string>
+    <string name="repair_invalid">Проверьте путь и логин. Пароль укажите в отдельном поле вместе с логином.</string>
+    <string name="repair_try">Открыть эфир</string>
+    <string name="repair_compatibility">Открыть в режиме совместимости</string>
+    <string name="repair_standard">Открыть в обычном режиме</string>
+    <string name="repair_compat_hint">В режиме совместимости плеер дольше ждёт первый кадр и увеличивает буфер. Режим действует до закрытия просмотра.</string>
+    <string name="repair_reset">Вернуть сохранённый поток</string>
+    <string name="repair_save">Сохранить этот поток</string>
+    <string name="repair_saved">Поток сохранён в карточке камеры</string>
+    <string name="repair_save_failed">Не удалось сохранить поток. Откройте камеру заново.</string>
+    <string name="repair_last">Последняя ошибка видео\n%1$s</string>
+</resources>

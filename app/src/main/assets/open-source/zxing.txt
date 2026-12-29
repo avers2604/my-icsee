@@ -1,0 +1,5 @@
+ZXing Core 3.5.3
+Copyright ZXing authors
+https://github.com/zxing/zxing/tree/zxing-3.5.3
+Distributed under the Apache License, Version 2.0 (see Apache-2.0.txt).
+Used for decoding QR codes in images selected on this device.
