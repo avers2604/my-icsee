@@ -62,7 +62,11 @@ internal class CameraDiagnosticsDialog(
         playback?.let { report ->
             form.addView(TextView(activity).apply { text = report.describe(activity) })
         }
+        form.addView(TextView(activity).apply {
+            text = CameraVault.controlAccess(activity, camera).description(activity, camera, classicOnly = true)
+        })
         form.addView(TextView(activity).apply { setText(R.string.diag_notice) })
+        form.addView(TextView(activity).apply { setText(R.string.access23_help) })
         for (group in groups) {
             form.addView(
                 Button(activity).apply {

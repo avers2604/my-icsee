@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import myicsee.app.camera.CardPreviewView
+import myicsee.app.camera.CameraShortcut
 import myicsee.app.camera.CloudRouter
 import myicsee.app.camera.HomeVpn
 import myicsee.app.camera.PairedRoutes
@@ -97,6 +98,7 @@ internal data class CardActions(
     val cancel: () -> Unit,
     val open: () -> Unit,
     val archive: () -> Unit,
+    val shortcut: (CameraShortcut) -> Unit,
     val pin: () -> Unit,
     val diagnose: () -> Unit,
     val rename: () -> Unit,

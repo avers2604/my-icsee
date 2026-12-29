@@ -189,6 +189,7 @@ internal fun HomeLiveCard(
                     }
                 }
             }
+            CameraShortcuts(card, playing, act.shortcut, live.editRoute)
         }
     }
 }

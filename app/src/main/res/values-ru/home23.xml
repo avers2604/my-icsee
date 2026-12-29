@@ -1,0 +1,24 @@
+<resources>
+    <string name="quick23_pan">Поворот</string>
+    <string name="quick23_light">Свет</string>
+    <string name="quick23_network">Сеть</string>
+    <string name="quick23_pan_camera">Поворот камеры «%1$s»</string>
+    <string name="quick23_light_camera">Подсветка камеры «%1$s»</string>
+    <string name="quick23_network_camera">Подключение камеры «%1$s»</string>
+    <string name="route23_title">Подключение</string>
+    <string name="route23_local">Локальная сеть</string>
+    <string name="route23_local_note">Выбирайте дома, в сети камеры. Проверьте, что доверяете этой сети.</string>
+    <string name="route23_auto_note">Дома используется локальная сеть, вне дома — подтверждённый VPN. Для настройки нужны оба подключения.</string>
+    <string name="route23_vpn_note">При отключении VPN просмотр остановится. После смены VPN или перезапуска приложения потребуется новое подтверждение.</string>
+    <string name="route23_pair_note">При смене сети или перезапуске приложения подтвердите подключения заново.</string>
+    <string name="route23_vpn_settings">Настройки VPN</string>
+    <string name="route23_vpn_unavailable">Откройте настройки VPN на телефоне.</string>
+    <string name="route23_check">Обновить состояние сети</string>
+    <string name="route23_wifi_ready">Локальная сеть доступна</string>
+    <string name="route23_wifi_missing">Нет прямого маршрута к камере в локальной сети</string>
+    <string name="route23_vpn_ready">VPN ведёт в сеть камеры</string>
+    <string name="route23_vpn_missing">Нет маршрута к камере через VPN</string>
+    <string name="route23_vpn_off">VPN не подключён</string>
+    <string name="route23_confirm_local">Выбрать локальную сеть</string>
+    <string name="route23_confirmed">Выбрано сейчас</string>
+</resources>

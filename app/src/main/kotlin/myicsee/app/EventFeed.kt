@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -216,6 +217,38 @@ internal fun EventFeed.forTab(
     return source.filtered(cameraId, tab.kind, zone)
 }
 
+/** Counts describe the result of changing just that filter. Group episodes before choosing
+ * a date so a person spanning midnight is counted once, on the day the episode began. */
+internal data class EventResults(
+    val rows: Map<LocalDate, List<FeedEntry>>,
+    val byDay: Map<LocalDate, Int>,
+    val byCamera: Map<String, Int>,
+    val unread: Int,
+)
+
+internal fun EventFeed.results(
+    tab: FeedTab,
+    cameraId: String?,
+    day: LocalDate?,
+    zone: ZoneId,
+): EventResults {
+    val allDays = forTab(tab, null, zone)
+    val allCameras = if (day == null) allDays else allDays.filterKeys { it == day }
+    val counts = allCameras.values.asSequence().flatten().groupingBy { it.camera.id }.eachCount()
+    val matching = if (cameraId == null) allDays else allDays.mapValues { (_, rows) ->
+        rows.filter { it.camera.id == cameraId }
+    }
+    val visible = matching.filter { (date, rows) -> rows.isNotEmpty() && (day == null || date == day) }
+    val unread = entries.count {
+        !it.event.reviewed && (cameraId == null || it.camera.id == cameraId) &&
+            (day == null || it.localDay(zone) == day)
+    }
+    // Keep dates with zero matches selectable even when another filter is active.
+    val days = entries.mapTo(mutableSetOf()) { it.localDay(zone) }
+    if (day != null) days.add(day)
+    return EventResults(visible, days.sortedDescending().associateWith { matching[it].orEmpty().size }, counts, unread)
+}
+
 /** A different camera, channel or edge at the same instant is a distinct event.
  * Identical repeated alerts are possible, so tie-break them without using a row's position in the feed.
  */
@@ -246,19 +279,20 @@ internal fun Timeline(
     var tab by rememberSaveable { mutableStateOf(FeedTab.ALL) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = sources.firstOrNull { it.id == selectedId }
-    val filtered = camera != null || tab != FeedTab.ALL
+    var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    val chosenDay = selectedDay?.let { LocalDate.ofEpochDay(it) }
+    val filtered = camera != null || tab != FeedTab.ALL || chosenDay != null
     var selection by remember(saved) { mutableStateOf<FeedEntry?>(null) }
     val running by CameraObservationService.running.collectAsStateWithLifecycle()
-    val grouped = remember(feed, tab, zone, camera) { feed.forTab(tab, camera?.id, zone) }
+    val results = remember(feed, tab, zone, camera, chosenDay) { feed.results(tab, camera?.id, chosenDay, zone) }
+    val grouped = results.rows
     val identities = remember(grouped) { grouped.mapValues { feedKeys(it.value) } }
-    val unread = remember(feed, camera) {
-        feed.entries.count { !it.event.reviewed && (camera == null || camera.id == it.camera.id) }
-    }
     val reset = {
         tab = FeedTab.ALL
         selectedId = null
+        selectedDay = null
     }
-    key(tab, camera?.id) {
+    key(tab, camera?.id, selectedDay) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -266,9 +300,13 @@ internal fun Timeline(
             if (running.isNotEmpty()) item(key = "running") { RunningObservers(saved) }
             if (feed.entries.isNotEmpty()) {
                 item(key = "source") {
-                    SourceFilter(sources, camera, tab, filtered, reset) { selectedId = it?.id }
+                    SourceFilter(
+                        sources, camera, chosenDay, tab, results, filtered, reset,
+                        select = { selectedId = it?.id },
+                        selectDay = { selectedDay = it?.toEpochDay() },
+                    )
                 }
-                item(key = "types") { TimelineFilters(tab, unread) { tab = it } }
+                item(key = "types") { TimelineFilters(tab, results.unread) { tab = it } }
             }
             if (feed.partial && feed.entries.isNotEmpty()) {
                 item(key = "partial") {
@@ -289,11 +327,16 @@ internal fun Timeline(
                         else -> R.string.feed_none to R.string.feed21_empty_watch
                     }
                     EmptyTimeline(title, hint, R.string.feed_view, cameras)
+                    if (filtered) {
+                        TextButton(onClick = reset, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.feed_source_reset))
+                        }
+                    }
                 }
             } else if (grouped.isEmpty()) {
                 item(key = "empty-filter") {
                     val title = if (tab == FeedTab.NEW) R.string.feed21_all_read else R.string.feed21_no_matches
-                    EmptyTimeline(title, null, R.string.feed_source_reset, reset)
+                    EmptyTimeline(title, R.string.feed23_empty, R.string.feed_source_reset, reset)
                 }
             }
             grouped.forEach { (day, rows) ->
@@ -387,19 +430,19 @@ private fun TimelineFilters(
 private fun SourceFilter(
     sources: List<SavedCamera>,
     camera: SavedCamera?,
+    day: LocalDate?,
     tab: FeedTab,
+    results: EventResults,
     filtered: Boolean,
     reset: () -> Unit,
     select: (SavedCamera?) -> Unit,
+    selectDay: (LocalDate?) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val stacked = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale > 1.15f
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             if (sources.size > 1 || camera != null) {
-                SourceMenu(sources, camera, select)
+                SourceMenu(sources, camera, results.byCamera, select)
             } else {
                 Text(
                     sources.firstOrNull()?.name.orEmpty(),
@@ -409,22 +452,17 @@ private fun SourceFilter(
                 )
             }
         }
+        if (!stacked) DayMenu(day, results.byDay, selectDay)
         if (filtered) {
-            TextButton(onClick = reset, modifier = Modifier.heightIn(min = 48.dp)) {
-                Glyph(R.drawable.ic_close, size = 16)
-                Text(stringResource(R.string.feed21_reset), Modifier.padding(start = 4.dp))
+            IconButton(onClick = reset, modifier = Modifier.size(48.dp)) {
+                Glyph(R.drawable.ic_close, stringResource(R.string.feed_source_reset), 19)
             }
-        } else {
-            Text(
-                stringResource(R.string.feed21_recent),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-            )
         }
     }
+    if (stacked) DayMenu(day, results.byDay, selectDay)
     if (tab == FeedTab.PEOPLE) {
         Text(
-            stringResource(R.string.feed21_episodes),
+            stringResource(if (day == null) R.string.feed21_episodes else R.string.feed23_episodes),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -432,9 +470,55 @@ private fun SourceFilter(
 }
 
 @Composable
+private fun DayMenu(
+    selected: LocalDate?,
+    counts: Map<LocalDate, Int>,
+    select: (LocalDate?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val locale = LocalConfiguration.current.locales[0]
+    val shortDate = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
+    val today = LocalDate.now()
+    val all = stringResource(R.string.feed21_recent)
+    val now = stringResource(R.string.feed_today)
+    val yesterday = stringResource(R.string.feed_yesterday)
+    fun label(date: LocalDate?) = when (date) {
+        null -> all
+        today -> now
+        today.minusDays(1) -> yesterday
+        else -> shortDate.format(date)
+    }
+    Box {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(label(selected))
+            Box(Modifier.rotate(CARET_ANGLE)) {
+                Glyph(R.drawable.ic_right, stringResource(R.string.feed23_pick_day), ARROW_SIZE)
+            }
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            val choices = listOf(null) + counts.keys
+            choices.forEach { date ->
+                val count = if (date == null) counts.values.sum() else counts.getValue(date)
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ai_summary_day, label(date), count)) },
+                    trailingIcon = if (date == selected) {
+                        { Glyph(R.drawable.ic_done, stringResource(R.string.feed23_selected)) }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        select(date)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SourceMenu(
     sources: List<SavedCamera>,
     camera: SavedCamera?,
+    counts: Map<String, Int>,
     select: (SavedCamera?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -451,7 +535,8 @@ private fun SourceMenu(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(source?.name ?: all)
+                        val count = if (source == null) counts.values.sum() else counts[source.id] ?: 0
+                        Text(stringResource(R.string.ai_summary_day, source?.name ?: all, count))
                         if (source?.host != null && source.host != source.name) {
                             Text(source.host, style = MaterialTheme.typography.bodySmall)
                         }
@@ -459,7 +544,7 @@ private fun SourceMenu(
                 },
                 trailingIcon =
                     if (source == camera) {
-                        { Glyph(R.drawable.ic_done, color = MaterialTheme.colorScheme.primary) }
+                        { Glyph(R.drawable.ic_done, stringResource(R.string.feed23_selected), color = MaterialTheme.colorScheme.primary) }
                     } else {
                         null
                     },
@@ -594,7 +679,8 @@ private fun EventCard(
                 if (!largeType) Text(time, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                 if (archiveAvailable) {
                     TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Glyph(R.drawable.ic_archive, stringResource(R.string.feed21_check), size = 19)
+                        val label = stringResource(R.string.feed23_archive, row.camera.name.orEmpty(), time)
+                        Glyph(R.drawable.ic_archive, label, size = 19)
                         if (!largeType) {
                             Text(
                                 stringResource(R.string.player_archive),

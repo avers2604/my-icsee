@@ -1,5 +1,8 @@
 package myicsee.app.camera
 
+import android.content.Context
+import myicsee.app.R
+
 /**
  * One encrypted record per camera, separate from the video profile. The name in a private
  * control record is a format tag, never the camera title. "Control" is the original format.
@@ -9,6 +12,17 @@ internal class ControlAccess private constructor(
     val profile: CameraProfile,
     val compatible: Boolean,
 ) {
+    /** Local configuration only. A selected login is not evidence that the camera accepted it. */
+    fun description(context: Context, camera: CameraProfile, classicOnly: Boolean = false): String {
+        val label = when {
+            profile.user.isEmpty() -> R.string.access23_guest
+            profile === camera -> R.string.access23_video
+            else -> R.string.access23_separate
+        }
+        val mode = if (compatible && !classicOnly) R.string.access23_compat else R.string.access23_classic
+        return context.getString(R.string.access23_summary, context.getString(mode), context.getString(label))
+    }
+
     companion object {
         private const val CLASSIC = "Control"
         private const val COMPATIBLE = "Control.XM"

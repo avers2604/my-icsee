@@ -39,11 +39,25 @@ internal class ControlFields(
             isSaveEnabled = false
         }
 
+    private val useVideo = Button(context).apply {
+        setAllCaps(false)
+        setText(R.string.access23_use_video)
+        isSaveEnabled = false
+        setOnClickListener {
+            // Only fill this form. Keep the saved control login and the chosen transport intact.
+            login.setText(camera.user)
+            secret.setText(camera.password)
+            remember.isChecked = false
+            expanded(false)
+        }
+    }
+
     init {
         orientation = VERTICAL
         isSaveEnabled = false
         addView(toggle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(details, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(useVideo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         details.addView(remember)
         val restore =
             Button(context).apply {
@@ -52,7 +66,7 @@ internal class ControlFields(
                 setOnClickListener { restoreLogin() }
             }
         details.addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        details.addView(TextView(context).apply { setText(R.string.ptz_control_reuse) })
+        details.addView(TextView(context).apply { setText(R.string.access23_edit_hint) })
         expanded(false)
         toggle.setOnClickListener { expanded(details.visibility != View.VISIBLE) }
     }
@@ -120,11 +134,16 @@ internal class ControlFields(
 
     private fun expanded(open: Boolean) {
         details.visibility = if (open) View.VISIBLE else View.GONE
+        val same = user() == camera.user && password() == camera.password
+        val available = camera.user.isNotEmpty() && valid(camera.user, camera.password)
+        useVideo.visibility = if (!open && !same && available) View.VISIBLE else View.GONE
         toggle.setText(
             when {
                 open -> R.string.control_fold
-                user().isEmpty() -> R.string.control_guest
-                else -> R.string.control_saved
+                !valid(user(), password()) -> R.string.access23_fix
+                user().isEmpty() -> R.string.access23_enter
+                same -> R.string.access23_video_edit
+                else -> R.string.access23_separate_edit
             },
         )
     }

@@ -118,7 +118,9 @@ internal class PtzOverlay(
                 when (notice) {
                     R.string.ptz_drag_active -> context.getString(R.string.overlay_release)
                     R.string.ptz_stopping -> context.getString(notice)
-                    else -> title
+                    else -> if (touch.shortHold) {
+                        context.getString(R.string.ptz23_caption, title, touch.duration.ms)
+                    } else title
                 }
             badge.text = context.getString(R.string.overlay_caption, lens, label)
             badge.contentDescription =

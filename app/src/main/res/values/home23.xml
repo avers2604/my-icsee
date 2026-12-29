@@ -1,0 +1,24 @@
+<resources>
+    <string name="quick23_pan">Pan</string>
+    <string name="quick23_light">Light</string>
+    <string name="quick23_network">Network</string>
+    <string name="quick23_pan_camera">Pan controls for %1$s</string>
+    <string name="quick23_light_camera">Light controls for %1$s</string>
+    <string name="quick23_network_camera">Connection for %1$s</string>
+    <string name="route23_title">Connection</string>
+    <string name="route23_local">Local network</string>
+    <string name="route23_local_note">Use this at home on the camera network. Make sure you trust this network.</string>
+    <string name="route23_auto_note">Use the local network at home and the approved VPN away from home. Connect to both for setup.</string>
+    <string name="route23_vpn_note">Viewing stops if the VPN disconnects. Confirm again after switching VPNs or restarting the app.</string>
+    <string name="route23_pair_note">Confirm again after changing networks or restarting the app.</string>
+    <string name="route23_vpn_settings">VPN settings</string>
+    <string name="route23_vpn_unavailable">Open VPN settings on your phone.</string>
+    <string name="route23_check">Refresh network status</string>
+    <string name="route23_wifi_ready">Local network available</string>
+    <string name="route23_wifi_missing">No direct local route to the camera</string>
+    <string name="route23_vpn_ready">VPN has a route to the camera network</string>
+    <string name="route23_vpn_missing">VPN has no route to the camera</string>
+    <string name="route23_vpn_off">VPN disconnected</string>
+    <string name="route23_confirm_local">Use local network</string>
+    <string name="route23_confirmed">Current choice</string>
+</resources>

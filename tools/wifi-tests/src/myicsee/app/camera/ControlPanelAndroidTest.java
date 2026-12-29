@@ -74,6 +74,17 @@ public class ControlPanelAndroidTest {
         return dialog;
     }
 
+    private static Button panelButton(LinearLayout panel, int label) {
+        String text = panel.getContext().getString(label);
+        for (int i = 0; i < panel.getChildCount(); i++) {
+            View child = panel.getChildAt(i);
+            if (child instanceof Button && text.contentEquals(((Button)child).getText())) {
+                return (Button)child;
+            }
+        }
+        return null;
+    }
+
     @Test public void cameraDialogsAndRtspPtzConsentAllowScreenshots() {
         var controller=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup();
         android.app.Activity host=controller.get();
@@ -94,20 +105,26 @@ public class ControlPanelAndroidTest {
         try (CameraPtzDialog pad=new CameraPtzDialog(host,camera,scroll,previous,()->{},true)) {
             pad.show();
             LinearLayout panel=(LinearLayout)scroll.getChildAt(0);
-            Button choose=(Button)panel.getChildAt(2);
-            assertEquals(host.getString(myicsee.app.R.string.ptz_xm),choose.getText().toString());
-            choose.performClick();
+            Button choose = panelButton(panel, myicsee.app.R.string.ptz_xm);
+            assertNotNull(choose);
+            assertTrue(choose.performClick());
             captureAllowed().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
-            // The new direction button is present before the optional retry control.
-            assertTrue(panel.getChildCount()==4 || panel.getChildCount()==5);
-            Button axes = (Button)panel.getChildAt(3);
-            assertEquals(host.getString(myicsee.app.R.string.ptz20_axes), axes.getText().toString());
+            Button axes = panelButton(panel, myicsee.app.R.string.ptz20_axes);
+            assertNotNull(axes);
             assertFalse(axes.isEnabled());
-            if (panel.getChildCount()==5) {
-                assertEquals(View.GONE, panel.getChildAt(1).getVisibility());
-                assertEquals(View.GONE, axes.getVisibility());
+            FrameLayout directions = null;
+            for (int i = 0; i < panel.getChildCount(); i++) {
+                if (panel.getChildAt(i) instanceof FrameLayout) {
+                    assertNull(directions);
+                    directions = (FrameLayout)panel.getChildAt(i);
+                }
             }
-            assertEquals(5,((FrameLayout)panel.getChildAt(1)).getChildCount());
+            assertNotNull(directions);
+            assertEquals(5, directions.getChildCount());
+            Button retry = panelButton(panel, myicsee.app.R.string.ptz_xm_show);
+            int visibility = retry == null ? View.VISIBLE : View.GONE;
+            assertEquals(visibility, directions.getVisibility());
+            assertEquals(visibility, axes.getVisibility());
             assertEquals(0,host.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
         }
         assertSame(previous,scroll.getChildAt(0));

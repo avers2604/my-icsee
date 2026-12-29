@@ -91,7 +91,8 @@ internal class CapabilitySheet(
                 }
             }
         }
-        info(text(R.string.cap_auth))
+        info(CameraVault.controlAccess(host, camera).description(host, camera))
+        info(text(R.string.access23_help))
         DvripFeedback.status(host, camera.host())?.let(::info)
         if (CameraObservationService.blocksArchive(camera.id, camera.host())) info(text(R.string.cap_obs))
         info(text(R.string.cap_status))

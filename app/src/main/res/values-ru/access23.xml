@@ -1,0 +1,15 @@
+<resources>
+    <string name="access23_summary">Управление · %1$s\n%2$s</string>
+    <string name="access23_classic">DVRIP</string>
+    <string name="access23_compat">Совместимость XM</string>
+    <string name="access23_guest">Вход без логина</string>
+    <string name="access23_video">Используются данные эфира</string>
+    <string name="access23_separate">Отдельный вход для управления</string>
+    <string name="access23_help">Права на управление проверяются отдельно от видео. При отказе откройте «ИИ камеры», укажите логин и пароль самой камеры и отметьте «Запомнить». Данные сохранятся после успешного входа.</string>
+    <string name="access23_edit_hint">Используйте данные самой камеры. Их можно запомнить для света, ИИ, архива и событий этой камеры.</string>
+    <string name="access23_enter">Без логина · Ввести данные камеры</string>
+    <string name="access23_video_edit">Данные эфира · Изменить</string>
+    <string name="access23_separate_edit">Отдельный вход · Изменить</string>
+    <string name="access23_fix">Исправить данные входа</string>
+    <string name="access23_use_video">Подставить данные эфира на один раз</string>
+</resources>

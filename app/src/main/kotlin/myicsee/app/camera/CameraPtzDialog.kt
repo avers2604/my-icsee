@@ -42,7 +42,7 @@ internal class CameraPtzDialog(
     device: Boolean,
     private val gestureSurface: View?,
     dualLens: Boolean,
-    secondLens: Boolean,
+    private val secondLens: Boolean,
     private val overlay: PtzOverlay? = null,
     private val expectedSource: String = "",
     private val lensState: (() -> PtzLensState)? = null,
@@ -58,6 +58,7 @@ internal class CameraPtzDialog(
 
     private val xm = XmPtzPanel(
         activity, camera, back, gestureSurface, dualLens || !device || secondLens, overlay, lensState,
+        if (secondLens) 2 else 1,
     )
     private val calibration = PtzCalibration(activity, camera.id)
     private var zones: PtzZoneMap? = null
@@ -256,6 +257,13 @@ internal class CameraPtzDialog(
                 actions.add(speed)
             }
             panel.removeView(status)
+            if (lensState?.invoke()?.paired == true) {
+                val label = activity.getString(R.string.ptz23_video, if (secondLens) 2 else 1)
+                panel.addRow(TextView(activity).apply {
+                    LiveLayout.hint(this)
+                    text = activity.getString(R.string.ptz23_target, label, activity.getString(R.string.overlay_onvif))
+                })
+            }
             val pad = PtzTouch(this)
             touch = pad
             val stop = pad.install(panel, actions)
@@ -266,10 +274,11 @@ internal class CameraPtzDialog(
             }
             panel.addRow(status)
             if (Step.PULSE in steps) {
-                val limit = Button(activity)
+                val limit = PtzShortRow(activity)
                 panel.addRow(limit)
-                limit.bindShortHold(calibration, motorKey(current), pad)
-                actions.add(limit)
+                limit.bind(calibration, motorKey(current), pad) { choiceDialog = it }
+                actions.add(limit.toggle)
+                actions.add(limit.duration)
             }
             actions.add(option(R.string.ptz20_axes) {
                 choiceDialog = calibration.edit(activity, motorKey(current))

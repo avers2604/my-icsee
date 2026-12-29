@@ -1,0 +1,15 @@
+<resources>
+    <string name="access23_summary">Controls · %1$s\n%2$s</string>
+    <string name="access23_classic">DVRIP</string>
+    <string name="access23_compat">XM compatibility</string>
+    <string name="access23_guest">No username selected</string>
+    <string name="access23_video">Using the live video login</string>
+    <string name="access23_separate">Separate login for controls</string>
+    <string name="access23_help">Control permissions are checked separately from video. If access is denied, open Camera AI, enter the device login and select Remember. The login is saved after successful sign-in.</string>
+    <string name="access23_edit_hint">Use the device login. You can save it for lights, AI, recordings and events on this camera.</string>
+    <string name="access23_enter">No username · Enter camera login</string>
+    <string name="access23_video_edit">Live video login · Edit</string>
+    <string name="access23_separate_edit">Separate login · Edit</string>
+    <string name="access23_fix">Correct login details</string>
+    <string name="access23_use_video">Fill in the video login just this once</string>
+</resources>

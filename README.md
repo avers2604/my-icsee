@@ -22,7 +22,13 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
-## Android 0.2.0 beta 22
+## Android 0.2.0 beta 23
+
+[Как проверить управление и журнал на двух камерах](docs/ANDROID-BETA23.md)
+
+The home preview adds camera shortcuts below each live feed, a network selector with Android route status, adjustable timed PTZ, clearer control login options and per-day event counts. Direct camera access requires no gateway. Package `myicsee.app.preview.home`, version code 24. Sign with the same identity as beta 22 to update in place. The regular APK excludes FunSDK.
+
+## Android 0.2.0 beta 22 (previous preview)
 
 [Что изменилось и как проверить на двух камерах](docs/ANDROID-BETA22.md)
 

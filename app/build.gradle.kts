@@ -34,8 +34,8 @@ android {
             ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.2.0-beta.22"
+        versionCode = 24
+        versionName = "0.2.0-beta.23"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {

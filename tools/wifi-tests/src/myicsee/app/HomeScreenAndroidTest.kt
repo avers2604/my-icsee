@@ -1,6 +1,7 @@
 package myicsee.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -75,6 +76,15 @@ class HomeScreenAndroidTest {
         }
         awaitBoth()
         rule.onNodeWithContentDescription("Архив камеры «Гараж»").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Поворот камеры «Гараж»").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Подсветка камеры «Гараж»").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Подключение камеры «Гараж»").performClick()
+        rule.onNodeWithText("Подключение").assertIsDisplayed()
+        rule.onNodeWithText("Автовыбор сети").performClick()
+        rule.onNodeWithText("Доверяю обеим сетям").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Обновить состояние сети").performClick()
+        rule.onNodeWithText(rule.activity.getString(android.R.string.cancel)).performClick()
+        awaitBoth()
         rule.onNodeWithContentDescription("Объектив 1 · переключить на 2").performClick()
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(1, rule.activity.board["b"]?.source?.lens) }

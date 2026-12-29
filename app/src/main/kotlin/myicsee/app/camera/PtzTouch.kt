@@ -47,6 +47,11 @@ internal class PtzTouch(
     private var expires = 0L
 
     // A short hold is one command, including on the floating video surface.
+    var duration = PtzDuration.STANDARD
+        set(value) {
+            if (value != field) release()
+            field = value
+        }
     var shortHold = false
         set(value) {
             if (value != field) release()
@@ -114,14 +119,14 @@ internal class PtzTouch(
             !motor.continuous() -> motor.step(direction)
             else -> {
                 owner = button
-                move(direction, PtzPulse.TAP_MS.toLong())
+                move(direction, if (shortHold) duration.ms.toLong() else PtzPulse.TAP_MS.toLong())
             }
         }
     }
 
     private fun move(
         direction: Direction,
-        limit: Long = if (shortHold) PtzPulse.TAP_MS.toLong() else HOLD_MS,
+        limit: Long = if (shortHold) duration.ms.toLong() else HOLD_MS,
     ) {
         val button = arrows[direction]
         if (button == null || !button.isEnabled || !motor.start(direction)) {

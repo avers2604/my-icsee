@@ -74,6 +74,7 @@ import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraAccessDenied
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
+import myicsee.app.camera.CameraShortcut
 import myicsee.app.camera.CameraWallActivity
 import myicsee.app.camera.CardPreviewView
 import myicsee.app.camera.DiscoveryFailure
@@ -662,7 +663,7 @@ private fun CameraPage.CameraList(
     val inset = 14.dp
     val gap = 12.dp
     val scale = LocalDensity.current.fontScale
-    val cardTop = maxOf(54f, 36f * scale + 12f)
+    val cardTop = maxOf(54f, 36f * scale + 12f) + QUICK_ROW_DP
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = (maxWidth - inset * 2).value
         val room = (maxHeight - 18.dp - (if (message == 0) 0.dp else 58.dp)).value
@@ -797,7 +798,7 @@ private fun CameraPage.actions(
 ): CardActions {
     val context = host
 
-    fun launch(activity: Class<*>, archive: Boolean = false) {
+    fun launch(activity: Class<*>, archive: Boolean = false, shortcut: CameraShortcut? = null) {
         if (!host.previewEnabled() || host.isFinishing) return
         host.board.stop()
         cancelPreview()
@@ -805,7 +806,10 @@ private fun CameraPage.actions(
             Intent(context, activity)
                 .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
                 .putExtra(CameraPreviewActivity.EXTRA_LENS, k.lens)
-                .apply { if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true) },
+                .apply {
+                    if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
+                    if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
+                },
         )
     }
     return CardActions(
@@ -832,6 +836,7 @@ private fun CameraPage.actions(
         cancel = ::cancelPreview,
         open = { launch(CameraPreviewActivity::class.java) },
         archive = { launch(CameraPreviewActivity::class.java, archive = true) },
+        shortcut = { launch(CameraPreviewActivity::class.java, shortcut = it) },
         pin = {
             cancelPreview()
             model.pinFirst(record.id.takeIf { it != model.firstCamera })

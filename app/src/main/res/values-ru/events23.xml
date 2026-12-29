@@ -1,0 +1,7 @@
+<resources>
+    <string name="feed23_pick_day">Выбрать день</string>
+    <string name="feed23_selected">Выбрано</string>
+    <string name="feed23_archive">Проверить архив камеры «%1$s» за %2$s</string>
+    <string name="feed23_episodes">Эпизоды, начавшиеся в этот день</string>
+    <string name="feed23_empty">Выберите другой день, камеру или тип события.</string>
+</resources>

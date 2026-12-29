@@ -28,6 +28,7 @@ internal class CameraPreviewActivity :
         const val EXTRA_LENS = "camera_lens"
         private const val GRID_MODE = "camera_grid_mode"
         private const val SHOW_BOTH = "show_both"
+        const val EXTRA_QUICK_TOOL = "quick_tool"
         const val EXTRA_QUICK_ARCHIVE = "quick_archive"
         const val EXTRA_ARCHIVE_DAY = "archive_day"
         const val EXTRA_ARCHIVE_CHANNEL = "archive_channel"
@@ -51,6 +52,7 @@ internal class CameraPreviewActivity :
     val interactive get() = started && resumed && !isFinishing && !pipRequested && !isInPictureInPictureMode
     private var lease: PlaybackAdmission.Lease? = null
     private var dialog: AutoCloseable? = null
+    private var pendingTool: PendingShortcut? = null
     private var quickArchive = false
     private var initialArchive: LocalDate? = null
     private var initialChannel: Int? = null
@@ -86,6 +88,16 @@ internal class CameraPreviewActivity :
         camera = cameras[selected]
         quickArchive = savedInstanceState == null && initialArchive == null &&
             intent.getBooleanExtra(EXTRA_QUICK_ARCHIVE, false)
+        if (savedInstanceState == null && !quickArchive && initialArchive == null) {
+            val requestedLens = intent.getIntExtra(EXTRA_LENS, 0)
+            val shortcut = CameraShortcut.read(
+                intent.getStringExtra(EXTRA_QUICK_TOOL), requestedLens,
+                camera.hasOnvif(), camera.hasSecondLens(),
+            )
+            if (shortcut != null) {
+                pendingTool = PendingShortcut(shortcut, camera.id, requestedLens, android.os.SystemClock.elapsedRealtime())
+            }
+        }
         if (routeExplicitLaunch(savedInstanceState)) {
             finish()
             return
@@ -113,7 +125,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun routeExplicitLaunch(saved: Bundle?): Boolean =
-        saved == null && !quickArchive && initialArchive == null && intent.hasExtra(EXTRA_ID) && CloudRouter.maybeStart(this, camera)
+        saved == null && pendingTool == null && !quickArchive && initialArchive == null && intent.hasExtra(EXTRA_ID) && CloudRouter.maybeStart(this, camera)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -464,6 +476,7 @@ internal class CameraPreviewActivity :
         if (!started) return
         if (lease == null) lease = PlaybackAdmission.shared.tryAcquire(PlaybackKind.FULLSCREEN)
         if (lease == null) {
+            pendingTool = null
             ui.status.setText(R.string.playback_resources_busy)
             ui.showRetry(true)
             return
@@ -512,6 +525,7 @@ internal class CameraPreviewActivity :
         stream: LiveCameraStream,
         message: Int,
     ) {
+        if (stream === active) pendingTool = null
         automatic.failed(stream, message, route.network)
         if (active === stream) tools.halt()
         if (!dual) {
@@ -533,6 +547,25 @@ internal class CameraPreviewActivity :
         prefs.restored(stream.index)
         ui.playbackState(dual && stream === secondary, talk.active, true)
         refresh()
+        if (stream === active) openRequestedTool()
+    }
+
+    private fun openRequestedTool() {
+        val pending = pendingTool ?: return
+        if (!interactive || !active.ready) return
+        pendingTool = null
+        if (mode != 1 || focusMode || dialog != null || talk.active || recording) return
+        val chosen = pending.take(camera.id, lens.index, active.index, android.os.SystemClock.elapsedRealtime())
+        when (chosen) {
+            CameraShortcut.PAN -> if (ui.control.isEnabled) openPan()
+            CameraShortcut.LIGHT -> if (device && ui.light.isEnabled) ui.light.performClick()
+            null -> Unit
+        }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        pendingTool = null
     }
 
     override fun buffering(stream: LiveCameraStream) {
@@ -581,6 +614,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun release() {
+        pendingTool = null
         tools.halt()
         route.close()
         runCatching { setAudio(false) }
@@ -707,6 +741,7 @@ internal class CameraPreviewActivity :
             }
             return
         }
+        openRequestedTool()
         val day = initialArchive ?: return
         if (interactive) {
             initialArchive = null
@@ -721,6 +756,7 @@ internal class CameraPreviewActivity :
     }
 
     override fun onPause() {
+        pendingTool = null
         resumed = false
         switching?.dismiss()
         automatic.cancel()

@@ -23,12 +23,14 @@ internal class XmPtzPanel(
     private val dualLens: Boolean = camera.hasSecondLens(),
     private val overlay: PtzOverlay? = null,
     private val lensState: (() -> PtzLensState)? = null,
+    private val lensNumber: Int = 1,
 ) : AutoCloseable,
     PtzTouch.Motor {
     private val calibration = PtzCalibration(host, camera.id)
     private var tuning: AlertDialog? = null
     private lateinit var axes: Button
-    private lateinit var limit: Button
+    private lateinit var limit: PtzShortRow
+    private lateinit var target: TextView
     private var lenses: Button? = null
     private val actions = mutableListOf<Button>()
     private val touch = PtzTouch(this)
@@ -150,7 +152,8 @@ internal class XmPtzPanel(
     private fun display(owner: XmPtzSession, available: Boolean) {
         controls.display(owner, available)
         axes.isEnabled = available && owner.selection != null
-        limit.isEnabled = axes.isEnabled
+        limit.toggle.isEnabled = axes.isEnabled
+        limit.duration.isEnabled = axes.isEnabled
         lenses?.isEnabled = available
     }
 
@@ -162,6 +165,7 @@ internal class XmPtzPanel(
             button.isEnabled = motor != null && (direction == null || motor.allows(direction))
         }
         limit.visible(motor != null)
+        target.visible(motor != null && lensState?.invoke()?.paired == true)
         if (motor == null) {
             status.setText(R.string.xm_motor_multiple)
             return
@@ -169,7 +173,11 @@ internal class XmPtzPanel(
         if (limit.parent == null) {
             panel.addView(limit, panel.indexOfChild(axes), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        limit.bindShortHold(calibration, PtzCalibration.xmKey(motor), touch)
+        limit.bind(calibration, PtzCalibration.xmKey(motor), touch) { tuning = it }
+        target.text = host.getString(
+            R.string.ptz23_target, host.getString(R.string.ptz23_video, lensNumber),
+            host.getString(R.string.overlay_motor, motor.channel),
+        )
         touch.attachVideo(gestureSurface)
         overlay?.bind(touch, halt, host.getString(R.string.overlay_motor, motor.channel))
         val hint = if (gestureSurface == null) R.string.ptz_xm_ready else R.string.ptz_swipe_hint
@@ -196,10 +204,14 @@ internal class XmPtzPanel(
             XmPtzControls(host, camera.id, panel) { owner ->
                 if (!closed && session === owner) showMotor(owner)
             }
+        target = TextView(host)
+        LiveLayout.hint(target)
+        target.visible(false)
+        panel.addView(target, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         halt = touch.install(panel, actions)
         actions.forEach { it.isEnabled = false }
         panel.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        limit = Button(host)
+        limit = PtzShortRow(host)
         axes = Button(host)
         panel.addView(axes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         PlayerControls.tile(axes, 0, R.string.ptz20_axes)
@@ -227,6 +239,7 @@ internal class XmPtzPanel(
         tuning?.dismiss()
         axes.visibility = View.GONE
         limit.visible(false)
+        target.visible(false)
         lenses?.isEnabled = true
         controls.hide()
         overlay?.clear()
