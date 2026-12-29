@@ -33,12 +33,24 @@ object AlarmHistory {
                 (channel == null || channel == -1 && it.channel == null || channel == it.channel)
         }
 
+    fun mark(
+        history: List<AlarmEvent>,
+        target: AlarmEvent,
+        reviewed: Boolean,
+    ): List<AlarmEvent> =
+        history.map { event ->
+            if (event.receivedAtMs == target.receivedAtMs && event.kind == target.kind &&
+                event.channel == target.channel && event.active == target.active
+            ) event.copy(reviewed = reviewed) else event
+        }
+
     fun encode(
         events: List<AlarmEvent>,
         now: Long,
     ): String =
         retain(events, now).joinToString("\n") {
-            listOf(it.receivedAtMs, it.channel ?: -1, it.kind.name, if (it.active) 1 else 0).joinToString("|")
+            val row = listOf(it.receivedAtMs, it.channel ?: -1, it.kind.name, if (it.active) 1 else 0).joinToString("|")
+            if (it.reviewed) "$row|1" else row
         }
 
     fun decode(
@@ -52,7 +64,8 @@ object AlarmHistory {
                 .take(LIMIT)
                 .mapNotNull { line ->
                     val p = line.split('|')
-                    if (p.size != FIELD_COUNT) return@mapNotNull null
+                    val reviewed = p.size == FIELD_COUNT + 1 && p.last() == "1"
+                    if (p.size != FIELD_COUNT && !reviewed) return@mapNotNull null
                     val time = p[0].toLongOrNull() ?: return@mapNotNull null
                     val channel = p[1].toIntOrNull() ?: return@mapNotNull null
                     if (channel !in -1..LAST_CHANNEL) return@mapNotNull null
@@ -63,7 +76,7 @@ object AlarmHistory {
                             "0" -> false
                             else -> return@mapNotNull null
                         }
-                    AlarmEvent(channel.takeIf { it >= 0 }, kind, active, time)
+                    AlarmEvent(channel.takeIf { it >= 0 }, kind, active, time, reviewed)
                 }.toList(),
             now,
         )

@@ -17,8 +17,11 @@ internal class OnvifPtzChoices(
     private val host: Activity,
     private val cameraId: String,
     private val client: OnvifMediaClient,
+    private val motorKey: String = "",
 ) {
     private val prefs = host.getSharedPreferences(PTZ_SETTINGS, Context.MODE_PRIVATE)
+
+    private val calibration = PtzCalibration(host, cameraId)
 
     private fun title(value: PanSpeed) =
         host.getString(
@@ -34,7 +37,7 @@ internal class OnvifPtzChoices(
     }
 
     fun restore(button: Button) {
-        val name = prefs.getString(cameraId, null)
+        val name = calibration.read("$motorKey:speed") ?: prefs.getString(cameraId, null)
         client.speeds.singleOrNull { it.name == name }?.let(client::setSpeed)
         update(button)
     }
@@ -49,7 +52,7 @@ internal class OnvifPtzChoices(
                 dialog.dismiss()
                 val choice = choices[index]
                 if (client.setSpeed(choice)) {
-                    prefs.edit().putString(cameraId, choice.name).apply()
+                    calibration.remember("$motorKey:speed", choice.name)
                     update(button)
                 }
             }.setNegativeButton(android.R.string.cancel, null)

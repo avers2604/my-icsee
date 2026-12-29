@@ -4,6 +4,7 @@ import myicsee.app.camera.DvripLightSession.Step
 import myicsee.app.camera.OnvifMediaCodec.Direction
 import myicsee.core.AlarmWire
 import myicsee.core.DvripJsonGuard
+import myicsee.core.ObservationPolicy
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -43,7 +44,6 @@ internal object DvripLightingWire {
     private const val MAX_QUERY_SEQUENCE = 5
     private const val LEGACY_ARCHIVE_LIMIT = 4
     private const val LAST_CHANNEL = 63
-    private const val MAX_ALARM_SEQUENCE = 128
     private const val SUCCESS = 100
     private const val ACK = 515
     private const val HEADER_SIZE = 20
@@ -461,7 +461,7 @@ internal object DvripLightingWire {
         subscribe: Boolean,
     ): ByteArray {
         if (session == 0 ||
-            seq !in 1..MAX_ALARM_SEQUENCE ||
+            seq !in 1..ObservationPolicy.MAX_ALARM_SEQUENCE ||
             (subscribe != (seq == 1))
         ) {
             throw IOException("Alarm request denied")

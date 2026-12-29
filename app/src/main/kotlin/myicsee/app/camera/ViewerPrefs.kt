@@ -15,14 +15,28 @@ private const val NOTICE_ID = 17230
 private const val NOTICE_CHANNEL = "live_availability"
 private const val EXPIRY_MS = 120000L
 
+private fun storeFor(context: Context) = context.getSharedPreferences("viewer17", Context.MODE_PRIVATE)
+
+internal fun automaticPlayback(context: Context, id: String) = storeFor(context).getBoolean("$id.auto", true)
+
+internal fun lightTiles(context: Context, id: String) = storeFor(context).getBoolean("$id.light", false)
+
+internal fun vpnLightTiles(context: Context, id: String) = storeFor(context).getBoolean("$id.vpnLight", false)
+
+internal fun disableLightTiles(context: Context, id: String) {
+    storeFor(context).edit().remove("$id.light").remove("$id.vpnLight").apply()
+}
+
+internal fun lossTag(id: String, lens: Int) = "$id:$lens"
+
 internal class ViewerPrefs(
     private val host: CameraPreviewActivity,
 ) {
-    private val store get() = host.getSharedPreferences("viewer17", Context.MODE_PRIVATE)
+    private val store get() = storeFor(host)
 
     private fun key(value: String) = host.camera.id + "." + value
 
-    val automatic get() = store.getBoolean(key("auto"), true)
+    val automatic get() = automaticPlayback(host, host.camera.id)
     val remember get() = store.getBoolean(key("save"), true)
     val allowSecond get() = store.getBoolean(key("xm"), false)
     private val notices get() = store.getBoolean(key("alert"), false)
@@ -45,12 +59,18 @@ internal class ViewerPrefs(
         }
         val auto = check(R.string.retry_enable, automatic)
         val save = check(R.string.retry_remember, remember)
+        val light = check(R.string.stream_light_tiles, lightTiles(host, host.camera.id)).apply {
+            visible(host.camera.hasOnvif())
+        }
+        val vpnLight = check(R.string.stream_vpn_light, vpnLightTiles(host, host.camera.id)).apply {
+            visible(host.camera.hasOnvif())
+        }
         val xm =
             check(R.string.retry_xm, allowSecond).apply {
                 visible(!host.camera.hasOnvif() && StreamRepair.path(host.camera) == "/1")
             }
         val alert = check(R.string.loss_alert, notices)
-        box.addView(TextView(host).apply { setText(R.string.auto_help) })
+        box.addView(TextView(host).apply { setText(R.string.stream_recovery_help) })
         val dialog =
             AlertDialog
                 .Builder(host)
@@ -62,42 +82,71 @@ internal class ViewerPrefs(
                         .edit()
                         .putBoolean(key("auto"), auto.isChecked)
                         .putBoolean(key("save"), save.isChecked)
+                        .putBoolean(key("light"), light.isChecked && host.camera.hasOnvif())
+                        .putBoolean(key("vpnLight"), vpnLight.isChecked && host.camera.hasOnvif())
                         .putBoolean(key("xm"), xm.isChecked)
                         .putBoolean(key("alert"), alert.isChecked)
                         .apply()
                     val notifications = CameraEventNotifications(host)
                     if (alert.isChecked && !notifications.allowed()) notifications.request(host)
+                    if (!alert.isChecked) {
+                        restored(0)
+                        restored(1)
+                    }
                 }.show()
         return AutoCloseable { dialog.dismiss() }
     }
 
-    fun notifyLoss() {
-        if (!notices || !CameraEventNotifications(host).allowed()) return
-        val nm = host.getSystemService(NotificationManager::class.java) ?: return
+    fun notifyLoss(lens: Int) = StreamAlerts.lost(host, host.camera.id, lens, host.camera.hasSecondLens())
+
+    fun restored(lens: Int) = StreamAlerts.restored(host, host.camera.id, lens)
+}
+
+/** The alert for one lens survives recovery of its sibling. No address or camera name reaches the shade. */
+internal object StreamAlerts {
+    fun lost(
+        context: Context,
+        id: String,
+        lens: Int,
+        dual: Boolean,
+    ) {
+        if (!storeFor(context).getBoolean("$id.alert", false) || !CameraEventNotifications(context).allowed()) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
         runCatching {
             nm.createNotificationChannel(
                 NotificationChannel(
                     NOTICE_CHANNEL,
-                    host.getString(R.string.loss_channel),
+                    context.getString(R.string.loss_channel),
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ),
             )
+            val title = if (dual) {
+                context.getString(R.string.stream_loss_lens, lens + 1)
+            } else {
+                context.getString(R.string.loss_channel)
+            }
             val alert =
                 Notification
-                    .Builder(host, NOTICE_CHANNEL)
+                    .Builder(context, NOTICE_CHANNEL)
                     .setSmallIcon(R.drawable.ic_camera)
-                    .setContentTitle(host.getString(R.string.loss_channel))
-                    .setContentText(host.getString(R.string.loss_text))
+                    .setContentTitle(title)
+                    .setContentText(context.getString(R.string.loss_text))
                     .setVisibility(Notification.VISIBILITY_SECRET)
                     .setTimeoutAfter(EXPIRY_MS)
                     .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
                     .build()
-            nm.notify(host.camera.id, NOTICE_ID, alert)
+            nm.notify(lossTag(id, lens), NOTICE_ID, alert)
         }
     }
 
-    fun restored() {
-        if (notices) host.getSystemService(NotificationManager::class.java)?.cancel(host.camera.id, NOTICE_ID)
+    fun restored(
+        context: Context,
+        id: String,
+        lens: Int,
+    ) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(lossTag(id, lens), NOTICE_ID)
+        }
     }
 }

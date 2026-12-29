@@ -5,6 +5,7 @@ import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -51,6 +52,8 @@ internal class CameraPreviewActivity :
     private var dialog: AutoCloseable? = null
     private var initialArchive: LocalDate? = null
     private var initialChannel: Int? = null
+    private var initialSecond: Int? = null
+    private var switching: android.app.AlertDialog? = null
     private var selected = -1
     private var mode = 1
     private var dual = false
@@ -119,6 +122,7 @@ internal class CameraPreviewActivity :
 
     fun networkError() =
         when {
+            !localAccessGranted(this) -> R.string.lan_needed
             PairedRoutes.enabled(this, camera.id) -> R.string.route_lost
             HomeVpn.selected(this, camera.id) -> R.string.home_vpn_lost
             else -> R.string.camera_preview_network
@@ -129,6 +133,9 @@ internal class CameraPreviewActivity :
         val day = intent.getLongExtra(EXTRA_ARCHIVE_DAY, -1)
         val channel = intent.getIntExtra(EXTRA_ARCHIVE_CHANNEL, -1)
         if (day !in 0..LocalDate.MAX.toEpochDay() || channel !in -1..LAST_CHANNEL) return false
+        val second = intent.getIntExtra(EventArchiveLink.SECOND_OF_DAY, -1)
+        if (second !in -1..86399 || day > LocalDate.of(9999, 12, 31).toEpochDay()) return false
+        initialSecond = second.takeIf { it >= 0 }
         initialArchive = LocalDate.ofEpochDay(day)
         initialChannel = channel.takeIf { it >= 0 }
         return true
@@ -140,7 +147,6 @@ internal class CameraPreviewActivity :
         ui.focusButton.setOnClickListener {
             if (interactive) {
                 if (dialog !is CameraPtzDialog) closeControls()
-                setAudio(false)
                 applyFocus(!focusMode)
             }
         }
@@ -150,6 +156,7 @@ internal class CameraPreviewActivity :
         ui.lensToggle.setOnClickListener {
             if (!interactive || mode != 1) return@setOnClickListener
             if (camera.hasSecondLens()) {
+                if (confirmChange { ui.lensToggle.performClick() }) return@setOnClickListener
                 closeControls()
                 release()
                 dual = !dual
@@ -169,6 +176,26 @@ internal class CameraPreviewActivity :
         }
     }
 
+    private fun confirmChange(action: () -> Unit): Boolean {
+        if (!tools.recording) return false
+        if (switching != null) return true
+        (dialog as? CameraPtzDialog)?.focusLost()
+        val previous = camera
+        switching = android.app.AlertDialog.Builder(this)
+            .setMessage(R.string.clip_change)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.clip_change_ok) { _, _ ->
+                if (interactive && previous === camera) {
+                    tools.stopRecording()
+                    action()
+                }
+            }.create().apply {
+                setOnDismissListener { switching = null }
+                show()
+            }
+        return true
+    }
+
     private fun bindControls() {
         ui.control.setOnClickListener { openPan() }
         ui.overlay.toggle.setOnClickListener { togglePan() }
@@ -184,7 +211,7 @@ internal class CameraPreviewActivity :
     ) {
         if (!interactive) return
         closeControls()
-        automatic.cancel()
+        cancelRecovery(active)
         if (mute) setAudio(false)
         dialog = create()
     }
@@ -207,7 +234,7 @@ internal class CameraPreviewActivity :
     private fun openPan() {
         if (!ui.control.isEnabled) return
         val target = activeProfile() ?: return
-        tools.halt()
+        tools.clearGestures()
         present {
             ui.overlay.selectLens(if (camera.hasSecondLens()) lens.index + 1 else null)
             CameraPtzDialog(
@@ -222,6 +249,7 @@ internal class CameraPreviewActivity :
                 secondLens = lens.index == 1,
                 overlay = ui.overlay,
                 expectedSource = if (lens.index == 1) camera.secondSource else camera.firstSource,
+                lensState = { PtzLensState(camera.hasSecondLens(), dual, primary.rendered, secondary.rendered, ui.first.region.split) },
             ).also { it.show() }
         }
     }
@@ -229,22 +257,28 @@ internal class CameraPreviewActivity :
     private fun openArchive(
         day: LocalDate?,
         channel: Int?,
+        second: Int?,
     ) {
+        if (confirmChange { openArchive(day, channel, second) }) return
         present {
+            // Neither lens may start another RTSP session while the archive owns the device.
+            automatic.cancel()
             release()
             ui.status.setText(R.string.archive_live_paused)
             ui.showRetry(true)
             val archive =
-                if (day ==
-                    null
-                ) {
+                if (day == null) {
                     DvripArchiveDialog(this, camera)
                 } else {
-                    DvripArchiveDialog(this, camera, day, channel)
+                    DvripArchiveDialog(this, camera, day, channel, second)
                 }
             archive.also { it.show() }
         }
     }
+
+    val recording get() = tools.recording
+
+    fun cancelRecovery(stream: LiveCameraStream) = automatic.cancel(stream.index)
 
     fun dismissControls() = closeControls()
 
@@ -267,6 +301,7 @@ internal class CameraPreviewActivity :
     ) {
         if (!interactive || CameraGridPolicy.pageStart(cameras.size, index, nextMode) < 0) return
         if (index == selected && mode == nextMode) return
+        if (confirmChange { select(index, nextMode) }) return
         closeControls()
         release()
         lensSelection[camera.id] = lens.index
@@ -318,7 +353,7 @@ internal class CameraPreviewActivity :
     private fun updateDeviceActions() {
         ui.deviceControls(device, dual)
         val target = activeProfile()
-        ui.quality.isEnabled = target?.hasOnvif() == true && !talk.active
+        ui.quality.isEnabled = target?.hasOnvif() == true && !talk.active && !tools.recording
         ui.panControls(target != null && (target.hasOnvif() || device), active.ready)
         ui.audio.isEnabled = !talk.active && active.playing
         ui.pip?.isEnabled = active.rendered && !dual && mode == 1
@@ -327,6 +362,7 @@ internal class CameraPreviewActivity :
     private fun selectRegion(next: FrameRegion) {
         if (!interactive || mode != 1 || camera.hasSecondLens()) return
         if (next == ui.first.region) return
+        if (confirmChange { selectRegion(next) }) return
         closeControls()
         tools.halt()
         try {
@@ -344,8 +380,10 @@ internal class CameraPreviewActivity :
         if (!interactive || !dual || index == lens.index) return
         val stream = if (index == 1) secondary else primary
         if (!stream.rendered) return
+        if (confirmChange { selectLens(index) }) return
         closeControls()
         setAudio(false)
+        tools.halt()
         if (lens.select(index, true)) {
             clearOverlays()
             refresh()
@@ -368,9 +406,13 @@ internal class CameraPreviewActivity :
             invalid || next != null && other?.endpoint == next.endpoint -> message(R.string.quality_failed)
             expected != CameraReachability.network(this, camera) -> message(networkError())
             else -> {
-                closeControls()
-                setAudio(false)
-                if (stream === active) tools.halt()
+                if (stream === active) {
+                    closeControls()
+                    setAudio(false)
+                    tools.halt()
+                } else if (dialog is CameraQualityDialog || dialog is StreamRepairDialog || dialog is StreamEditor) {
+                    closeControls()
+                }
                 stream.close()
                 stream.quality = next
                 // A failed single stream releases both the network watch and the playback lease.
@@ -483,7 +525,7 @@ internal class CameraPreviewActivity :
 
     override fun streaming(stream: LiveCameraStream) {
         automatic.ready(stream)
-        prefs.restored()
+        prefs.restored(stream.index)
         ui.playbackState(dual && stream === secondary, talk.active, true)
         refresh()
     }
@@ -491,7 +533,7 @@ internal class CameraPreviewActivity :
     override fun buffering(stream: LiveCameraStream) {
         if (stream === active) {
             if (dialog is CameraPtzDialog) closeControls()
-            tools.halt()
+            tools.clearGestures()
             refresh()
         }
         ui.playbackState(dual && stream === secondary, talk.active, false)
@@ -519,7 +561,7 @@ internal class CameraPreviewActivity :
         stopWith(networkError())
         if (shown.isEmpty()) return
         val next = approvedAlternative(this, camera, lost)
-        if (interactive && prefs.automatic && next != null) open(next, shown) else prefs.notifyLoss()
+        if (interactive && prefs.automatic && next != null) open(next, shown) else shown.forEach(prefs::notifyLoss)
     }
 
     private fun stopWith(
@@ -555,6 +597,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun enterPip() {
+        if (confirmChange { enterPip() }) return
         if (!PreviewLayoutPolicy.canEnterPip(
                 mode,
                 dual,
@@ -597,6 +640,27 @@ internal class CameraPreviewActivity :
         }
     }
 
+    // Remote keys change only the local view. Never map a key repeat to motor or microphone commands.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (interactive && ::ui.isInitialized && dialog !is CameraPtzDialog && !talk.active) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    if (event.repeatCount == 0) page(if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (event.repeatCount == 0) ui.focusButton.performClick()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (focusMode && dual) {
+                    if (event.repeatCount == 0) selectLens(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) 0 else 1)
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // Android can split pointers across the video and the floating keypad.
         if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && dialog is CameraPtzDialog) {
@@ -608,6 +672,7 @@ internal class CameraPreviewActivity :
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && ::talk.isInitialized) talk.focusLost()
         if (!hasFocus) (dialog as? CameraPtzDialog)?.focusLost()
         if (hasFocus && ::ui.isInitialized) updateSystemBars()
     }
@@ -616,7 +681,10 @@ internal class CameraPreviewActivity :
         when {
             focusMode && !isInPictureInPictureMode -> applyFocus(false)
             dialog is CameraPtzDialog -> closeControls()
-            else -> finish()
+            else -> {
+                if (::tools.isInitialized) tools.clearGestures()
+                finish()
+            }
         }
     }
 
@@ -628,12 +696,7 @@ internal class CameraPreviewActivity :
         val day = initialArchive ?: return
         if (interactive) {
             initialArchive = null
-            if (CameraObservationService.blocksArchive(camera.id, camera.host())) {
-                ui.status.setText(R.string.feed_conflict)
-                ui.showRetry(true)
-            } else {
-                openArchive(day, initialChannel)
-            }
+            openArchive(day, initialChannel, initialSecond)
         }
     }
 
@@ -645,6 +708,7 @@ internal class CameraPreviewActivity :
 
     override fun onPause() {
         resumed = false
+        switching?.dismiss()
         automatic.cancel()
         if (::ui.isInitialized) {
             clearOverlays()

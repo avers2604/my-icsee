@@ -21,6 +21,7 @@ data class AlarmEvent(
     val kind: AlarmKind,
     val active: Boolean,
     val receivedAtMs: Long,
+    val reviewed: Boolean = false,
 )
 
 /** Bounded session-local journal. Unknown channels are never inferred from ONVIF. */

@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.Toast
 import myicsee.app.R
+import myicsee.core.ArchiveCue
 import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchiveUiPolicy
 import myicsee.core.TimelineViewport
@@ -64,6 +65,14 @@ internal class ArchiveDayTimeline(
         selection = listener
         isClickable = true
         isFocusable = true
+    }
+
+    fun highlight(cue: ArchiveCue): ArchiveCue.Jump? {
+        val jump = cue.locate(start.toLocalDate(), ranges) ?: return null
+        selectedSecond = jump.second
+        zoom(1)
+        zoom(1)
+        return jump
     }
 
     fun zoom(direction: Int) {

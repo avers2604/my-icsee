@@ -1,6 +1,7 @@
 package myicsee.app.camera
 
 import android.net.Network
+import android.os.SystemClock
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,7 +15,6 @@ internal enum class RecoveryStep { STOP, RECONNECT, PROFILE, COMPATIBILITY }
 
 private const val RECONNECT_MS = 1400L
 private const val RECOVERY_MS = 900L
-private const val STABLE_MS = 8000L
 
 /** One bounded sequence per lens. A successful frame alone does not reset a flapping connection. */
 internal class RecoveryBudget {
@@ -28,8 +28,10 @@ internal class RecoveryBudget {
         alternative: Boolean,
         compatible: Boolean,
     ): RecoveryStep {
-        val lost = failure in transport
-        val video = failure in format
+        val lost = transportIssue(failure)
+        // ENDED before first frame can mean either a bad URL or a camera that sent no RTP.
+        // Permit a temporary trial only. Explicit timeouts always stay on the original stream.
+        val video = formatIssue(failure) || failure == R.string.live_rtsp_no_frame
         val canBuffer = bufferingAllowed(compatible, failure)
         return when {
             lost && shown && !reconnect -> RecoveryStep.RECONNECT.also { reconnect = true }
@@ -53,6 +55,10 @@ internal class RecoveryBudget {
             failure: Int?,
         ) = if (failure == null) rendered else recovering && failure in transport
 
+        fun transportIssue(failure: Int) = failure in transport
+
+        fun formatIssue(failure: Int) = failure in format
+
         private val transport =
             setOf(
                 R.string.live_rtsp_ended,
@@ -60,12 +66,11 @@ internal class RecoveryBudget {
                 R.string.live_rtsp_socket,
                 R.string.live_rtsp_timeout,
                 R.string.live_rtsp_connect,
+                R.string.live_rtsp_first_timeout,
+                R.string.live_rtsp_long_timeout,
             )
         private val format =
             setOf(
-                R.string.live_rtsp_no_frame,
-                R.string.live_rtsp_first_timeout,
-                R.string.live_rtsp_long_timeout,
                 R.string.live_rtsp_no_video,
                 R.string.live_decode_failed,
                 R.string.live_stream_unsupported,
@@ -115,6 +120,10 @@ internal class AutoPlayback(
         slots.clear()
     }
 
+    fun cancel(index: Int) {
+        slots.remove(index)?.cancel()
+    }
+
     fun resumable(stream: LiveCameraStream): Boolean {
         val slot = slots[stream.index]
         val recovering = slot?.seen == true && slot.job?.isActive == true
@@ -128,7 +137,7 @@ internal class AutoPlayback(
     ) {
         if (network == null || !host.interactive) return
         if (!prefs.automatic) {
-            if (stream.rendered) prefs.notifyLoss()
+            if (stream.rendered && !LiveFailure.accessIssue(failure)) prefs.notifyLoss(stream.index)
             return
         }
         val anchor = anchor(stream) ?: return
@@ -140,7 +149,7 @@ internal class AutoPlayback(
         slot.seen = slot.seen || stream.rendered
         val step = slot.budget.next(failure, slot.seen, anchor.hasOnvif() || xm, stream.compatible)
         if (step == RecoveryStep.STOP) {
-            notifyInterruption(slot, failure)
+            notifyInterruption(slot, stream.index, failure)
         } else {
             schedule(slot, stream, current, network, step)
         }
@@ -148,9 +157,10 @@ internal class AutoPlayback(
 
     private fun notifyInterruption(
         slot: RecoverySlot,
+        lens: Int,
         failure: Int,
     ) {
-        if (slot.seen && !LiveFailure.accessIssue(failure)) prefs.notifyLoss()
+        if (slot.seen && !LiveFailure.accessIssue(failure)) prefs.notifyLoss(lens)
     }
 
     private fun anchor(stream: LiveCameraStream) = if (stream.index == 1) host.camera.secondLens() else host.camera
@@ -163,6 +173,7 @@ internal class AutoPlayback(
         step: RecoveryStep,
     ) {
         val owner = host.camera
+        val cause = stream.lastFailure
         slot.job =
             host.lifecycleScope.launch {
                 delay(if (step == RecoveryStep.RECONNECT) RECONNECT_MS else RECOVERY_MS)
@@ -186,7 +197,9 @@ internal class AutoPlayback(
                     }
                 if (!eligible(stream, owner, network)) return@launch
                 if (step == RecoveryStep.COMPATIBILITY) stream.compatible = true
-                if (step == RecoveryStep.PROFILE) slot.pending = next
+                if (step == RecoveryStep.PROFILE) {
+                    slot.pending = next.takeIf { cause != null && RecoveryBudget.formatIssue(cause) }
+                }
                 host.tryStream(stream, if (next === current) stream.quality else next, network)
             }
     }
@@ -255,10 +268,13 @@ internal class AutoPlayback(
         val slot = slots[stream.index] ?: return
         slot.cancel()
         val current = stream.quality
+        val clock = stream.videoClock
+        val started = SystemClock.elapsedRealtime()
         slot.job =
             host.lifecycleScope.launch {
                 delay(STABLE_MS)
-                if (!stream.ready || !host.interactive) return@launch
+                if (!stream.ready || !host.interactive || clock !== stream.videoClock) return@launch
+                if (!steadyVideo(started, clock.get(), SystemClock.elapsedRealtime())) return@launch
                 val unchanged = current != null && current === slot.pending && current === stream.quality
                 if (unchanged && prefs.remember) {
                     save(stream)

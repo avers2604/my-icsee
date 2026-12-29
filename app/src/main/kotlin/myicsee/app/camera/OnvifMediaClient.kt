@@ -75,6 +75,13 @@ internal class OnvifMediaClient
         private var defaultVelocity = false
         private var presets = emptyList<Preset>()
         private val movement = OnvifPtz()
+        var motorIdentity: String = ""
+            private set
+
+        var singleMotorSource = false
+            private set
+
+        @Volatile var manualMove: PtzManualMove? = null
         private var presetRead = false
 
         val speeds get() = movement.choices
@@ -178,6 +185,8 @@ internal class OnvifMediaClient
         }
 
         private fun resetPtz() {
+            motorIdentity = ""
+            singleMotorSource = false
             ptz = null
             profileToken = null
             defaultVelocity = false
@@ -232,12 +241,15 @@ internal class OnvifMediaClient
         ) {
             resetPtz()
             if (!OnvifMediaCodec.token(token)) throw IOException("Invalid profile")
+            val available = profiles()
             val selected =
-                OnvifPtz.selectedProfile(profiles(), token, expectedSource)
+                OnvifPtz.selectedProfile(available, token, expectedSource)
                     ?: throw OnvifFailure(R.string.ptz_missing_config)
             val endpoint = service(true)
             ptz = endpoint
             profileToken = selected.token
+            motorIdentity = selected.ptzConfig
+            singleMotorSource = OnvifPtz.singleSource(available, selected)
             defaultVelocity = selected.defaultVelocity
             options =
                 describe(R.string.ptz_options_error) {
@@ -447,6 +459,7 @@ internal class OnvifMediaClient
         }
 
         private fun checkDispatch(op: Operation) {
+            if (op == Operation.RELATIVE || op == Operation.GOTO) manualMove?.checkDispatch()
             if (op.continuous() && pulseCancelled) throw CancelledHold()
             if (op == Operation.RELATIVE && allowRelativeMove?.invoke() == false) throw IOException("Frame expired")
         }
@@ -478,6 +491,7 @@ internal class OnvifMediaClient
                     output.flush()
                 } finally {
                     if (op.continuous()) pulse?.sent()
+                    if (op == Operation.RELATIVE || op == Operation.GOTO) manualMove?.sent()
                 }
                 OnvifHttpResponse.read(connection.getInputStream())
             }
@@ -486,6 +500,7 @@ internal class OnvifMediaClient
         @Synchronized
         override fun close() {
             closed = true
+            manualMove?.cancel()
             endPulse()
             transport.close()
         }

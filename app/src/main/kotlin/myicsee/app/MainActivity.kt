@@ -125,6 +125,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var offered = false
+    private var lanNotice: android.app.AlertDialog? = null
+    private fun hasLanPermission() = myicsee.app.camera.localAccessGranted(this)
+
+    private val lanPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed && hasLanPermission()) {
+            previewAllowed = true
+            previewEpoch++
+        } else offerLanPermission()
+    }
+
+    private fun offerLanPermission() {
+        if (isFinishing || isDestroyed || lanNotice?.isShowing == true) return
+        lanNotice = android.app.AlertDialog.Builder(this).setTitle(R.string.lan_title)
+            .setMessage(R.string.lan_needed)
+            .setPositiveButton(if (offered) R.string.lan_settings else R.string.lan_allow) { _, _ ->
+                if (!offered) {
+                    offered = true
+                    lanPermission.launch(myicsee.app.camera.LOCAL_ACCESS)
+                } else {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", packageName, null)))
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private lateinit var model: HomeViewModel
     internal val board by lazy(LazyThreadSafetyMode.NONE) { HomeBoard(this, model.refusals) }
     internal var liveHome by mutableStateOf(true)
@@ -139,6 +165,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        liveHome = savedInstanceState?.getBoolean("live_home", true)
+            ?: getSharedPreferences("home_modes", 0).getBoolean("live_start", true)
         appearance = AppearanceStore(applicationContext)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[HomeViewModel::class.java]
@@ -197,6 +225,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("live_home", liveHome)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onStart() {
         super.onStart()
         model.startSession()
@@ -210,7 +243,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        previewAllowed = true
+        previewAllowed = hasLanPermission()
+        if (!previewAllowed) offerLanPermission() else lanNotice?.dismiss()
     }
 
     override fun onPause() {
@@ -394,7 +428,6 @@ private class CameraPage(
         stills.clear()
         retention.clear()
         failedPreviews.clear()
-        lenses.clear()
         model.search("")
         showSearch = false
         model.navigate(next)

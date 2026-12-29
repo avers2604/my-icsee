@@ -1,55 +1,76 @@
 package myicsee.core
 
-import java.util.concurrent.atomic.AtomicReference
+import java.util.UUID
 
-/** Background observation and explicit HEVC diagnostic must not overlap, including teardown.
- * Ordinary live playback remains governed by PlaybackAdmission separately.
- */
+/** Two independent hosts at most, including workers that are closing. HEVC diagnostics are exclusive. */
 class ObservationAdmission {
-    private val active = AtomicReference<Lease?>(null)
+    private val active = linkedSetOf<Lease>()
 
     class Lease internal constructor(
         private val gate: ObservationAdmission,
         val cameraId: String?,
+        val slot: Int,
     ) : AutoCloseable {
-        // The worker resolves the saved host after acquiring the ID. Keep it on this lease
-        // so a late update from a stopped session cannot affect the next observation.
+        val token: String = UUID.randomUUID().toString()
+
         @Volatile var host: String? = null
             private set
 
-        fun bindHost(value: String) {
-            require(cameraId != null && value.isNotBlank())
-            host = value
-        }
+        /** Only a successful bind authorizes the worker to open a connection. */
+        fun bindHost(value: String): Boolean =
+            synchronized(gate) {
+                val eligible =
+                    cameraId != null && this in gate.active && value.isNotBlank() &&
+                        (host == null || host == value) && gate.active.none { it !== this && it.host == value }
+                if (eligible) host = value
+                eligible
+            }
 
         override fun close() {
-            gate.active.compareAndSet(this, null)
+            synchronized(gate) { gate.active.remove(this) }
         }
     }
 
-    private fun acquire(cameraId: String?): Lease? {
-        val next = Lease(this, cameraId)
-        return if (active.compareAndSet(null, next)) next else null
+    @Synchronized fun canObserve(
+        cameraId: String,
+        host: String? = null,
+    ): Boolean =
+        ObservationPolicy.validCamera(cameraId) &&
+            (host == null || host.isNotBlank()) &&
+            active.size < MAX_CAMERAS &&
+            active.none { it.cameraId == null || it.cameraId == cameraId || (host != null && it.host == host) }
+
+    @Synchronized fun tryObserve(
+        cameraId: String,
+        host: String? = null,
+    ): Lease? {
+        if (!canObserve(cameraId, host)) return null
+        val slot = (1..MAX_CAMERAS).first { n -> active.none { it.slot == n } }
+        return Lease(this, cameraId, slot).also {
+            active.add(it)
+            if (host != null) check(it.bindHost(host))
+        }
     }
 
-    fun tryObserve(cameraId: String): Lease? = if (ObservationPolicy.validCamera(cameraId)) acquire(cameraId) else null
+    @Synchronized fun tryDiagnostic(): Lease? =
+        if (active.isEmpty()) Lease(this, null, 0).also(active::add) else null
 
-    fun tryDiagnostic(): Lease? = acquire(null)
+    @Synchronized fun activeCameraId(): String? = active.firstOrNull()?.cameraId
 
-    fun activeCameraId(): String? = active.get()?.cameraId
+    @Synchronized fun owner(
+        cameraId: String?,
+        host: String?,
+    ): Lease? = active.firstOrNull { it.cameraId != null && (it.cameraId == cameraId || host != null && it.host == host) }
 
     fun observing(
         cameraId: String?,
         host: String?,
-    ): Boolean {
-        val lease = active.get() ?: return false
-        if (lease.cameraId == null) return false
-        return lease.cameraId == cameraId || (host != null && lease.host == host)
-    }
+    ): Boolean = owner(cameraId, host) != null
 
-    fun isBusy(): Boolean = active.get() != null
+    @Synchronized fun isBusy(): Boolean = active.isNotEmpty()
 
     companion object {
+        const val MAX_CAMERAS = 2
         val shared = ObservationAdmission()
     }
 }

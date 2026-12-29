@@ -35,7 +35,12 @@ internal class VisionTarget(
 internal class VisionOptions(
     val alerts: Boolean,
     val follow: Boolean,
-)
+    val zone: PtzZoneRequest? = null,
+) {
+    init {
+        require(!follow || zone == null)
+    }
+}
 
 /** Explicit, per-view opt-in. Creation is safe before Activity.onCreate. */
 internal class PhoneVision(
@@ -66,6 +71,27 @@ internal class PhoneVision(
         val target = VisionTarget(camera, lens, frame, clock, network)
         val alerts = check(R.string.vision_alerts)
         val follow = check(R.string.vision_follow)
+        val offer = check(R.string.ptz20_hint_enable)
+        val once = check(R.string.ptz20_auto_enable)
+        val other = CheckBox(host).apply {
+            isSaveEnabled = false
+            text = host.getString(R.string.ptz20_other_motor, 2 - lens, lens + 1)
+        }
+        once.visible(false)
+        other.visible(false)
+        follow.setOnCheckedChangeListener { _, on -> offer.isEnabled = !on }
+        offer.setOnCheckedChangeListener { _, on ->
+            follow.isEnabled = !on
+            if (!on) {
+                once.isChecked = false
+                other.isChecked = false
+            }
+            once.visible(on && target.supportsPan())
+            other.visible(on && camera.hasSecondLens())
+            dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setText(
+                if (on) R.string.ptz20_arm_start else R.string.vision_start,
+            )
+        }
         val form =
             LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
@@ -74,6 +100,11 @@ internal class PhoneVision(
                 addView(text(R.string.vision_info))
                 addNotificationChoice(this, alerts)
                 if (target.supportsPan()) addView(follow) else addView(text(R.string.vision_no_motor))
+                if (camera.hasOnvif() && !frame.region.split) {
+                    addView(offer)
+                    addView(once)
+                    addView(other)
+                }
             }
         dialog =
             AlertDialog
@@ -83,7 +114,13 @@ internal class PhoneVision(
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.vision_start) { _, _ ->
                     dialog = null
-                    start(target, VisionOptions(alerts.isChecked, follow.isChecked))
+                    val zone = if (offer.isChecked && !follow.isChecked) {
+                        val motor = if (other.isChecked) 1 - lens else lens
+                        PtzZoneRequest(motor, once.isChecked && target.supportsPan())
+                    } else {
+                        null
+                    }
+                    start(target, VisionOptions(alerts.isChecked, follow.isChecked, zone))
                 }.show()
         dialog?.setOnDismissListener { dismissed ->
             if (dialog === dismissed) {

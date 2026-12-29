@@ -17,6 +17,7 @@ internal class XmPtzControls(
     private val changed: (XmPtzSession) -> Unit,
 ) {
     private val row = LinearLayout(host)
+    private val calibration = PtzCalibration(host, cameraId)
     private val motor = Button(host)
     private val speed = Button(host)
     private var chooser: AlertDialog? = null
@@ -51,6 +52,13 @@ internal class XmPtzControls(
             },
         )
 
+    private fun speedFor(motor: XmPtzMotor) = calibration.speed(motor, load(host, cameraId))
+
+    fun restore(session: XmPtzSession) {
+        val single = session.selection?.motor ?: return
+        session.select(single, speedFor(single))
+    }
+
     fun display(
         session: XmPtzSession,
         enabled: Boolean,
@@ -63,7 +71,7 @@ internal class XmPtzControls(
         motor.isSelected = current == null
         motor.setOnClickListener {
             choose(R.string.xm_motor_choose, motors.map(::motorLabel), motors.indexOf(current?.motor)) { index ->
-                if (session.select(motors[index], current?.speed ?: load(host, cameraId))) changed(session)
+                if (session.select(motors[index], speedFor(motors[index]))) changed(session)
             }
         }
         val setting = current?.speed ?: load(host, cameraId)
@@ -75,13 +83,7 @@ internal class XmPtzControls(
             choose(R.string.xm_motor_speeds, options.map(::speedLabel), options.indexOf(setting)) { index ->
                 val choice = options[index]
                 if (session.select(current.motor, choice)) {
-                    host
-                        .getSharedPreferences(
-                            PREFS,
-                            Context.MODE_PRIVATE,
-                        ).edit()
-                        .putString(cameraId, choice.name)
-                        .apply()
+                    calibration.saveSpeed(current.motor, choice)
                     changed(session)
                 }
             }
@@ -120,6 +122,7 @@ internal class XmPtzControls(
             id: String,
         ) {
             OnvifPtzChoices.forget(context, id)
+            PtzCalibration.forget(context, id)
             context
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()

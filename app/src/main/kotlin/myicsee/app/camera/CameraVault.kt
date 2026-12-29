@@ -192,7 +192,14 @@ internal class CameraVault private constructor(
                 }
             if (removed) {
                 CameraObservationService.stopIfCamera(context, id)
+                CameraEventNotifications(context).silence(id, false)
                 FrameRegionPicker.forget(context, id)
+                CameraWidget.clear(context, id)
+                XmEvidence.forget(id)
+                StreamAlerts.restored(context, id, 0)
+                StreamAlerts.restored(context, id, 1)
+                val view = context.getSharedPreferences("viewer17", 0)
+                view.edit().also { editor -> view.all.keys.filter { it.startsWith("$id.") }.forEach { editor.remove(it) } }.apply()
                 HomeVpn.local(context, id)
                 XmPtzControls.forget(context, id)
             }

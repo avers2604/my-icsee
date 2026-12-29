@@ -1,10 +1,12 @@
 package myicsee.app.camera
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import myicsee.app.R
@@ -22,6 +24,14 @@ internal class PreviewTalk(
     private var pending: CameraProfile? = null
     private var consent: AlertDialog? = null
     private var client: DvripLightingClient? = null
+    private var armed: CameraProfile? = null
+    private var pointer = -1
+    private val expire = Runnable {
+        if (armed != null) {
+            clearArm()
+            ui.status.setText(R.string.ptz20_hold_expired)
+        }
+    }
     private val requestPermission =
         host.registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
@@ -29,11 +39,76 @@ internal class PreviewTalk(
         )
     val active get() = client != null
 
+    init {
+        attachHold()
+    }
+
+    /** The neutral consent option authorizes the next press only. Plain taps still use onClick. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachHold() {
+        ui.talk.setOnTouchListener { view, event ->
+            val camera = armed
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && camera != null) {
+                clearArm()
+                if (event.pointerCount == 1 && host.hasWindowFocus() && event.isInside(view.width, view.height)) {
+                    start(camera)
+                    if (active) {
+                        pointer = event.getPointerId(0)
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                        view.isPressed = true
+                    }
+                }
+                true
+            } else if (pointer >= 0) {
+                if (event.actionMasked != MotionEvent.ACTION_MOVE ||
+                    event.pointerCount != 1 || event.getPointerId(0) != pointer ||
+                    !event.isInside(view.width, view.height)
+                ) close()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun MotionEvent.isInside(width: Int, height: Int) =
+        x in 0f..<width.toFloat() && y in 0f..<height.toFloat() &&
+            flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) == 0
+
+    private fun arm(camera: CameraProfile) {
+        if (active || !allowed(camera) || !granted()) return
+        armed = camera
+        ui.talk.setText(R.string.ptz20_hold_mic)
+        ui.talk.contentDescription = host.getString(R.string.ptz20_hold_mic)
+        ui.status.setText(R.string.ptz20_hold_tip)
+        ui.talk.postDelayed(expire, 12_000L)
+    }
+
+    private fun clearArm() {
+        if (armed == null) return
+        ui.talk.removeCallbacks(expire)
+        armed = null
+        ui.talk.setText(R.string.quick_talk)
+        ui.talk.contentDescription = host.getString(R.string.talk_start)
+    }
+
+    private fun resetPointer() {
+        if (pointer < 0) return
+        pointer = -1
+        ui.talk.isPressed = false
+        ui.talk.parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    fun focusLost() {
+        if (pointer >= 0 || armed != null) close()
+    }
+
     private fun granted() =
         host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun request(camera: CameraProfile) {
         if (!allowed(camera) || active || consent != null) return
+        clearArm()
         if (!granted()) {
             pending = camera
             requestPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -45,6 +120,7 @@ internal class PreviewTalk(
                 .setTitle(R.string.talk_start)
                 .setMessage(R.string.talk_consent)
                 .setPositiveButton(android.R.string.ok) { _, _ -> start(camera) }
+                .setNeutralButton(R.string.ptz20_hold_option) { _, _ -> arm(camera) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .setOnDismissListener { if (consent === it) consent = null }
                 .show()
@@ -109,6 +185,7 @@ internal class PreviewTalk(
         host.runOnUiThread {
             if (client !== current) return@runOnUiThread
             client = null
+            resetPointer()
             render(false)
             if (sent == null && DvripFeedback.watch(ui.status, camera.host())) return@runOnUiThread
             ui.status.setText(if (sent == null || sent == 0) R.string.talk_failed else R.string.talk_sent)
@@ -123,6 +200,8 @@ internal class PreviewTalk(
     }
 
     override fun close() {
+        clearArm()
+        resetPointer()
         consent?.dismiss()
         consent = null
         val old = client ?: return

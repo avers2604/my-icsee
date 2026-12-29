@@ -154,6 +154,21 @@ internal fun SettingsPanels(options: HomeOptions) {
             )
         }
         Panel {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val prefs = remember(context) { context.getSharedPreferences("home_modes", 0) }
+            var startLive by remember(prefs) { mutableStateOf(prefs.getBoolean("live_start", true)) }
+            SectionHeading(R.drawable.ic_camera, R.string.cap_start)
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                for (choice in listOf(true, false)) {
+                    Choice(stringResource(if (choice) R.string.cap_live else R.string.cap_still), choice == startLive, enabled) {
+                        prefs.edit().putBoolean("live_start", choice).apply()
+                        startLive = choice
+                    }
+                }
+            }
+            Detail(R.string.cap_start_hint)
+        }
+        Panel {
             SectionHeading(R.drawable.ic_moon, R.string.home_appearance)
             ThemeChoices(options.theme, enabled, options.onTheme)
             Detail(R.string.home_theme_note)

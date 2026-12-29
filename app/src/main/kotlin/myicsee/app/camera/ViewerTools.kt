@@ -18,7 +18,20 @@ internal class ViewerTools(
     private val target: () -> CameraVideoFrame,
     private val route: PreviewRoute,
 ) {
-    private val capture = LiveCapture(host) { host.refresh() }
+    private val capture = LiveCapture(host, { active().videoClock.get() }) { host.refresh() }
+    val recording get() = capture.recording
+    fun stopRecording() = capture.close()
+    private val replayControl = ReplayControl(host)
+    private val timer = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            val elapsed = capture.elapsedSeconds
+            actions.stop.text = host.getString(R.string.clip_timer, elapsed / 60, elapsed % 60)
+            actions.stop.contentDescription = host.getString(R.string.capture_stop) + " " + actions.stop.text
+            actions.stop.postDelayed(this, 500L)
+        }
+    }
+
     private val vision by lazy {
         PhoneVision(host) {
             analysing = false
@@ -39,6 +52,18 @@ internal class ViewerTools(
 
     fun bind(ui: LivePreviewUi) {
         actions = ui.actions
+        actions.stop.setOnClickListener { stopRecording() }
+        actions.replay.setOnClickListener {
+            if (host.interactive && active().ready && !target().region.cropped) {
+                host.present { replayControl.dialog(active(), actions.replay) }
+            }
+        }
+        actions.widget.setOnClickListener {
+            host.present { CameraWidget.show(host, active(), target()) }
+        }
+        actions.capabilities.setOnClickListener {
+            host.present { CapabilitySheet(host, ui, active()).also { it.show() } }
+        }
         actions.photo.setOnClickListener {
             if (host.interactive && active().ready) capture.photo(target())
         }
@@ -49,7 +74,7 @@ internal class ViewerTools(
         actions.detect.setOnClickListener {
             if (host.interactive && active().ready) {
                 host.dismissControls()
-                halt()
+                clearGestures()
                 val owner = host.camera
                 val camera = if (owner.hasSecondLens()) owner else active().quality ?: owner
                 analysing = true
@@ -60,7 +85,7 @@ internal class ViewerTools(
         actions.zoom.setOnClickListener {
             if (active().ready) {
                 host.dismissControls()
-                if (analysing) halt()
+                if (analysing) clearGestures()
                 val view = target()
                 view.zoom.enabled = true
                 val next = if (view.zoom.factor >= ZOOM_LIMIT) 1f else view.zoom.factor * 2f
@@ -74,7 +99,7 @@ internal class ViewerTools(
         ui: LivePreviewUi,
         device: () -> Boolean,
         failedStream: () -> LiveCameraStream?,
-        openArchive: (java.time.LocalDate?, Int?) -> Unit,
+        openArchive: (java.time.LocalDate?, Int?, Int?) -> Unit,
     ) {
         ui.light.setOnClickListener {
             if (device()) host.present { DvripLightingDialog(host, host.camera).also { it.show() } }
@@ -82,16 +107,16 @@ internal class ViewerTools(
         ui.ai.setOnClickListener {
             if (device()) host.present(mute = true) { TrackingSheet(host, host.camera, true).also { it.show() } }
         }
-        ui.archive.setOnClickListener { openArchive(null, null) }
+        ui.archive.setOnClickListener { openArchive(null, null, null) }
         ui.events.setOnClickListener {
             host.present(mute = true) {
-                CameraEventsDialog(host, host.camera) { day, channel ->
-                    openArchive(day, channel)
+                CameraEventsDialog(host, host.camera) { day, channel, second ->
+                    openArchive(day, channel, second)
                 }.also { it.show() }
             }
         }
         ui.zones.setOnClickListener {
-            halt()
+            clearGestures()
             host.present(mute = true) { CameraZoneDialog(host, host.camera, active().index).also { it.show() } }
         }
         ui.settings.setOnClickListener {
@@ -109,6 +134,11 @@ internal class ViewerTools(
 
     fun refresh(motor: Boolean) {
         val live = active().ready
+        actions.stop.removeCallbacks(timer)
+        actions.stop.visible(recording)
+        if (recording) timer.run()
+        actions.replay.isEnabled = live && !target().region.cropped && active().replay != null
+        replayControl.label(actions.replay, active().replay)
         actions.photo.isEnabled = live
         actions.record.isEnabled = live || capture.recording
         actions.record.setText(if (capture.recording) R.string.capture_stop else R.string.capture_video)
@@ -130,6 +160,11 @@ internal class ViewerTools(
 
     fun halt() {
         capture.close()
+        active().replay?.enable(0, false)
+        clearGestures()
+    }
+
+    fun clearGestures() {
         frame?.zoom?.let {
             it.enabled = false
             it.reset()
@@ -144,6 +179,10 @@ internal class ViewerTools(
 internal class ViewerActions(
     private val host: android.app.Activity,
 ) {
+    val stop = Button(host)
+    val replay = Button(host)
+    val capabilities = Button(host)
+    val widget = Button(host)
     val info = TextView(host)
     val photo = Button(host)
     val record = Button(host)

@@ -4,11 +4,17 @@ import android.app.Activity
 import android.app.DatePickerDialog
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.InputFilter
+import android.text.InputType
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.LayoutParams
@@ -19,14 +25,21 @@ import android.widget.Toast
 import myicsee.app.R
 import myicsee.app.camera.DvripArchiveCatalog.Entry
 import myicsee.core.ArchiveBrowse
+import myicsee.core.ArchiveCue
 import myicsee.core.ArchiveUiPolicy
+import myicsee.core.ChannelPolicy
+import myicsee.core.ObservationAdmission
 import myicsee.core.ThumbnailRequestGate
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private const val THUMB_TTL_MS = 60_000L
+private const val STOP_POLL_MS = 150L
+private const val STOP_POLLS = 40
 private const val FIRST_ARCHIVE_YEAR = 1970
 private const val LAST_ARCHIVE_YEAR = 9999
 private const val TIMELINE_DP = 200
@@ -78,8 +91,19 @@ internal class DvripArchiveDialog(
     private var eventChannel: Int? = null
     private var fromEvent = false
 
-    constructor(activity: Activity, camera: CameraProfile, initialDay: LocalDate, channel: Int?) :
-        this(activity, camera) {
+    private var phoneCue: ArchiveCue? = null
+    private var offsetSeconds = 0L
+    private val cue: ArchiveCue? get() = phoneCue?.corrected(offsetSeconds)
+    private val callbacks = Handler(Looper.getMainLooper())
+
+    constructor(
+        activity: Activity,
+        camera: CameraProfile,
+        initialDay: LocalDate,
+        channel: Int?,
+        second: Int? = null,
+    ) : this(activity, camera) {
+        phoneCue = second?.let { ArchiveCue(initialDay.atStartOfDay().plusSeconds(it.toLong())) }
         date = initialDay
         eventChannel = channel
         fromEvent = true
@@ -91,7 +115,39 @@ internal class DvripArchiveDialog(
 
     fun show() {
         if (!active) return
-        Search().show(savedLogin)
+        val owner = ObservationAdmission.shared.owner(camera.id, camera.host())
+        if (owner == null) {
+            Search().show(savedLogin)
+            return
+        }
+        val prompt = builder()
+            .setMessage(activity.getString(R.string.events20_busy, owner.slot))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.events20_stop_open, null)
+            .create()
+        replace(prompt)?.setOnClickListener {
+            if (owner === ObservationAdmission.shared.owner(camera.id, camera.host())) {
+                if (!CameraObservationService.stopSession(activity, owner)) {
+                    message(activity.getString(R.string.events_bg_blocking))
+                    return@setOnClickListener
+                }
+            }
+            prompt.setMessage(activity.getString(R.string.events20_stopping))
+            it.isEnabled = false
+            awaitRelease(owner, STOP_POLLS)
+        }
+    }
+
+    private fun awaitRelease(
+        owner: ObservationAdmission.Lease,
+        remaining: Int,
+    ) {
+        if (!active) return
+        when {
+            ObservationAdmission.shared.owner(camera.id, camera.host()) !== owner -> show()
+            remaining <= 0 -> message(activity.getString(R.string.events_bg_blocking))
+            else -> callbacks.postDelayed({ awaitRelease(owner, remaining - 1) }, STOP_POLL_MS)
+        }
     }
 
     private inner class Search(
@@ -102,6 +158,11 @@ internal class DvripArchiveDialog(
         private val form = column()
         private val channelInfo = TextView(activity)
         private val channels = Spinner(activity)
+        private val alternate = CheckBox(activity).apply { setText(R.string.events20_another_channel) }
+
+        private fun acceptChannel(channel: Int): Boolean =
+            ArchiveUiPolicy.eventChannelMatches(eventChannel, channel) ||
+                (alternate.isChecked && count != null && ChannelPolicy.permits(count, channel))
 
         fun show(initial: Login) {
             if (fromEvent) addEventNote()
@@ -123,7 +184,8 @@ internal class DvripArchiveDialog(
         }
 
         private fun addEventNote() {
-            val note = activity.getString(R.string.events_archive_note)
+            val note = phoneCue?.let { activity.getString(R.string.events20_approx, it.start.format(recordingTime)) }
+                ?: activity.getString(R.string.events_archive_note)
             val label =
                 eventChannel?.let {
                     activity.getString(
@@ -152,6 +214,7 @@ internal class DvripArchiveDialog(
             row.arrow("›", R.string.archive_next_day) { choose(ArchiveUiPolicy.shiftDay(date, 1)) }
             form.addView(row)
             form.archiveButton(R.string.archive_today) { choose(LocalDate.now()) }
+            phoneCue?.let { clockControls(it, ::choose) }
             pick.setOnClickListener {
                 datePicker =
                     DatePickerDialog(activity, { _, year, month, day ->
@@ -160,6 +223,42 @@ internal class DvripArchiveDialog(
                         }
                     }, date.year, date.monthValue - 1, date.dayOfMonth).also { it.show() }
             }
+        }
+
+        private fun clockControls(base: ArchiveCue, choose: (LocalDate) -> Unit) {
+            form.addView(TextView(activity).apply { setText(R.string.events20_correction) })
+            val field = EditText(activity).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+                filters = arrayOf(InputFilter.LengthFilter(6))
+                setText(offsetSeconds.toString())
+                setSelectAllOnFocus(true)
+                form.addView(this)
+            }
+            val info = TextView(activity)
+            val actualDay = form.archiveButton(R.string.events20_day) {
+                cue?.let { choose(it.event.toLocalDate()) }
+            }
+
+            fun update() {
+                val target = cue ?: return
+                actualDay.visibility =
+                    if (target.start.toLocalDate() == target.event.toLocalDate()) View.GONE else View.VISIBLE
+                info.text = activity.getString(R.string.events20_corrected, target.start.format(recordingTime))
+                info.visibility = if (offsetSeconds == 0L) View.GONE else View.VISIBLE
+            }
+            form.archiveButton(R.string.events20_correct) {
+                val seconds = field.text.toString().toLongOrNull()
+                val target = seconds?.let(base::corrected)
+                if (target != null) {
+                    offsetSeconds = seconds
+                    choose(target.start.toLocalDate())
+                    update()
+                } else {
+                    field.error = activity.getString(R.string.events20_correction)
+                }
+            }
+            form.addView(info)
+            update()
         }
 
         private fun channelControls() {
@@ -176,6 +275,7 @@ internal class DvripArchiveDialog(
                     setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                 }
             form.addView(channels)
+            if (eventChannel != null && (count ?: 0) > 1) form.addView(alternate)
             val selected = eventChannel?.takeIf { it in labels.indices } ?: preferred
             if (selected in labels.indices) channels.setSelection(selected)
         }
@@ -211,10 +311,10 @@ internal class DvripArchiveDialog(
                     .create()
             replace(picker)?.setOnClickListener {
                 val channel = channels.selectedItemPosition
-                if (ArchiveUiPolicy.eventChannelMatches(eventChannel, channel)) {
+                if (acceptChannel(channel)) {
                     submit(channel)
                 } else {
-                    channelInfo.setText(R.string.archive_event_channel_mismatch)
+                    channelInfo.setText(R.string.events20_mismatch)
                 }
             }
         }
@@ -225,10 +325,7 @@ internal class DvripArchiveDialog(
                 when {
                     !fromEvent -> null
                     (eventChannel ?: 0) != 0 && count == null -> R.string.events_archive_detect
-                    !ArchiveUiPolicy.eventChannelMatches(
-                        eventChannel,
-                        channel,
-                    ) -> R.string.archive_event_channel_mismatch
+                    !acceptChannel(channel) -> R.string.events20_mismatch
                     else -> null
                 }
             if (channelError != null) {
@@ -265,14 +362,17 @@ internal class DvripArchiveDialog(
                 }
             }
             if (!login.compatible) form.archiveButton(R.string.archive_thumbnail_clear) { clearThumbnails() }
-            addTimeline()
-            addPages()
+            val jump = addTimeline()
+            addPages(jump?.matches?.firstOrNull() ?: 0)
             replace(
                 builder()
                     .setView(ScrollView(activity).apply { addView(form) })
                     .setPositiveButton(android.R.string.ok, null)
                     .create(),
             )
+            if (!login.compatible && jump != null && jump.matches.isNotEmpty()) {
+                select(jump.matches.toIntArray(), jump.second)
+            }
         }
 
         private fun summary() =
@@ -287,8 +387,10 @@ internal class DvripArchiveDialog(
                 ),
             )
 
-        private fun addTimeline() {
+        private fun addTimeline(): ArchiveCue.Jump? {
             val timeline = ArchiveDayTimeline(activity, day, entries)
+            val jump = cue?.let { timeline.highlight(it) }
+            if (jump != null) addJump(jump)
             val tools = LinearLayout(activity)
 
             fun tool(
@@ -304,6 +406,43 @@ internal class DvripArchiveDialog(
             form.addView(tools)
             if (!login.compatible) timeline.setSelection(::select)
             form.addView(timeline, LayoutParams(LayoutParams.MATCH_PARENT, dp(TIMELINE_DP)))
+            return jump
+        }
+
+        private fun addJump(jump: ArchiveCue.Jump) {
+            val label = LocalTime.ofSecondOfDay(jump.second.toLong()).format(clockTime)
+            if (jump.matches.isEmpty()) {
+                form.addView(TextView(activity).apply { text = activity.getString(R.string.events20_gap, label) })
+                if (!login.compatible) offerNearest(jump.second)
+            } else if (!login.compatible) {
+                form.archiveButton(R.string.events20_jump) {
+                    select(jump.matches.toIntArray(), jump.second)
+                }.text = activity.getString(R.string.events20_jump, label)
+            }
+            val target = cue ?: return
+            val nextDay = target.event.toLocalDate()
+            if (day != nextDay) {
+                form.archiveButton(R.string.events20_day) {
+                    clearThumbnails()
+                    date = nextDay
+                    Search(count, count != null, channel).show(login)
+                }
+            }
+        }
+
+        private fun offerNearest(second: Int) {
+            val midnight = day.atStartOfDay()
+            val nearest = entries.mapNotNull { entry ->
+                val range = myicsee.core.ArchiveNavigation.window(day, entry.begin, entry.end)
+                    ?: return@mapNotNull null
+                val first = Duration.between(midnight, range.start).seconds.toInt()
+                val last = first + range.seconds - 1
+                entry to second.coerceIn(first, last)
+            }.minByOrNull { kotlin.math.abs(it.second - second) } ?: return
+            val label = LocalTime.ofSecondOfDay(nearest.second.toLong()).format(clockTime)
+            form.archiveButton(R.string.events20_nearest) {
+                openAt(source(nearest.first), nearest.second)
+            }.text = activity.getString(R.string.events20_nearest, label)
         }
 
         private fun source(entry: Entry) = ArchiveSource(camera, login.user, login.password, channel, day, entry)
@@ -331,7 +470,7 @@ internal class DvripArchiveDialog(
                     .show()
         }
 
-        private fun addPages() {
+        private fun addPages(initialIndex: Int) {
             val pager = LinearLayout(activity)
             form.addView(pager)
             val rows = column()
@@ -355,7 +494,7 @@ internal class DvripArchiveDialog(
             previous = pager.arrow("‹", R.string.archive_previous_page) { render(page - 1) }
             pager.addView(pageInfo, stretch())
             next = pager.arrow("›", R.string.archive_next_page) { render(page + 1) }
-            render(0)
+            render(initialIndex / ArchiveUiPolicy.PAGE_SIZE)
         }
 
         private fun addEntry(
@@ -436,8 +575,7 @@ internal class DvripArchiveDialog(
         segment =
             ArchiveSegmentDialog(
                 activity,
-                source.day,
-                source.entry,
+                source,
                 offset,
                 { start, speed ->
                     if (active) {
@@ -447,8 +585,8 @@ internal class DvripArchiveDialog(
                             }.also { it.show() }
                     }
                 },
-                { start ->
-                    if (active) exporter = ArchiveExportDialog(activity, source, start).also { it.show() }
+                { start, seconds ->
+                    if (active) exporter = ArchiveExportDialog(activity, source, start, seconds).also { it.show() }
                 },
             ).also { it.show() }
     }
@@ -474,6 +612,14 @@ internal class DvripArchiveDialog(
                     view.setImageBitmap(bitmap)
                     view.visibility = View.VISIBLE
                     previous?.recycle()
+                    callbacks.postDelayed({
+                        if (thumbnails[view] === bitmap) {
+                            thumbnails.remove(view)
+                            view.setImageDrawable(null)
+                            view.visibility = View.GONE
+                            bitmap.recycle()
+                        }
+                    }, THUMB_TTL_MS)
                 } else {
                     bitmap.recycle()
                 }
@@ -494,6 +640,7 @@ internal class DvripArchiveDialog(
     }
 
     override fun close() {
+        callbacks.removeCallbacksAndMessages(null)
         super.close()
         clearThumbnails()
         closeMedia()

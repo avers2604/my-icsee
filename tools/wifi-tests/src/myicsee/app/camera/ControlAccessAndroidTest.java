@@ -52,18 +52,31 @@ public class ControlAccessAndroidTest {
         CameraProfile owner = camera("192.168.10.13");
         CameraProfile other = camera("192.168.10.14");
         CameraProfile alias = camera("192.168.10.13");
-        try (var lease = ObservationAdmission.Companion.getShared().tryObserve(owner.id)) {
+        try (var lease = ObservationAdmission.Companion.getShared().tryObserve(owner.id, owner.host())) {
             assertNotNull(lease);
-            lease.bindHost(owner.host());
+            assertEquals(owner.host(), lease.getHost());
             for (CameraProfile camera : new CameraProfile[]{owner, other, alias}) {
-                try (var events = new CameraEventsDialog(activity, camera, (day, channel) -> {})) {
+                try (var events = new CameraEventsDialog(activity, camera, (day, channel, second) -> {})) {
                     events.show();
                     Button background = ReflectionHelpers.getField(events, "backgroundButton");
                     Button archive = ReflectionHelpers.getField(events, "archiveButton");
-                    assertEquals(camera == owner, background.isEnabled());
-                    int label = camera == owner ? R.string.events_bg_stop : R.string.events_bg_other;
-                    assertEquals(activity.getString(label), background.getText().toString());
-                    assertEquals(camera == other, archive.isEnabled());
+                    // A second device has its own free slot. An alias cannot take over a live session.
+                    assertEquals(camera != alias, background.isEnabled());
+                    String label = camera == owner ? activity.getString(R.string.events20_stop_session, lease.getSlot())
+                            : activity.getString(camera == alias ? R.string.events20_host_busy : R.string.events_bg_start);
+                    assertEquals(label, background.getText().toString());
+                    assertTrue(archive.isEnabled());
+                    if (camera != other) {
+                        try (var handoff = new DvripArchiveDialog(activity, camera)) {
+                            handoff.show();
+                            var prompt = (android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                            assertTrue(prompt.isShowing());
+                            assertEquals(activity.getString(R.string.events20_stop_open),
+                                prompt.getButton(android.app.AlertDialog.BUTTON_POSITIVE).getText().toString());
+                            prompt.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+                            assertSame(lease, ObservationAdmission.Companion.getShared().owner(owner.id, owner.host()));
+                        }
+                    }
                 }
             }
         } finally {

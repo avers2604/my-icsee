@@ -81,7 +81,7 @@ public class ControlPanelAndroidTest {
         try (DvripLightingDialog light=new DvripLightingDialog(host,camera);
              DvripArchiveDialog archive=new DvripArchiveDialog(host,camera);
              CameraDiagnosticsDialog diagnostics=new CameraDiagnosticsDialog(host,camera);
-             CameraEventsDialog events=new CameraEventsDialog(host,camera,(day,channel)->{})) {
+             CameraEventsDialog events=new CameraEventsDialog(host,camera,(day,channel,second)->{})) {
             light.show(); captureAllowed().dismiss();
             archive.show(); captureAllowed().dismiss();
             diagnostics.show(); captureAllowed().dismiss();
@@ -98,8 +98,15 @@ public class ControlPanelAndroidTest {
             assertEquals(host.getString(myicsee.app.R.string.ptz_xm),choose.getText().toString());
             choose.performClick();
             captureAllowed().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
-            assertTrue(panel.getChildCount()==3 || panel.getChildCount()==4);
-            if(panel.getChildCount()==4) assertEquals(View.GONE,panel.getChildAt(1).getVisibility());
+            // The new direction button is present before the optional retry control.
+            assertTrue(panel.getChildCount()==4 || panel.getChildCount()==5);
+            Button axes = (Button)panel.getChildAt(3);
+            assertEquals(host.getString(myicsee.app.R.string.ptz20_axes), axes.getText().toString());
+            assertFalse(axes.isEnabled());
+            if (panel.getChildCount()==5) {
+                assertEquals(View.GONE, panel.getChildAt(1).getVisibility());
+                assertEquals(View.GONE, axes.getVisibility());
+            }
             assertEquals(5,((FrameLayout)panel.getChildAt(1)).getChildCount());
             assertEquals(0,host.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
         }

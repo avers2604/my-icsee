@@ -26,6 +26,21 @@ class HomeScreenAndroidTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun pausedHomeSurvivesTabsAndRecreation() {
+        rule.waitUntil(15000) { rule.onAllNodesWithText("Добавить камеру").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnIdle { rule.activity.liveHome = false }
+        rule.onNodeWithText("События").performClick()
+        rule.onNodeWithText("Камеры").performClick()
+        rule.runOnIdle { assertFalse(rule.activity.liveHome) }
+        rule.activityRule.scenario.recreate()
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertFalse(rule.activity.liveHome)
+            assertTrue(rule.activity.getSharedPreferences("home_modes", 0).getBoolean("live_start", true))
+        }
+    }
+
+    @Test
     fun liveByDefaultAndOneTapPauseResume() {
         rule.waitUntil(10000) {
             rule.onAllNodesWithText("Добавить камеру").fetchSemanticsNodes().isNotEmpty()

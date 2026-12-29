@@ -54,7 +54,11 @@ internal class HomeRefusals {
 
     fun note(source: WallSource, error: Int) {
         val host = source.camera.host ?: return
-        if (LiveFailure.accessIssue(error) || error == R.string.camera_preview_credentials) byHost[host] = error
+        if (LiveFailure.accessIssue(error) || error == R.string.camera_preview_credentials ||
+            error == R.string.stream_light_denied
+        ) {
+            byHost[host] = error
+        }
     }
 
     fun reason(source: WallSource) = byHost[source.camera.host]

@@ -22,6 +22,13 @@ internal class PreviewRecovery(
         ui.quality.setOnClickListener { chooseQuality(active()) }
         ui.repair.setOnClickListener { failed()?.let(::repair) }
         ui.rememberStream.setOnClickListener { rememberStream(active()) }
+        ui.restoreStream.setOnClickListener {
+            if (host.interactive && !saving && !host.recording) {
+                val stream = active()
+                host.cancelRecovery(stream)
+                applyRepair(stream, RepairOption.RESET)
+            }
+        }
     }
 
     fun update(
@@ -34,11 +41,14 @@ internal class PreviewRecovery(
         ui.repair.isEnabled = !talking && !saving
         val trial = active.quality
         val canSave = trial != null && active.rendered && RecoveredProfile.changed(host.camera, trial, active.index)
+        ui.restoreStream.visible(canSave)
+        ui.restoreStream.isEnabled = !saving && !talking && !host.recording
         ui.rememberStream.visible(canSave)
         ui.rememberStream.isEnabled = !saving && !talking
     }
 
     private fun repair(stream: LiveCameraStream) {
+        host.cancelRecovery(stream)
         val owner = host.camera
         host.present(mute = true) {
             StreamRepairDialog(host, owner, stream) { action ->

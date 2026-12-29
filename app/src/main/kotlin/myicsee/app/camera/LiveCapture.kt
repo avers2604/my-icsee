@@ -16,6 +16,7 @@ import kotlin.concurrent.thread
 /** UI-thread owner. Closing finishes the current clip, and a later tap can start a fresh session. */
 internal class LiveCapture(
     private val host: Activity,
+    private val videoClock: (() -> Long)? = null,
     private val changed: () -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
@@ -23,6 +24,7 @@ internal class LiveCapture(
     private var pendingPhoto: LiveCapturePixels? = null
     private var savingPhoto = false
     val recording get() = clip?.recording == true
+    val elapsedSeconds get() = clip?.elapsedSeconds ?: 0L
 
     fun photo(frame: CameraVideoFrame) {
         if (pendingPhoto != null || savingPhoto) return
@@ -68,7 +70,7 @@ internal class LiveCapture(
             return
         }
         val session =
-            LiveCaptureSession(host.applicationContext, source, main, changed) { result ->
+            LiveCaptureSession(host.applicationContext, source, main, changed, videoClock) { result ->
                 clip = null
                 notice(result)
             }
@@ -98,12 +100,14 @@ private class LiveCaptureSession(
     private val source: LiveCapturePixels,
     private val main: Handler,
     private val stopped: () -> Unit,
+    private val videoClock: (() -> Long)?,
     private val saved: (Int) -> Unit,
 ) : AutoCloseable,
     Runnable {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "MyICSee-video") }
     private val deadline = Runnable { close() }
     private val startMs = SystemClock.elapsedRealtime()
+    val elapsedSeconds get() = (SystemClock.elapsedRealtime() - startMs) / 1000L
     private var file: File? = null
     private var writer: LiveCaptureEncoder? = null
     private var failure = false
@@ -130,7 +134,9 @@ private class LiveCaptureSession(
     override fun run() {
         val now = SystemClock.elapsedRealtime()
         if (!recording) return
-        if (now - startMs >= CAPTURE_LIMIT_MS) {
+        val lastVideo = videoClock?.invoke() ?: now
+        // Never keep encoding a frozen surface while an audio-only stream advances.
+        if (now - startMs >= CAPTURE_LIMIT_MS || now - maxOf(lastVideo, startMs) > 2_500L) {
             close()
             return
         }

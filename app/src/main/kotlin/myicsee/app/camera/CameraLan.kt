@@ -1,12 +1,20 @@
 package myicsee.app.camera
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.Network
 import android.net.NetworkCapabilities
 import myicsee.app.R
 import java.net.InetAddress
+
+internal const val LOCAL_ACCESS = "android.permission.ACCESS_LOCAL_NETWORK"
+
+internal fun localAccessGranted(context: Context): Boolean =
+    Build.VERSION.SDK_INT < 37 || context.applicationInfo.targetSdkVersion < 37 ||
+        context.checkSelfPermission(LOCAL_ACCESS) == PackageManager.PERMISSION_GRANTED
 
 /** Direct camera sockets only. Android and the VPN retain control over access to each network. */
 internal class CameraLan private constructor(
@@ -48,6 +56,7 @@ internal class CameraLan private constructor(
             peer: InetAddress,
             cameraId: String?,
         ): CameraLan {
+            if (!localAccessGranted(context)) throw DiscoveryFailure(R.string.lan_needed)
             val local = PairedRoutes.local(context, cameraId, peer)
             if (local != null) {
                 return CameraLan(local.network, local.local, local.vpnActive, local.link, requireBinding = true)
@@ -67,6 +76,7 @@ internal class CameraLan private constructor(
             context: Context,
             peer: InetAddress?,
         ): CameraLan {
+            if (!localAccessGranted(context)) throw DiscoveryFailure(R.string.lan_needed)
             val cm =
                 context.getSystemService(ConnectivityManager::class.java)
                     ?: throw DiscoveryFailure(R.string.discovery_no_lan)

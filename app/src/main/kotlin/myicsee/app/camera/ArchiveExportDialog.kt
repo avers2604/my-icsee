@@ -36,6 +36,7 @@ internal class ArchiveExportDialog
         private val activity: Activity,
         source: ArchiveSource,
         private val offset: Int,
+        private val exportSeconds: Int = MAX_CLIP_SECONDS,
         private val thumbnailOnly: Thumbnail? = null,
     ) : AutoCloseable {
         private val camera = source.camera
@@ -137,7 +138,7 @@ internal class ArchiveExportDialog
                     checkActive()
                     ArchiveStaging.prune(activity.cacheDir, System.currentTimeMillis())
                     checkActive()
-                    val duration = if (thumbnailOnly == null) MAX_CLIP_SECONDS else ArchiveBrowse.THUMBNAIL_SECONDS
+                    val duration = if (thumbnailOnly == null) exportSeconds else ArchiveBrowse.THUMBNAIL_SECONDS
                     val interval =
                         ArchiveNavigation.window(day, entry.begin, entry.end)?.interval(offset, duration)
                             ?: throw IOException("Missing interval")

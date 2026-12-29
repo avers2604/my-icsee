@@ -8,6 +8,9 @@ import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.ViewTreeObserver
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import myicsee.app.R
 import myicsee.core.DetectionZones
 import myicsee.core.LocalPersonGate
@@ -35,8 +38,13 @@ internal class VisionSession(
     private val thread = HandlerThread("MyICSee-local-vision")
     private val alerts = if (options.alerts) VisionAlerts(app) else null
     private val follower = if (options.follow) VisionFollower(target) else null
-    private val worker = VisionRuntime(target, overlay, alerts, follower)
+    private val zone = options.zone?.let { PtzZoneSession(target, it) }
+    private val worker = VisionRuntime(target, overlay, alerts, follower, zone)
     private val tick = Runnable { sample() }
+    private val lifecycle = (frame.context as? LifecycleOwner)?.lifecycle
+    private val pause = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) close()
+    }
     private val focus = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) close() }
     private val stop = VisionStop(frame)
     private var lastFrame = -1L
@@ -63,6 +71,8 @@ internal class VisionSession(
             fail(R.string.vision_need_frame)
             return
         }
+        lifecycle?.addObserver(pause)
+        if (closed) return
         stop.show(::close)
         thread.start()
         background = Handler(thread.looper)
@@ -79,7 +89,14 @@ internal class VisionSession(
             return
         }
         observing = frame.viewTreeObserver.also { it.addOnWindowFocusChangeListener(focus) }
-        stop.describe(if (options.follow) R.string.vision_patrol_stop else R.string.vision_stop)
+        val zoneRequest = options.zone
+        if (zoneRequest != null) {
+            stop.describe(R.string.ptz20_zone_stop)
+            val notice = if (zoneRequest.automatic) R.string.ptz20_auto_wait else R.string.ptz20_hint_wait
+            Toast.makeText(app, notice, Toast.LENGTH_LONG).show()
+        } else {
+            stop.describe(if (options.follow) R.string.vision_patrol_stop else R.string.vision_stop)
+        }
         lastCopy = SystemClock.elapsedRealtime()
         main.post(tick)
     }
@@ -122,6 +139,7 @@ internal class VisionSession(
             return
         }
         lastCopy = SystemClock.elapsedRealtime()
+        zone?.showHint()
         val delay = (SAMPLE_MS - (lastCopy - copiedAt)).coerceAtLeast(POLL_MS)
         main.postDelayed(tick, delay)
     }
@@ -134,9 +152,11 @@ internal class VisionSession(
     override fun close() {
         if (closed) return
         closed = true
+        zone?.close()
+        follower?.close()
+        lifecycle?.removeObserver(pause)
         main.removeCallbacks(tick)
         observing?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focus)
-        follower?.close()
         alerts?.close()
         frame.clearAnalysisOverlay(overlay)
         stop.close()
@@ -159,6 +179,7 @@ private class VisionRuntime(
     private val overlay: LocalPersonOverlay,
     private val alerts: VisionAlerts?,
     private val follower: VisionFollower?,
+    private val zone: PtzZoneSession?,
 ) : AutoCloseable {
     private val gate = LocalPersonGate()
     private lateinit var zones: DetectionZones
@@ -177,6 +198,9 @@ private class VisionRuntime(
         gate.start(EPOCH)
         input = Bitmap.createBitmap(shape.width, shape.height, Bitmap.Config.ARGB_8888)
         model = PhoneDetector.open(app, shape)
+        zone?.let { route ->
+            return runCatching { route.prepare(zones) }.getOrDefault(R.string.camera_ptz_failed)
+        }
         return runCatching { follower?.prepare() }.fold({ 0 }, { R.string.vision_motion_unavailable })
     }
 
@@ -187,6 +211,10 @@ private class VisionRuntime(
         val delivered = overlay.submit(EPOCH, captured, observation)
         if (!delivered) return 0
         observation.box?.let { alerts?.show(input, it) }
+        zone?.let { route ->
+            val unique = if (people.size > 1) PersonObservation(PersonState.AMBIGUOUS) else observation
+            return runCatching { route.observe(unique, captured) }.getOrDefault(R.string.camera_ptz_uncertain)
+        }
         val motor = follower
         return if (motor == null) {
             0

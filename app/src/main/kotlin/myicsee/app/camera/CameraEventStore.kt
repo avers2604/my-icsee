@@ -3,6 +3,8 @@ package myicsee.app.camera
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import myicsee.core.AlarmEvent
 import myicsee.core.AlarmHistory
 import java.security.KeyStore
@@ -21,6 +23,9 @@ private const val TAG_BYTES = 16
 
 /** Encrypted event metadata, scoped to a saved camera UUID. No images, addresses or credentials. */
 internal object CameraEventStore {
+    private val changes = MutableStateFlow(0L)
+    val revision = changes.asStateFlow()
+
     private const val ALIAS = "myicsee_events_aes_v1"
     private const val PREFS = "camera_events_v1"
 
@@ -103,14 +108,31 @@ internal object CameraEventStore {
     @Synchronized fun load(
         context: Context,
         id: String,
+        persistRetention: Boolean = true,
     ): List<AlarmEvent>? =
         runCatching {
             val now = System.currentTimeMillis()
             val events = read(context, id, now)
             // Retention is enforced whenever the camera history is opened.
-            if (prefs(context).contains(id)) write(context, id, events, now)
+            if (persistRetention && prefs(context).contains(id)) write(context, id, events, now)
             events
         }.getOrNull()
+
+    @Synchronized fun markReviewed(
+        context: Context,
+        id: String,
+        event: AlarmEvent,
+        reviewed: Boolean,
+    ): Boolean =
+        runCatching {
+            val now = System.currentTimeMillis()
+            val old = read(context, id, now)
+            val updated = AlarmHistory.mark(old, event, reviewed)
+            if (updated == old) return old.contains(event.copy(reviewed = reviewed))
+            write(context, id, updated, now)
+            changes.value++
+            true
+        }.getOrDefault(false)
 
     @Synchronized fun append(
         context: Context,
@@ -123,6 +145,7 @@ internal object CameraEventStore {
             val now = System.currentTimeMillis()
             val events = AlarmHistory.retain(listOf(event) + read(context, id, now), now)
             write(context, id, events, now)
+            changes.value++
             events
         }.getOrNull()
 
@@ -131,5 +154,9 @@ internal object CameraEventStore {
         context: Context,
         id: String,
     ): Boolean =
-        CameraProfile.idValid(id) && runCatching { prefs(context).edit().remove(id).commit() }.getOrDefault(false)
+        CameraProfile.idValid(id) && runCatching {
+            val deleted = prefs(context).edit().remove(id).commit()
+            if (deleted) changes.value++
+            deleted
+        }.getOrDefault(false)
 }

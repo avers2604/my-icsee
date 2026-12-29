@@ -38,6 +38,7 @@ internal class LivePlaybackStats
         val compatible: Boolean = false,
     ) {
         private val session = VideoSessionMetrics(startedMs)
+        val replay = EncodedReplay()
         private var stalls = 0
 
         @Volatile

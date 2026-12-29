@@ -1,4 +1,7 @@
 # K11.4–K11.5 — observation worker ownership and benchmark plugin repair
+
+Historical implementation notes. See [β20 camera events and recording lookup](MOBILE-BACKGROUND-OBSERVATION.md) for the current behavior.
+
 Parent 1884a6078f7df38b41fc4e7c7d269da61cf5b571.
 
 ## Benchmark CI failure

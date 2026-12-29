@@ -96,7 +96,8 @@ internal fun HomeLiveCard(
             ) {
                 Text(
                     name,
-                    modifier = Modifier.weight(1f).clickable(enabled = card.ready, onClickLabel = open, onClick = act.open),
+                    modifier = Modifier.weight(1f)
+                        .clickable(enabled = card.ready, onClickLabel = open, onClick = act.open),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -107,8 +108,15 @@ internal fun HomeLiveCard(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.labelMedium,
                     )
+                    tile?.recovering == true -> Text(
+                        stringResource(R.string.stream_tile_reconnecting),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                     playing -> Text(
-                        stringResource(R.string.home_live_on),
+                        stringResource(
+                            if (tile?.lightweight == true) R.string.stream_light_live else R.string.home_live_on,
+                        ),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium,
                     )

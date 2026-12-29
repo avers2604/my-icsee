@@ -1,0 +1,8 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_area"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="#101B28">
+    <ImageView android:id="@+id/widget_photo" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:contentDescription="@string/widget_label" android:scaleType="fitCenter" android:src="@drawable/ic_camera"/>
+    <TextView android:id="@+id/widget_time" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:text="@string/widget_empty" android:textColor="#FFFFFF"
+        android:textSize="13sp" android:padding="7dp" android:background="#D4112635"/>
+</FrameLayout>

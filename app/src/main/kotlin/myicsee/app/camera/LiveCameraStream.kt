@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 
 private const val CONNECT_MS = 15_000L
 private const val REBUFFER_MS = 12_000L
+private const val WATCH_VIDEO_MS = 1_500L
 private const val MAX_PIP_ASPECT = 2.39
 private const val RATIO_SCALE = 1000
 private const val DEFAULT_WIDTH = 16
@@ -53,6 +54,7 @@ internal class LiveCameraStream(
     private var player: ExoPlayer? = null
     private var events: Listener? = null
     private var stats: LivePlaybackStats? = null
+    val replay get() = stats?.replay
     var videoClock =
         java.util.concurrent.atomic
             .AtomicLong(-1L)
@@ -174,6 +176,7 @@ internal class LiveCameraStream(
         Runnable {
         private var issue: Int? = null
         private val active get() = player === current && lastFailure == null
+        private var watchdog = FrameWatchdog()
 
         fun waitForFrame(delay: Long) {
             main.removeCallbacks(this)
@@ -190,11 +193,24 @@ internal class LiveCameraStream(
         }
 
         override fun run() {
-            if (active) stopped(ended = false)
+            if (!active) return
+            if (!this@LiveCameraStream.ready) {
+                stopped(ended = false)
+                return
+            }
+            val checking = current.isPlaying && frame?.isShown == true
+            val limit = if (compatible) COMPATIBLE_CONNECT_MS else REBUFFER_MS
+            if (watchdog.stale(SystemClock.elapsedRealtime(), videoClock.get(), checking, limit)) {
+                stopped(ended = false)
+                return
+            }
+            main.postDelayed(this, WATCH_VIDEO_MS)
         }
 
         private fun ready() {
             main.removeCallbacks(this)
+            if (!this@LiveCameraStream.ready) watchdog = FrameWatchdog()
+            main.postDelayed(this, WATCH_VIDEO_MS)
             this@LiveCameraStream.ready = true
             stats?.ready()
             callbacks.streaming(this@LiveCameraStream)
@@ -211,7 +227,9 @@ internal class LiveCameraStream(
 
         override fun onRenderedFirstFrame() {
             if (!active) return
-            stats?.firstFrame(SystemClock.elapsedRealtime())
+            val now = SystemClock.elapsedRealtime()
+            videoClock.compareAndSet(-1L, now)
+            stats?.firstFrame(now)
             rendered = true
             ready()
         }
@@ -286,6 +304,7 @@ internal class LiveCameraStream(
         ready = false
         videoClock.set(-1L)
         events = null
+        stats?.replay?.enable(0, false)
         stats = null
         frame = null
         target?.resetAnalysisVideo()

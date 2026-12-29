@@ -1,6 +1,5 @@
 package myicsee.app
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,16 +53,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraEventStore
 import myicsee.app.camera.CameraObservationService
-import myicsee.app.camera.CameraPreviewActivity
+import myicsee.app.camera.EventArchiveLink
 import myicsee.app.camera.SavedCamera
 import myicsee.core.AlarmEvent
 import myicsee.core.AlarmKind
+import myicsee.core.ObservationPolicy
 import myicsee.core.PersonEpisode
 import myicsee.core.PersonEpisodes
 import java.time.Instant
@@ -71,7 +73,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private const val ARCHIVE_STATUS_MS = 1000L
 private const val ARROW_SIZE = 18
 private const val MARKER_SIZE = 36
 private const val MARKER_OFFSET = 14
@@ -83,6 +84,14 @@ internal data class FeedEntry(
     val event: AlarmEvent,
     val episode: PersonEpisode? = null,
 ) {
+    /** Another physical address has its own channel numbering, even when both devices use DVR-IP. */
+    fun otherViews(saved: List<SavedCamera>): List<FeedEntry> =
+        saved.asSequence()
+            .filter { it.id != camera.id && it.name != null && it.host != null && it.host != camera.host }
+            .distinctBy { it.host }
+            .map { FeedEntry(it, event.copy(channel = null)) }
+            .toList()
+
     fun localDay(zone: ZoneId): LocalDate = Instant.ofEpochMilli(event.receivedAtMs).atZone(zone).toLocalDate()
 }
 
@@ -128,14 +137,17 @@ internal fun EventScreen(
     val context = LocalContext.current
     val app = context.applicationContext
     var feed by remember(saved, revision) { mutableStateOf<EventFeed?>(null) }
-    LaunchedEffect(saved, revision) {
+    val journalRevision by CameraEventStore.revision.collectAsStateWithLifecycle()
+    LaunchedEffect(saved, revision, journalRevision) {
+        val firstRead = feed == null
         feed =
             withContext(Dispatchers.IO) {
                 var partial = false
                 val entries = mutableListOf<FeedEntry>()
                 for (record in saved) {
                     ensureActive()
-                    val history = if (record.name != null) CameraEventStore.load(app, record.id) else null
+                    val history =
+                        if (record.name != null) CameraEventStore.load(app, record.id, firstRead) else null
                     if (history == null) {
                         partial = true
                     } else {
@@ -150,13 +162,32 @@ internal fun EventScreen(
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    Timeline(current, cameras) { item, day ->
-        context.startActivity(
-            Intent(context, CameraPreviewActivity::class.java)
-                .putExtra(CameraPreviewActivity.EXTRA_ID, item.camera.id)
-                .putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_DAY, day.toEpochDay())
-                .putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_CHANNEL, item.event.channel ?: -1),
-        )
+    Column(Modifier.fillMaxSize()) {
+        RunningObservers(saved)
+        Timeline(current, cameras, saved) { item ->
+            EventArchiveLink.intent(context, item.camera.id, item.event)?.let { context.startActivity(it) }
+        }
+    }
+}
+
+@Composable
+private fun RunningObservers(saved: List<SavedCamera>) {
+    val context = LocalContext.current
+    val running by CameraObservationService.running.collectAsStateWithLifecycle()
+    for (camera in saved) {
+        val owner = running[camera.id] ?: continue
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.events20_active, owner.slot, camera.name.orEmpty()),
+                Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            TextButton(onClick = { CameraObservationService.stopSession(context, owner) }) {
+                Text(stringResource(R.string.events_stop))
+            }
+        }
     }
 }
 
@@ -164,7 +195,8 @@ internal fun EventScreen(
 internal fun Timeline(
     feed: EventFeed,
     cameras: () -> Unit,
-    archive: (FeedEntry, LocalDate) -> Unit,
+    saved: List<SavedCamera>,
+    archive: (FeedEntry) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     val locale = LocalConfiguration.current.locales[0]
@@ -172,7 +204,7 @@ internal fun Timeline(
     val sources = remember(feed) { feed.entries.map { it.camera }.distinctBy { it.id } }
     var kind by remember { mutableStateOf<AlarmKind?>(null) }
     var camera by remember(sources) { mutableStateOf<SavedCamera?>(null) }
-    var selection by remember(feed) { mutableStateOf<FeedEntry?>(null) }
+    var selection by remember(saved) { mutableStateOf<FeedEntry?>(null) }
     val grouped = remember(feed, kind, zone, camera) { feed.filtered(camera?.id, kind, zone) }
     Column(Modifier.fillMaxSize()) {
         if (sources.isNotEmpty()) TimelineFilters(kind) { kind = it }
@@ -213,10 +245,9 @@ internal fun Timeline(
         }
     }
     selection?.let { row ->
-        val day = row.localDay(zone)
-        EventArchive(row, dates.format(day), { selection = null }) {
+        EventArchive(row, saved, { selection = null }) { target ->
             selection = null
-            archive(row, day)
+            archive(target)
         }
     }
 }
@@ -449,6 +480,13 @@ private fun EventCard(
                     Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
                     Text(row.camera.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                     EventTime(row, zone)
+                    if (event.reviewed) {
+                        Text(
+                            stringResource(R.string.events20_read),
+                            color = scheme.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                     row.episode?.takeIf { it.reports > 1 }?.let {
                         Text(
                             stringResource(R.string.ai_signals, it.reports),
@@ -493,33 +531,61 @@ private fun EventTime(
 @Composable
 private fun EventArchive(
     row: FeedEntry,
-    day: String,
+    saved: List<SavedCamera>,
     dismiss: () -> Unit,
-    open: () -> Unit,
+    open: (FeedEntry) -> Unit,
 ) {
-    fun conflict() = CameraObservationService.blocksArchive(row.camera.id, row.camera.host)
-    var blocked by remember(row.camera) { mutableStateOf(conflict()) }
-    LaunchedEffect(row.camera) {
-        while (true) {
-            delay(ARCHIVE_STATUS_MS)
-            blocked = conflict()
-        }
-    }
+    val zone = ZoneId.systemDefault()
+    val start = ObservationPolicy.archiveStart(row.event.receivedAtMs, zone)
+    val clock = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
+    val alternatives = row.otherViews(saved)
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var saving by remember(row) { mutableStateOf(false) }
+    var failed by remember(row) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.feed_archive, day)) },
+        title = { Text(stringResource(R.string.events_archive)) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(row.camera.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                EventTime(row, ZoneId.systemDefault())
-                if (!blocked) Detail(R.string.feed_video_note)
-                Detail(if (blocked) R.string.feed_conflict else R.string.events_archive_note)
+                EventTime(row, zone)
+                if (start != null) {
+                    Text(stringResource(R.string.events20_approx, start.format(clock)))
+                }
+                Detail(R.string.feed_video_note)
+                if (failed) Detail(R.string.feed_failed)
+                TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            CameraEventStore.markReviewed(context, row.camera.id, row.event, !row.event.reviewed)
+                        }
+                        saving = false
+                        failed = !ok
+                        if (ok) dismiss()
+                    }
+                }) {
+                    Text(stringResource(if (row.event.reviewed) R.string.events20_unread else R.string.events20_review))
+                }
+                if (alternatives.isNotEmpty()) {
+                    Detail(R.string.events20_angles)
+                    alternatives.forEach { other ->
+                        TextButton(enabled = start != null, onClick = { open(other) }) {
+                            Text(other.camera.name.orEmpty())
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(enabled = !blocked, onClick = open) { Text(stringResource(R.string.feed_open)) } },
+        confirmButton = {
+            TextButton(enabled = start != null, onClick = { open(row) }) {
+                Text(stringResource(R.string.feed_open))
+            }
+        },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

@@ -21,6 +21,7 @@ import myicsee.core.AlarmJournal
 import myicsee.core.AlarmKind
 import myicsee.core.AlarmPolicy
 import myicsee.core.CameraAlertFilter
+import myicsee.core.ObservationAdmission
 import myicsee.core.ObservationPolicy
 import java.text.DateFormat
 import java.time.LocalDate
@@ -29,11 +30,9 @@ import java.util.Date
 
 private const val HISTORY_HEIGHT_DP = 240
 private const val LAST_CHANNEL = 63
-private const val LONG_SESSION = 300
 private const val MAX_ROWS = 100
-private const val NORMAL_SESSION = 120
 private const val REFRESH_DELAY_MS = 200L
-private const val SHORT_SESSION = 30
+private const val MINUTE_SECONDS = 60
 private const val TICK_MS = 1000L
 
 /** Explicit foreground observation; no persistent media or background security guarantee. */
@@ -47,12 +46,15 @@ internal class CameraEventsDialog(
         fun selected(
             day: LocalDate,
             channel: Int?,
+            second: Int,
         )
     }
 
     private var archiveChoice: AlertDialog? = null
     private var backgroundButton: Button? = null
-    private var displayedOwner: String? = null
+    private var displayedOwner: ObservationAdmission.Lease? = null
+    private var muteButton: Button? = null
+    private val gate = ObservationAdmission.shared
     private var archiveButton: Button? = null
     private val journal = AlarmJournal()
     private val notifications = CameraEventNotifications(activity)
@@ -62,7 +64,7 @@ internal class CameraEventsDialog(
     @Volatile private var persist = true
     private var filterKind: AlarmKind? = null
     private var filterChannel: Int? = null
-    private var duration = SHORT_SESSION
+    private var duration = ObservationPolicy.durations.first()
     private var systemAlerts = false
     private var storage: TextView? = null
     private var clearButton: Button? = null
@@ -130,8 +132,12 @@ internal class CameraEventsDialog(
                 ArrayAdapter(
                     activity,
                     android.R.layout.simple_spinner_dropdown_item,
-                    listOf(SHORT_SESSION, NORMAL_SESSION, LONG_SESSION).map {
-                        activity.getString(R.string.events_duration, it)
+                    ObservationPolicy.durations.map {
+                        if (it >= MINUTE_SECONDS) {
+                            activity.getString(R.string.events20_minutes, it / MINUTE_SECONDS)
+                        } else {
+                            activity.getString(R.string.events_duration, it)
+                        }
                     },
                 )
             durations.onItemSelectedListener =
@@ -143,11 +149,11 @@ internal class CameraEventsDialog(
                         id: Long,
                     ) {
                         duration =
-                            listOf(SHORT_SESSION, NORMAL_SESSION, LONG_SESSION).getOrElse(position) { SHORT_SESSION }
+                            ObservationPolicy.durations.getOrElse(position) { ObservationPolicy.durations.first() }
                     }
 
                     override fun onNothingSelected(parent: AdapterView<*>?) {
-                        duration = SHORT_SESSION
+                        duration = ObservationPolicy.durations.first()
                     }
                 }
             form.addView(durations)
@@ -155,17 +161,18 @@ internal class CameraEventsDialog(
 
         private fun changeBackground() {
             if (closed || client != null) return
-            val owner = CameraObservationService.activeCameraId
+            val owner = gate.owner(camera.id, camera.host())
+            val alertMode = if (systemAlerts) policy else AlarmPolicy.OFF
             if (owner != displayedOwner) {
                 refreshBackground()
                 return
             }
             if (owner != null) {
-                CameraObservationService.stopIfCamera(activity, camera.id)
+                if (owner.cameraId == camera.id) CameraObservationService.stopSession(activity, owner)
                 refreshBackground()
             } else if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) {
                 status?.run { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height)) }
-            } else if (CameraObservationService.launch(activity, camera.id, policy)) {
+            } else if (CameraObservationService.launch(activity, camera, alertMode, duration)) {
                 Toast.makeText(activity, R.string.events_bg_requested, Toast.LENGTH_SHORT).show()
                 close()
             } else {
@@ -187,7 +194,15 @@ internal class CameraEventsDialog(
                     setOnClickListener { notifications.request(activity) }
                 },
             )
-            form.addView(TextView(activity).apply { setText(R.string.events_bg_note) })
+            muteButton = Button(activity).apply {
+                setAllCaps(false)
+                setOnClickListener {
+                    notifications.silence(camera.id, !notifications.muted(camera.id))
+                    refreshBackground()
+                }
+                form.addView(this)
+            }
+            form.addView(TextView(activity).apply { setText(R.string.events20_note) })
             backgroundButton =
                 Button(activity).apply {
                     setAllCaps(false)
@@ -312,7 +327,7 @@ internal class CameraEventsDialog(
     fun show() {
         if (closed || activity.isFinishing) return
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        form.addView(TextView(activity).apply { setText(R.string.events_notice) })
+        form.addView(TextView(activity).apply { setText(R.string.events20_notice) })
         Controls(form).apply {
             preferences()
             alerts()
@@ -380,26 +395,29 @@ internal class CameraEventsDialog(
     private fun observingCamera() = CameraObservationService.blocksArchive(camera.id, camera.host())
 
     private fun refreshBackground() {
-        val owner = CameraObservationService.activeCameraId
+        val owner = gate.owner(camera.id, camera.host())
         displayedOwner = owner
+        val canStart = gate.canObserve(camera.id, camera.host())
         backgroundButton?.apply {
-            isEnabled = client == null && (owner == null || owner == camera.id)
-            setText(
-                when (owner) {
-                    null -> R.string.events_bg_start
-                    camera.id -> R.string.events_bg_stop
-                    else -> R.string.events_bg_other
-                },
-            )
+            isEnabled = client == null && (owner?.cameraId == camera.id || canStart)
+            text =
+                when {
+                    client != null -> activity.getString(R.string.events_bg_start)
+                    owner?.cameraId == camera.id -> activity.getString(R.string.events20_stop_session, owner.slot)
+                    owner != null -> activity.getString(R.string.events20_host_busy)
+                    canStart -> activity.getString(R.string.events_bg_start)
+                    else -> activity.getString(R.string.events20_capacity)
+                }
         }
-        if (client == null) button?.isEnabled = owner == null
-        val available = client == null && !observingCamera()
-        clearButton?.isEnabled = available
-        archiveButton?.isEnabled = available
+        muteButton?.setText(if (notifications.muted(camera.id)) R.string.events20_unmute else R.string.events20_mute)
+        if (client == null) button?.isEnabled = canStart
+        clearButton?.isEnabled = client == null && owner == null
+        archiveButton?.isEnabled = client == null
     }
 
     private fun chooseArchive() {
-        if (closed || client != null || observingCamera()) return
+        if (closed || client != null) return
+        if (persist) reloadHistory()
         val entries =
             AlarmHistory
                 .filter(
@@ -436,33 +454,16 @@ internal class CameraEventsDialog(
     }
 
     private fun confirmArchive(event: AlarmEvent) {
-        if (!closed && client == null && !observingCamera()) {
-            val day = ObservationPolicy.archiveDay(event.receivedAtMs, ZoneId.systemDefault())
-            if (day != null) {
-                archiveChoice =
-                    AlertDialog
-                        .Builder(activity)
-                        .setMessage(R.string.events_archive_note)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            if (!closed &&
-                                client == null &&
-                                !observingCamera()
-                            ) {
-                                archiveSelection.selected(day, event.channel)
-                            }
-                        }.create()
-                        .also {
-                            it.show()
-                        }
-            }
-        }
+        if (closed || client != null) return
+        val start = ObservationPolicy.archiveStart(event.receivedAtMs, ZoneId.systemDefault()) ?: return
+        val second = start.toLocalTime().toSecondOfDay()
+        archiveSelection.selected(start.toLocalDate(), event.channel, second)
     }
 
     private fun start() {
         if (closed || client != null || activity.isFinishing) return
-        if (CameraObservationService.activeCameraId != null) return
         if (status?.let { DvripFeedback.watch(it, camera.host()) } == true) return
+        val lease = gate.tryObserve(camera.id, camera.host()) ?: return
         stopping = false
         val current = DvripLightingClient(activity, camera, false)
         val selectedDuration = duration
@@ -524,9 +525,9 @@ internal class CameraEventsDialog(
                                         main.postDelayed(refresh, REFRESH_DELAY_MS)
                                     }
                                     val now = SystemClock.elapsedRealtime()
-                                    if (alertFilter.admit(event, policy, now)) {
+                                    if (alertFilter.admit(event, policy, now) && !notifications.muted(camera.id)) {
                                         if (!systemAlerts ||
-                                            !notifications.post()
+                                            !notifications.post(camera.id, event)
                                         ) {
                                             Toast.makeText(activity, kind(event), Toast.LENGTH_SHORT).show()
                                         }
@@ -539,7 +540,8 @@ internal class CameraEventsDialog(
             } catch (e: java.io.IOException) {
                 message = cameraError(e, R.string.events_failed)
             } finally {
-                current.close()
+                runCatching { current.close() }
+                lease.close()
                 val result = message
                 main.post {
                     if (!closed && client === current) {
@@ -609,6 +611,7 @@ internal class CameraEventsDialog(
         archiveChoice?.dismiss()
         archiveChoice = null
         backgroundButton = null
+        muteButton = null
         archiveButton =
             null
         dialog?.setOnDismissListener(null)

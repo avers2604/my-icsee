@@ -31,11 +31,14 @@ internal class LiveRenderersFactory(
         val platform = super.getCodecAdapterFactory()
         return MediaCodecAdapter.Factory { config ->
             val info = config.codecInfo
-            if (info.mimeType == MimeTypes.VIDEO_H265 || info.mimeType == MimeTypes.VIDEO_H264) {
+            val video = info.mimeType == MimeTypes.VIDEO_H265 || info.mimeType == MimeTypes.VIDEO_H264
+            val codec = if (video) {
                 createVideo(platform, config)
             } else {
                 platform.createAdapter(config)
             }
+            if (stats != null && (video || config.format.sampleMimeType == MimeTypes.AUDIO_AAC) &&
+                config.format.drmInitData == null) ReplayAdapter(codec, config.format, stats.replay) else codec
         }
     }
 

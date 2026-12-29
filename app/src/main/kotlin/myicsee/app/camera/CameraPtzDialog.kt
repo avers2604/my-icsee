@@ -45,6 +45,7 @@ internal class CameraPtzDialog(
     secondLens: Boolean,
     private val overlay: PtzOverlay? = null,
     private val expectedSource: String = "",
+    private val lensState: (() -> PtzLensState)? = null,
 ) : AutoCloseable {
     constructor(
         activity: Activity,
@@ -55,7 +56,16 @@ internal class CameraPtzDialog(
         device: Boolean,
     ) : this(activity, camera, controls, previous, back, device, null, camera.hasSecondLens(), !device)
 
-    private val xm = XmPtzPanel(activity, camera, back, gestureSurface, dualLens || !device || secondLens, overlay)
+    private val xm = XmPtzPanel(
+        activity, camera, back, gestureSurface, dualLens || !device || secondLens, overlay, lensState,
+    )
+    private val calibration = PtzCalibration(activity, camera.id)
+    private var zones: PtzZoneMap? = null
+    private var manualMove: PtzManualMove? = null
+
+    private fun motorKey(current: OnvifMediaClient) =
+        PtzCalibration.tag("onvif", current.motorIdentity.ifEmpty { camera.profileToken }, expectedSource)
+
     private val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val actions = mutableListOf<Button>()
     private var scrollY = 0
@@ -86,6 +96,8 @@ internal class CameraPtzDialog(
     }
 
     private fun resetPanel() {
+        zones?.close()
+        zones = null
         overlay?.clear()
         touch?.dispose()
         panel.removeAllViews()
@@ -101,10 +113,18 @@ internal class CameraPtzDialog(
         LiveLayout.hint(status)
         status.setText(if (camera.hasOnvif()) R.string.camera_ptz_loading else R.string.ptz_rtsp)
         panel.addRow(status)
+        lensState?.let { state ->
+            actions.add(option(R.string.ptz20_lenses) {
+                val key = PtzCalibration.tag("view", expectedSource.ifEmpty { camera.profileToken })
+                choiceDialog = state().dialog(activity, calibration, key, state)
+            })
+        }
         chooseXm =
             option(R.string.ptz_xm) {
                 xm.choose(panel) {
                     xmActive = true
+                    zones?.close()
+                    zones = null
                     overlay?.clear()
                     touch?.dispose()
                     touch = null
@@ -195,13 +215,17 @@ internal class CameraPtzDialog(
         detailed: Boolean,
     ) {
         chooseXm?.let { panel.removeView(it) }
+        val lensButton = actions.firstOrNull()
+        lensButton?.let { panel.removeView(it) }
         // Prefer holds when supported and leave relative steps available for other cameras.
         val steps = listOf(Step.PULSE, Step.SMALL, Step.MEDIUM, Step.LARGE).filter(current::supports)
         if (steps.isNotEmpty()) Motor(current, steps).install()
         if (Step.PULSE !in steps) overlay?.warn(R.string.overlay_setup)
         val presets = current.presets()
         if (presets.isNotEmpty() || current.allowNewPreset) PresetActions(current, presets).install(steps.isEmpty())
-        status.setText(readyLabel(actions.isEmpty(), current.manualPtz(), Step.PULSE in steps, gestureSurface != null))
+        val none = steps.isEmpty() && presets.isEmpty() && !current.allowNewPreset
+        status.setText(readyLabel(none, current.manualPtz(), Step.PULSE in steps, gestureSurface != null))
+        lensButton?.let { panel.addRow(it) }
         chooseXm?.let {
             panel.addRow(it)
             actions.add(it)
@@ -225,7 +249,7 @@ internal class CameraPtzDialog(
                 panel.addRow(picker)
             }
             if (current.speeds.size > 1) {
-                val choices = OnvifPtzChoices(activity, camera.id, current)
+                val choices = OnvifPtzChoices(activity, camera.id, current, motorKey(current))
                 lateinit var speed: Button
                 speed = option(R.string.xm_motor_speeds) { choiceDialog = choices.pick(speed) }
                 choices.restore(speed)
@@ -241,6 +265,9 @@ internal class CameraPtzDialog(
                 overlay?.bind(pad, stop, activity.getString(R.string.overlay_onvif))
             }
             panel.addRow(status)
+            actions.add(option(R.string.ptz20_axes) {
+                choiceDialog = calibration.edit(activity, motorKey(current))
+            })
         }
 
         private fun selected() = steps.getOrNull(stepPicker?.selectedItemPosition ?: 0) ?: steps.first()
@@ -250,14 +277,15 @@ internal class CameraPtzDialog(
         override fun step(direction: Direction) {
             if (activeClient !== current || busy) return
             val step = selected()
-            dispatch { current.move(direction, step) }
+            val adjusted = calibration.axes(motorKey(current)).apply(direction)
+            dispatch(manual = true) { current.move(adjusted, step) }
         }
 
         override fun start(direction: Direction): Boolean {
             if (activeClient !== current || busy) return false
             current.armHold()
             holding = true
-            dispatch(hold = direction)
+            dispatch(hold = calibration.axes(motorKey(current)).apply(direction))
             return true
         }
 
@@ -270,6 +298,8 @@ internal class CameraPtzDialog(
             if (activeClient !== current) return
             if (holding) {
                 release()
+            } else if (manualMove != null) {
+                cancelManual()
             } else if (!busy) {
                 dispatch { current.stop() }
             }
@@ -318,7 +348,17 @@ internal class CameraPtzDialog(
                     },
                 )
             }
-            if (presets.isNotEmpty()) actions.add(option(R.string.camera_ptz_presets) { selectOne() })
+            if (presets.isNotEmpty()) {
+                actions.add(option(R.string.camera_ptz_presets) { selectOne() })
+                actions.add(option(R.string.ptz20_zones) {
+                    zones?.close()
+                    zones = PtzZoneMap(
+                        activity, camera.id, lensState?.invoke()?.paired == true, motorKey(current), presets,
+                    ) { preset ->
+                        if (activeClient === current) dispatch(manual = true) { current.gotoPreset(preset) }
+                    }.also { it.show() }
+                })
+            }
             if (presets.size >= 2) {
                 actions.add(option(R.string.ptz_patrol) { choosePatrol() })
                 patrolStop = Button(activity)
@@ -336,7 +376,14 @@ internal class CameraPtzDialog(
             if (noMoves &&
                 presets.isNotEmpty()
             ) {
-                actions.add(option(R.string.camera_ptz_stop) { dispatch { current.stop() } })
+                val button = Button(activity)
+                panel.addRow(button)
+                PlayerControls.tile(button, 0, R.string.camera_ptz_stop)
+                halt = button
+                actions.add(button)
+                button.setOnClickListener {
+                    if (manualMove != null) cancelManual() else if (activeClient === current) dispatch { current.stop() }
+                }
             }
         }
 
@@ -346,7 +393,7 @@ internal class CameraPtzDialog(
                     .Builder(activity)
                     .setTitle(R.string.camera_ptz_presets)
                     .setItems(names) { _, i ->
-                        if (activeClient === current) dispatch { current.gotoPreset(presets[i]) }
+                        if (activeClient === current) dispatch(manual = true) { current.gotoPreset(presets[i]) }
                     }.setNegativeButton(android.R.string.cancel, null)
                     .show()
         }
@@ -442,7 +489,7 @@ internal class CameraPtzDialog(
         // The initiating view must still receive UP and CANCEL.
         for (button in actions) {
             val holdControl = button === halt || button.tag is Direction
-            button.isEnabled = !value || (holding && holdControl)
+            button.isEnabled = !value || (holding && holdControl) || (manualMove != null && button === halt)
         }
     }
 
@@ -450,10 +497,14 @@ internal class CameraPtzDialog(
     @Suppress("TooGenericExceptionCaught")
     private fun dispatch(
         hold: Direction? = null,
+        manual: Boolean = false,
         command: () -> Unit = {},
     ) {
         val current = activeClient ?: return
         if (busy) return
+        val guard = if (manual) PtzManualMove(stop = current::stopPatrol) else null
+        manualMove = guard
+        current.manualMove = guard
         setBusy(true)
         val live = hold != null
         status.motion(overlay, if (live) R.string.ptz_drag_active else R.string.camera_ptz_sending)
@@ -467,18 +518,34 @@ internal class CameraPtzDialog(
                 } catch (failure: Exception) {
                     errorLabel(failure, R.string.camera_ptz_uncertain)
                 }
+            val label = try {
+                if (guard?.finish() == true) R.string.ptz_stopped else result
+            } catch (_: Exception) {
+                R.string.camera_ptz_uncertain
+            }
+            current.manualMove = null
             activity.runOnUiThread {
-                if (closed) return@runOnUiThread
+                if (activeClient !== current) return@runOnUiThread
+                manualMove = null
                 holding = false
                 setBusy(false)
-                status.motion(overlay, result)
-                if (result != R.string.ptz_hold_finished && result != R.string.camera_ptz_sent) overlay?.warn(result)
+                status.motion(overlay, label)
+                if (label != R.string.ptz_hold_finished && label != R.string.camera_ptz_sent &&
+                    label != R.string.ptz_stopped
+                ) overlay?.warn(label)
                 touch?.stopped(acknowledged)
             }
         }
     }
 
+    private fun cancelManual() {
+        val move = manualMove ?: return
+        move.cancel()
+        if (!closed) status.motion(overlay, R.string.ptz_stopping)
+    }
+
     fun focusLost() {
+        cancelManual()
         touch?.release()
         xm.focusLost()
         patrolCancelled = true
@@ -487,6 +554,8 @@ internal class CameraPtzDialog(
     override fun close() {
         closed = true
         focusLost()
+        zones?.close()
+        zones = null
         overlay?.clear()
         touch?.dispose()
         xm.close()

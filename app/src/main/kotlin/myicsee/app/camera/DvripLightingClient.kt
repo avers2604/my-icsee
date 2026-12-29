@@ -23,6 +23,7 @@ import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchivePlaybackWire
 import myicsee.core.ChannelPolicy
 import myicsee.core.DvripAttemptGuard
+import myicsee.core.ObservationPolicy
 import myicsee.core.TalkDrain
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -43,8 +44,6 @@ private const val HOLD_MARGIN_MS = 7_000L
 private const val ACK = 100
 private const val LAST_CHANNEL = 63
 private const val SHORT_OBSERVATION = 30
-private const val MEDIUM_OBSERVATION = 120
-private const val LONG_OBSERVATION = 300
 private const val SECOND_MS = 1_000L
 private const val TALK_LIMIT_MS = 8_000L
 private const val BLOCK_MS = 40L
@@ -234,7 +233,13 @@ internal class DvripLightingClient
                     }
                 }
                 extendDeadline(deadline, mode)
-                return current.task()
+                return current.task().also { XmEvidence.note(camera.id, mode.use.name, R.string.cap_read) }
+            } catch (failure: IOException) {
+                if (!closed || failure is LoginDenied) {
+                    XmEvidence.note(camera.id, mode.use.name,
+                        if (failure is LoginDenied) R.string.cap_denied else R.string.cap_unavailable)
+                }
+                throw failure
             } finally {
                 try {
                     main.removeCallbacks(deadline)
@@ -399,9 +404,7 @@ internal class DvripLightingClient
             seconds: Int,
             listener: AlarmListener?,
         ) {
-            if (seconds !in
-                setOf(SHORT_OBSERVATION, MEDIUM_OBSERVATION, LONG_OBSERVATION)
-            ) {
+            if (seconds !in ObservationPolicy.durations) {
                 throw IOException("Invalid observation duration")
             }
             if (closed || compatibilityMode || listener == null) throw IOException("Alarm mode unavailable")
@@ -997,7 +1000,7 @@ private class Playback(
 }
 
 private const val OBSERVATION_FRAMES = 8192
-private const val HEARTBEAT_MS = 5_000L
+private const val HEARTBEAT_MS = ObservationPolicy.HEARTBEAT_SECONDS * SECOND_MS
 
 /** Bounded observation with one outstanding acknowledgement and no camera configuration changes. */
 private class Observation(
@@ -1026,6 +1029,7 @@ private class Observation(
             if (frame.id == AlarmWire.EVENT) event(reply) else acknowledge(frame, reply)
         }
         if (!subscribed) throw IOException("Alarm subscription not acknowledged")
+        if (remaining < 0 && SystemClock.elapsedRealtime() < deadline) throw IOException("Alarm frame limit")
     }
 
     private fun poll(now: Long) {

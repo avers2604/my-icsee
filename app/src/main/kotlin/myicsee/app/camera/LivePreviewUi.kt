@@ -70,6 +70,7 @@ internal class LivePreviewUi(
     val retry = Button(host)
     val repair = Button(host)
     val rememberStream = Button(host)
+    val restoreStream = Button(host)
     val actions = ViewerActions(host)
     val control = Button(host)
     val audio = Button(host)
@@ -159,6 +160,14 @@ internal class LivePreviewUi(
         header.addView(overlay.toggle, LayoutParams(side, side))
         PlayerControls.iconButton(overlay.toggle, R.drawable.ic_ptz, R.string.overlay_show)
         header.addView(visionStop, LayoutParams(side, side))
+        header.addView(actions.stop, LayoutParams(WRAP_CONTENT, side))
+        actions.stop.apply {
+            visible(false)
+            setAllCaps(false)
+            textSize = 14f
+            setTextColor(0xFFFFB8AE.toInt())
+            setBackgroundColor(0xFF552423.toInt())
+        }
         header.addView(focusButton, LayoutParams(side, side))
         PlayerControls.iconButton(focusButton, R.drawable.ic_expand, R.string.preview_fullscreen)
     }
@@ -185,6 +194,9 @@ internal class LivePreviewUi(
         buttons.addView(rememberStream)
         PlayerControls.style(rememberStream, R.drawable.ic_camera, R.string.repair_save, true)
         rememberStream.visible(false)
+        buttons.addView(restoreStream)
+        PlayerControls.style(restoreStream, R.drawable.ic_quality, R.string.repair_reset, true)
+        restoreStream.visible(false)
         buttons.addView(retry)
         PlayerControls.style(retry, R.drawable.ic_refresh, R.string.camera_preview_retry, false)
         showRetry(false)
@@ -210,6 +222,11 @@ internal class LivePreviewUi(
         LiveLayout.fitLabel(settings, R.string.player_settings, R.string.player_diagnostics_short)
         PlayerControls.tile(zones, R.drawable.ic_zone, R.string.player_zone_short)
         zones.contentDescription = host.getString(R.string.player_zones)
+        buttons.addPair(actions.replay, actions.widget)
+        PlayerControls.tile(actions.replay, R.drawable.ic_record17, R.string.replay_title)
+        PlayerControls.tile(actions.widget, R.drawable.ic_camera, R.string.widget_button)
+        buttons.addView(actions.capabilities)
+        PlayerControls.tile(actions.capabilities, R.drawable.ic_settings, R.string.cap_title)
         buttons.addView(actions.options)
         PlayerControls.tile(actions.options, R.drawable.ic_refresh, R.string.view_options)
         pip?.let {

@@ -22,8 +22,13 @@ internal class XmPtzPanel(
     private val gestureSurface: View? = null,
     private val dualLens: Boolean = camera.hasSecondLens(),
     private val overlay: PtzOverlay? = null,
+    private val lensState: (() -> PtzLensState)? = null,
 ) : AutoCloseable,
     PtzTouch.Motor {
+    private val calibration = PtzCalibration(host, camera.id)
+    private var tuning: AlertDialog? = null
+    private lateinit var axes: Button
+    private var lenses: Button? = null
     private val actions = mutableListOf<Button>()
     private val touch = PtzTouch(this)
     private val refresh = Runnable(::refreshWait)
@@ -124,13 +129,16 @@ internal class XmPtzPanel(
             }
         }
 
-        override fun ready() = post { showMotor(owner) }
+        override fun ready() = post {
+            controls.restore(owner)
+            showMotor(owner)
+        }
 
         override fun stopped(acknowledged: Boolean) =
             post {
                 stopping = false
                 moving = false
-                controls.display(owner, true)
+                display(owner, true)
                 status.motion(overlay, if (acknowledged) R.string.ptz_stopped else R.string.ptz_xm_ready)
                 touch.stopped(acknowledged)
             }
@@ -138,8 +146,14 @@ internal class XmPtzPanel(
         override fun ended(failure: Exception?) = post { disconnected(failure) }
     }
 
+    private fun display(owner: XmPtzSession, available: Boolean) {
+        controls.display(owner, available)
+        axes.isEnabled = available && owner.selection != null
+        lenses?.isEnabled = available
+    }
+
     private fun showMotor(owner: XmPtzSession) {
-        controls.display(owner, true)
+        display(owner, true)
         val motor = owner.selection?.motor
         actions.forEach { button ->
             val direction = button.tag as? Direction
@@ -178,10 +192,33 @@ internal class XmPtzPanel(
         halt = touch.install(panel, actions)
         actions.forEach { it.isEnabled = false }
         panel.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        axes = Button(host)
+        panel.addView(axes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        PlayerControls.tile(axes, 0, R.string.ptz20_axes)
+        axes.isEnabled = false
+        axes.setOnClickListener {
+            val motor = session?.selection?.motor ?: return@setOnClickListener
+            if (closed || moving || stopping) return@setOnClickListener
+            tuning = calibration.edit(host, PtzCalibration.xmKey(motor), motor)
+        }
+        lenses = lensState?.let { state ->
+            Button(host).also { button ->
+                panel.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                PlayerControls.tile(button, 0, R.string.ptz20_lenses)
+                button.setOnClickListener {
+                    if (closed || moving || stopping) return@setOnClickListener
+                    val key = session?.selection?.motor?.let(PtzCalibration::xmKey) ?: "xm"
+                    tuning = state().dialog(host, calibration, key, state)
+                }
+            }
+        }
     }
 
     private fun disconnected(failure: Exception?) {
         session = null
+        tuning?.dismiss()
+        axes.visibility = View.GONE
+        lenses?.isEnabled = true
         controls.hide()
         overlay?.clear()
         touch.dispose()
@@ -227,9 +264,11 @@ internal class XmPtzPanel(
     override fun start(direction: Direction): Boolean {
         if (closed || moving || stopping) return false
         val current = session ?: return false
-        if (!current.press(direction)) return false
+        val motor = current.selection?.motor ?: return false
+        val command = calibration.axes(PtzCalibration.xmKey(motor)).apply(direction)
+        if (!current.press(command)) return false
         moving = true
-        controls.display(current, false)
+        display(current, false)
         status.motion(overlay, R.string.ptz_drag_active)
         return true
     }
@@ -246,7 +285,7 @@ internal class XmPtzPanel(
         val current = session ?: return
         if (closed || stopping || current.selection == null) return
         stopping = true
-        controls.display(current, false)
+        display(current, false)
         current.stop()
         status.motion(overlay, R.string.ptz_stopping)
     }
@@ -258,6 +297,7 @@ internal class XmPtzPanel(
         touch.dispose()
         if (::controls.isInitialized) controls.hide()
         if (::status.isInitialized) status.removeCallbacks(refresh)
+        tuning?.dismiss()
         consent?.dismiss()
         session?.close()
         session = null

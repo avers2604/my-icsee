@@ -43,6 +43,14 @@ internal class OnvifPtz {
     }
 
     companion object {
+        /** A second profile can be another bitrate. Only a shared source and motor permit automation. */
+        fun singleSource(profiles: List<Profile>, selected: Profile): Boolean =
+            selected in profiles && selected.sourceToken.isNotBlank() && selected.ptzConfig.isNotBlank() &&
+                profiles.all {
+                    it.sourceToken == selected.sourceToken &&
+                        (it.ptzConfig.isEmpty() || it.ptzConfig == selected.ptzConfig)
+                }
+
         /** A new assignment by the camera invalidates the displayed lens. Never infer a source from its index. */
         fun selectedProfile(
             profiles: List<Profile>,
