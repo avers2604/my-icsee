@@ -1,0 +1,11 @@
+<resources>
+    <string name="sdk24e_note">Здесь можно посмотреть события этой камеры за 7 дней, сохранённые на телефоне. Время указано на момент получения события телефоном. Облачная подписка здесь не используется.</string>
+    <string name="sdk24e_load">Открыть журнал на телефоне</string>
+    <string name="sdk24e_loading">Читаем журнал…</string>
+    <string name="sdk24e_error">Не удалось прочитать журнал этой камеры.</string>
+    <string name="sdk24e_observe">Чтобы получать новые события по DVRIP, закройте сеанс SDK. На главном экране откройте камеру в локальной сети и нажмите «События» → «Начать наблюдение».</string>
+    <string name="sdk24e_exit">Закрыть сеанс SDK</string>
+    <string name="sdk24e_unread">Только непросмотренные</string>
+    <string name="sdk24e_count">Показано %1$d из %2$d</string>
+    <string name="sdk24e_more">Показать ещё</string>
+</resources>

@@ -1,5 +1,6 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-val withXm = providers.gradleProperty("enableXm").orNull == "true"
+val withXm = providers.gradleProperty("enableXm").orNull == "true" ||
+    providers.gradleProperty("enableLanSdk").orNull == "true"
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {

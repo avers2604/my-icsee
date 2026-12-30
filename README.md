@@ -22,6 +22,12 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
+## Android 0.2.0 beta 24
+
+[Один экран камер и локальное управление через FunSDK](docs/ANDROID-BETA24.md)
+
+The home preview shows one live feed list with up to two active cards. The optional `-PenableLanSdk=true` build adds experimental direct Xiongmai controls, media, SD playback, channel settings and local event history. SDK login starts only on request. Hardware acceptance is pending. This APK contains no cloud keys. Package `myicsee.app.preview.home`, version code 25.
+
 ## Android 0.2.0 beta 23
 
 [Как проверить управление и журнал на двух камерах](docs/ANDROID-BETA23.md)

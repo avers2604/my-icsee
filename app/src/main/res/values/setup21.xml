@@ -1,8 +1,4 @@
 <resources>
-    <string name="mode21_live">Next launch opens up to two live cameras with sound off.</string>
-    <string name="mode21_stills">Next launch waits for your tap. Request a still or a short preview from the camera card.</string>
-    <string name="mode21_shots">Still refresh interval</string>
-    <string name="mode21_period">%1$d s</string>
     <string name="mode21_video_theme">The player always uses dark mode.</string>
     <string name="mode21_device">About and privacy</string>
     <string name="mode21_info">Version %1$s</string>

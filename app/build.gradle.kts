@@ -8,16 +8,21 @@ plugins {
 val enablePreview = providers.gradleProperty("enablePreview").orNull == "true"
 val enableBenchmarks = providers.gradleProperty("enableBenchmarks").orNull == "true"
 val enableXm = providers.gradleProperty("enableXm").orNull == "true"
+val withSdk = enableXm || providers.gradleProperty("enableLanSdk").orNull == "true"
 android {
     namespace = "myicsee.app"
     compileSdk = 35
     sourceSets.getByName("main") {
+        java.srcDir(if (withSdk) "src/sdk/kotlin" else "src/standalone/kotlin")
         java.srcDir(if (enableXm) "src/xm/kotlin" else "src/local/kotlin")
     }
-    if (enableXm) {
+    if (withSdk) sourceSets.getByName("test").apply {
+        java.srcDir("src/sdkTest/kotlin")
+    }
+    if (withSdk) {
         sourceSets.configureEach {
             if (name in setOf("debug", "release", "preview", "benchmark")) {
-                manifest.srcFile("src/xm/AndroidManifest.xml")
+                manifest.srcFile(if (enableXm) "src/xm/AndroidManifest.xml" else "src/sdk/AndroidManifest.xml")
             }
         }
     }
@@ -31,11 +36,11 @@ android {
                 require(field != "XM_MOVE_CARD" || value.toIntOrNull() != null) { "Invalid XM_MOVE_CARD" }
                 manifestPlaceholders[field] = value
             }
-            ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
+        if (withSdk) ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.2.0-beta.23"
+        versionCode = 25
+        versionName = "0.2.0-beta.24"
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
@@ -81,7 +86,11 @@ dependencies {
     implementation(libs.bundles.media)
     implementation(libs.zxing)
     implementation(libs.litert)
-    if (enableXm) implementation(libs.xmfunsdk)
+    if (withSdk) {
+        implementation(libs.xmfunsdk)
+        // FunSDK via AppCompat 1.1.0 selects Fragment 1.1.0, incompatible with Activity Result APIs.
+        implementation(libs.xmfragment)
+    }
     constraints {
         implementation(libs.guava) {
             because("CVE-2026-102554 / GHSA-xxph-c9ww-hj94: patched Android variant")
@@ -150,8 +159,8 @@ tasks.register("writeRuntimeInventory") {
     }
 }
 
-// Keep the vendor repository and binary out of all local builds.
-if (enableXm) {
+// Keep the vendor repository and binary out of SDK-free builds.
+if (withSdk) {
     val xmArchive = configurations.detachedConfiguration(
         dependencies.create("com.jftechsoft.funsdk:funsdk:${libs.versions.xmfunsdk.get()}@aar")
     ).apply { isTransitive = false }

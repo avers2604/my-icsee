@@ -319,15 +319,13 @@
     <string name="home_preview_refresh">Refresh preview</string>
     <string name="home_preview_frame">Captured camera still</string>
     <string name="home_preview_failed">Preview unavailable. Check the local connection or open the player.</string>
-    <string name="home_preview_note">Up to two muted cameras play automatically on Home. Choose Stills above the list for stills and short previews. Leaving the screen stops playback.</string>
+    <string name="home_preview_note">Up to two visible cameras play automatically without sound. Tap a video to open the camera. Leaving Home stops these streams.</string>
     <string name="preview_auto_interval">Auto-refresh interval</string>
     <string name="preview_auto_seconds">%1$d s</string>
     <string name="preview_auto_start">Auto-refresh this lens</string>
     <string name="preview_auto_stop">Stop auto-refresh</string>
-    <string name="preview_auto_note">Optional: one visible lens at a time. Stops when hidden, on error or when leaving the app. No automatic retry after a failed request.</string>
     <string name="preview_live_limit">Live preview requested · up to 30 s, muted</string>
     <string name="preview_loading">Receiving preview…</string>
-    <string name="preview_jpeg_note">JPEG mode requests the camera snapshot URI. Only the same media host, scheme and port are allowed. Separate HTTP authentication is not supported; use RTSP if JPEG is unavailable.</string>
     <string name="archive_thumbnail_action">Get recording thumbnail</string>
     <string name="archive_thumbnail_loading">Receiving a short recording fragment for thumbnail…</string>
     <string name="archive_thumbnail_failed">Thumbnail unavailable. Camera may not provide a usable keyframe.</string>

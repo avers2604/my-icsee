@@ -1,7 +1,4 @@
 <resources>
-    <string name="home21_live">Live</string>
-    <string name="home21_still">Stills</string>
-    <string name="home21_pair">Together</string>
     <string name="home21_pinned">Pinned</string>
     <string name="home21_pin">Pin to top</string>
     <string name="home21_unpin">Unpin</string>

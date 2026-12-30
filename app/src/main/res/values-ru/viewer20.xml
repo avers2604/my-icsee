@@ -41,10 +41,6 @@
     <string name="cap_auth">Управление XM · проверяется отдельно. Доступ к видео не подтверждает права на свет или архив. Кнопки ниже открывают соответствующие разделы.</string>
     <string name="cap_obs">Идёт наблюдение за событиями. Некоторые операции XM временно заняты.</string>
     <string name="cap_wait">Проверка…</string>
-    <string name="cap_start">При запуске приложения</string>
-    <string name="cap_live">Эфир</string>
-    <string name="cap_still">Снимки</string>
-    <string name="cap_start_hint">Пауза на главной действует до нового запуска. Интервал ниже относится только к автообновлению снимков.</string>
     <string name="cap_unknown">Не проверено</string>
     <string name="cap_status">Последняя проверка в этом сеансе</string>
     <string name="cap_read">Получен ответ</string>

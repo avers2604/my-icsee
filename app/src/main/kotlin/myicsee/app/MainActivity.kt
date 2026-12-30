@@ -2,7 +2,6 @@ package myicsee.app
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -38,13 +37,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,28 +51,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraAccessDenied
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CameraShortcut
-import myicsee.app.camera.CameraWallActivity
-import myicsee.app.camera.CardPreviewView
 import myicsee.app.camera.DiscoveryFailure
 import myicsee.app.camera.HevcDiagnosticActivity
 import myicsee.app.camera.HomeBoard
@@ -86,21 +76,13 @@ import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.TrackingSheet
 import myicsee.app.camera.homeHeights
 import myicsee.app.camera.trackingProfile
-import myicsee.app.camera.wallChoices
-import myicsee.app.camera.wallPair
 import myicsee.core.AppearanceSettings
-import myicsee.core.FrameRetention
 import myicsee.core.HomeOperationGate
 import myicsee.core.HomePolicy
 import myicsee.core.HomeTheme
-import myicsee.core.PreviewMode
-import myicsee.core.PreviewRefresh
 import java.io.IOException
 
 private const val CAMERA_NAME_LIMIT = 40
-private const val FRAME_BUDGET_MIB = 4L
-private const val KIBIBYTE = 1024
-private const val MAX_CACHED_FRAMES = 8
 
 class MainActivity : ComponentActivity() {
     private var trackingSheet: TrackingSheet? = null
@@ -156,7 +138,6 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var model: HomeViewModel
     internal val board by lazy(LazyThreadSafetyMode.NONE) { HomeBoard(this, model.refusals) }
-    internal var liveHome by mutableStateOf(true)
     private var foreground by mutableStateOf(false)
     private var epoch by mutableIntStateOf(0)
     private lateinit var appearance: AppearanceStore
@@ -168,8 +149,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
-        liveHome = savedInstanceState?.getBoolean("live_home", true)
-            ?: getSharedPreferences("home_modes", 0).getBoolean("live_start", true)
         appearance = AppearanceStore(applicationContext)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[HomeViewModel::class.java]
@@ -196,10 +175,8 @@ class MainActivity : ComponentActivity() {
                             previewEpoch,
                             HomeOptions(
                                 settings.theme,
-                                settings.refreshSeconds,
                                 read is AppearanceRead.Ready && !settingsSaving,
                                 read is AppearanceRead.Failed || settingsWriteError,
-                                onRefresh = { next -> saveAppearance { appearance.setRefresh(next) } },
                                 onTheme = { next -> saveAppearance { appearance.setTheme(next) } },
                             ),
                         )
@@ -226,11 +203,6 @@ class MainActivity : ComponentActivity() {
                 settingsSaving = false
             }
         }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("live_home", liveHome)
-        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -266,23 +238,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class PreviewKey(
-    val id: String,
-    val lens: Int,
-)
-
-private data class PreviewRequest(
-    val key: PreviewKey,
-    val serial: Long,
-    val mode: PreviewMode,
-)
-
 internal class HomeOptions(
     val theme: HomeTheme,
-    val refreshSeconds: Int,
     val settingsEnabled: Boolean,
     val settingsError: Boolean,
-    val onRefresh: (Int) -> Unit,
     val onTheme: (HomeTheme) -> Unit,
 )
 
@@ -295,19 +254,6 @@ private class CameraEdits {
     var remove by mutableStateOf<SavedCamera?>(null)
 }
 
-private class PreviewFrames {
-    val stills = mutableStateMapOf<PreviewKey, PreviewStill>()
-    val retention =
-        FrameRetention<PreviewKey>(
-            MAX_CACHED_FRAMES,
-            FRAME_BUDGET_MIB * KIBIBYTE * KIBIBYTE,
-        )
-    var activePreview by mutableStateOf<PreviewRequest?>(null)
-    val failedPreviews = mutableStateMapOf<PreviewKey, Boolean>()
-    var autoTarget by mutableStateOf<PreviewKey?>(null)
-    var previewSerial by mutableLongStateOf(0L)
-}
-
 private class PageSession(
     val scope: CoroutineScope,
     val edits: CameraEdits,
@@ -318,7 +264,6 @@ private class CameraPage(
     val host: MainActivity,
     val session: PageSession,
     val home: HomeUiState,
-    val frames: PreviewFrames,
     val listState: LazyListState,
 ) {
     val scope get() = session.scope
@@ -335,30 +280,11 @@ private class CameraPage(
     var showSearch by edits::showSearch
     var reload by edits::reload
     val blocked get() = busy || remove != null || rename != null
-    val stills get() = frames.stills
-    val failedPreviews get() = frames.failedPreviews
-    val retention get() = frames.retention
-    var activePreview: PreviewRequest?
-        get() = frames.activePreview
-        set(value) {
-            frames.activePreview = value
-        }
-    var autoTarget: PreviewKey?
-        get() = frames.autoTarget
-        set(value) {
-            frames.autoTarget = value
-        }
-    var previewSerial: Long
-        get() = frames.previewSerial
-        set(value) {
-            frames.previewSerial = value
-        }
 
     fun operation(
         error: Int = R.string.setup_error,
         block: suspend (HomeOperationGate.Ticket) -> Unit,
     ) {
-        if (activePreview != null) return
         val ticket = model.beginOperation() ?: return
         // UNDISPATCHED enters try/finally even if this composition is canceled immediately.
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -382,41 +308,6 @@ private class CameraPage(
         }
     }
 
-    fun visible(k: PreviewKey) =
-        (lenses[k.id] ?: 0) == k.lens &&
-            listState.layoutInfo.visibleItemsInfo.any { it.key == "saved-" + k.id }
-
-    fun startPreview(
-        k: PreviewKey,
-        mode: PreviewMode = PreviewMode.STILL,
-    ) {
-        if (!PreviewRefresh.canRefresh(
-                host.previewEnabled(),
-                page == CAMERAS,
-                visible(k),
-                blocked,
-                activePreview != null,
-            )
-        ) {
-            return
-        }
-        host.board.stop()
-        failedPreviews.remove(k)
-        if (!mode.repeatable) autoTarget = null
-        activePreview = PreviewRequest(k, ++previewSerial, mode)
-    }
-
-    fun cancelPreview() {
-        autoTarget = null
-        activePreview = null
-    }
-
-    fun toggleLive() {
-        host.board.stop()
-        cancelPreview()
-        host.liveHome = !host.liveHome
-    }
-
     fun navigate(next: Int) {
         if (next == page || busy) return
         val setup = model.discovery
@@ -427,10 +318,6 @@ private class CameraPage(
             return
         }
         host.board.stop()
-        cancelPreview()
-        stills.clear()
-        retention.clear()
-        failedPreviews.clear()
         model.search("")
         showSearch = false
         model.navigate(next)
@@ -439,37 +326,6 @@ private class CameraPage(
     fun searchToggle() {
         if (showSearch) model.search("")
         showSearch = !showSearch
-    }
-
-    fun receive(
-        request: PreviewRequest,
-        bitmap: Bitmap?,
-        previewEpoch: Int,
-    ) {
-        val k = request.key
-        val stale = retention.isClosed() || activePreview != request
-        if (stale || !host.acceptsPreview(previewEpoch) || !visible(k)) {
-            bitmap?.recycle()
-            if (activePreview == request) cancelPreview()
-        } else {
-            activePreview = null
-            val evicted =
-                bitmap?.let {
-                    retention.admit(
-                        k,
-                        it.allocationByteCount.toLong(),
-                    )
-                }
-            if (bitmap == null || evicted == null) {
-                bitmap?.recycle()
-                failedPreviews[k] = true
-                if (autoTarget == k) autoTarget = null
-            } else {
-                evicted.forEach { stills.remove(it) }
-                stills[k] = PreviewStill(bitmap, System.currentTimeMillis())
-                failedPreviews.remove(k)
-            }
-        }
     }
 }
 
@@ -494,16 +350,8 @@ private fun CameraScreen(
                 }
             }
     }
-    val previews = remember(previewEpoch) { PreviewFrames() }
-    val screen = CameraPage(model, host, PageSession(scope, edits), home, previews, listState)
+    val screen = CameraPage(model, host, PageSession(scope, edits), home, listState)
     with(screen) {
-// Do not recycle published Compose bitmaps: a previous draw can still hold them.
-        DisposableEffect(previewEpoch) {
-            onDispose {
-                retention.close()
-                stills.clear()
-            }
-        }
         LaunchedEffect(Unit) {
             // Do not open a stale saved list for a frame before the initial vault refresh.
             if (page != ADD && !busy) {
@@ -518,52 +366,8 @@ private fun CameraScreen(
                 edits.refreshing = false
             }
         }
-        PreviewEffects(previewAllowed, options.refreshSeconds)
         Layout(options, previewAllowed, previewEpoch)
         CameraDialogs()
-    }
-}
-
-@Composable
-private fun CameraPage.PreviewEffects(
-    previewAllowed: Boolean,
-    refreshSeconds: Int,
-) {
-// A single opt-in target. Wait after completion, not at a fixed overlapping cadence.
-    LaunchedEffect(autoTarget, activePreview, refreshSeconds, previewAllowed, page, busy, remove, rename) {
-        val target = autoTarget ?: return@LaunchedEffect
-        if (!previewAllowed || model.state.value.page != CAMERAS || blocked) {
-            autoTarget = null
-            return@LaunchedEffect
-        }
-        if (activePreview != null) return@LaunchedEffect
-        delay(PreviewRefresh.delayMillis(refreshSeconds))
-        if (autoTarget == target) {
-            if (visible(target)) startPreview(target) else autoTarget = null
-        }
-    }
-    WatchVisibility()
-}
-
-@Composable
-private fun CameraPage.WatchVisibility() {
-    LaunchedEffect(autoTarget, listState) {
-        val target = autoTarget ?: return@LaunchedEffect
-        snapshotFlow { visible(target) }.collect { shown ->
-            if (!shown && autoTarget == target) {
-                autoTarget = null
-                if (activePreview?.key == target) activePreview = null
-            }
-        }
-    }
-    LaunchedEffect(activePreview, listState) {
-        val request = activePreview ?: return@LaunchedEffect
-        snapshotFlow { visible(request.key) }.collect { shown ->
-            if (!shown && activePreview == request) {
-                activePreview = null
-                autoTarget = null
-            }
-        }
     }
 }
 
@@ -573,13 +377,9 @@ private fun CameraPage.Layout(
     previewAllowed: Boolean,
     previewEpoch: Int,
 ) {
-    BackHandler(enabled = page != CAMERAS || showSearch || activePreview != null) {
+    BackHandler(enabled = page != CAMERAS || showSearch) {
         if (!busy) {
-            when {
-                activePreview != null -> cancelPreview()
-                showSearch -> searchToggle()
-                else -> navigate(CAMERAS)
-            }
+            if (showSearch) searchToggle() else navigate(CAMERAS)
         }
     }
     Scaffold(
@@ -610,7 +410,7 @@ private fun CameraPage.Layout(
                                 SettingsPanels(options)
                             }
                         }
-                    CAMERAS -> CameraList(previewAllowed, previewEpoch, options.refreshSeconds)
+                    CAMERAS -> CameraList(previewAllowed, previewEpoch)
                 }
             }
         }
@@ -621,7 +421,6 @@ private fun CameraPage.Layout(
 private fun CameraPage.CameraList(
     previewAllowed: Boolean,
     previewEpoch: Int,
-    refreshSeconds: Int,
 ) {
     val ordered = remember(saved, model.firstCamera) { orderCameras(saved, model.firstCamera) }
     val filtered = remember(ordered, filter) { HomePolicy.filter(ordered, filter, SavedCamera::name, SavedCamera::host) }
@@ -643,22 +442,8 @@ private fun CameraPage.CameraList(
         )
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    val live = host.liveHome
-    val enabled = previewAllowed && !blocked && activePreview == null && autoTarget == null
-    if (live && enabled && !edits.refreshing) {
+    if (previewAllowed && !blocked && !edits.refreshing) {
         RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
-    }
-    val pair = remember(ordered) { wallPair(wallChoices(ordered)) }
-    if (!showSearch && saved.isNotEmpty()) {
-        CameraModes(live, previewAllowed && !blocked, pair.size == 2 && activePreview == null, ::toggleLive) {
-            host.board.stop()
-            cancelPreview()
-            host.startActivity(
-                Intent(host, CameraWallActivity::class.java)
-                    .putExtra(CameraWallActivity.FIRST_PAIR, pair.map { it.camera.id }.toTypedArray())
-                    .putExtra(CameraWallActivity.FIRST_LENSES, pair.map { lenses[it.camera.id] ?: 0 }.toIntArray()),
-            )
-        }
     }
     val inset = 14.dp
     val gap = 12.dp
@@ -667,19 +452,14 @@ private fun CameraPage.CameraList(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = (maxWidth - inset * 2).value
         val room = (maxHeight - 18.dp - (if (message == 0) 0.dp else 58.dp)).value
-        val heights =
-            if (live) {
-                val paired = filtered.size == 2
-                val available = (room - if (paired) 2 * cardTop + gap.value else cardTop).coerceAtLeast(112f)
-                val aspects = filtered.map { record -> host.board.aspect(record.id, lenses[record.id] ?: 0) }
-                if (paired) {
-                    homeHeights(width, available, aspects)
-                } else {
-                    aspects.map { homeHeights(width, available, listOf(it)).single() }
-                }
-            } else {
-                emptyList()
-            }
+        val paired = filtered.size == 2
+        val available = (room - if (paired) 2 * cardTop + gap.value else cardTop).coerceAtLeast(112f)
+        val aspects = filtered.map { record -> host.board.aspect(record.id, lenses[record.id] ?: 0) }
+        val heights = if (paired) {
+            homeHeights(width, available, aspects)
+        } else {
+            aspects.map { homeHeights(width, available, listOf(it)).single() }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -699,7 +479,7 @@ private fun CameraPage.CameraList(
                 }
             }
             itemsIndexed(filtered, key = { _, record -> "saved-" + record.id }) { index, record ->
-                Record(record, previewAllowed, previewEpoch, refreshSeconds, heights.getOrNull(index)?.dp)
+                Record(record, previewAllowed, heights[index].dp)
             }
             if (!hasSpace) item { Detail(R.string.at_capacity) }
         }
@@ -731,69 +511,32 @@ private fun CameraPage.Message() {
 private fun CameraPage.Record(
     record: SavedCamera,
     previewAllowed: Boolean,
-    previewEpoch: Int,
-    refreshSeconds: Int,
-    liveHeight: Dp?,
+    liveHeight: Dp,
 ) {
-    val context = host
     val dark = MaterialTheme.colorScheme.background.luminance() < MaterialTheme.colorScheme.onBackground.luminance()
-    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val debug = host.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     val lens = lenses[record.id] ?: 0
-    val k = PreviewKey(record.id, lens)
-    val request = activePreview?.takeIf { it.key == k && previewAllowed }
-
-    val preview =
-        request?.let {
-            remember(it.serial, previewEpoch) {
-                CardPreviewView(host, record.id, lens, it.mode) { bitmap ->
-                    receive(it, bitmap, previewEpoch)
-                }
-            }
-        }
     CameraCard(
         CardState(
             record = record,
             pinned = model.firstCamera == record.id,
             lens = lens,
-            still = if (previewAllowed) stills[k] else null,
-            failed = failedPreviews[k] == true,
-            request = request?.mode,
-            interval = refreshSeconds.takeIf { autoTarget == k },
-            enabled =
-                previewAllowed && !busy && activePreview == null,
+            enabled = previewAllowed && !blocked,
             debug = debug,
         ),
-        actions(record, k, dark),
-        preview,
-        liveHeight?.let {
-            HomePicture(
-                tile = host.board[record.id]?.takeIf { tile -> tile.source.lens == lens },
-                height = it,
-                retry = host.board::retry,
-                editRoute = { edits.route = record },
-            )
-        },
-    ) {
-        if (preview != null) {
-            key(preview) {
-                AndroidView(
-                    factory = { preview.view },
-                    modifier =
-                        Modifier.fillMaxSize().onGloballyPositioned { position ->
-                            if (position.boundsInWindow().isEmpty && activePreview == request) {
-                                preview.cancelPreview()
-                                cancelPreview()
-                            }
-                        },
-                )
-            }
-        }
-    }
+        actions(record, lens, dark),
+        HomePicture(
+            tile = host.board[record.id]?.takeIf { it.source.lens == lens },
+            height = liveHeight,
+            retry = host.board::retry,
+            editRoute = { edits.route = record },
+        ),
+    )
 }
 
 private fun CameraPage.actions(
     record: SavedCamera,
-    k: PreviewKey,
+    lens: Int,
     dark: Boolean,
 ): CardActions {
     val context = host
@@ -801,11 +544,10 @@ private fun CameraPage.actions(
     fun launch(activity: Class<*>, archive: Boolean = false, shortcut: CameraShortcut? = null) {
         if (!host.previewEnabled() || host.isFinishing) return
         host.board.stop()
-        cancelPreview()
         context.startActivity(
             Intent(context, activity)
                 .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
-                .putExtra(CameraPreviewActivity.EXTRA_LENS, k.lens)
+                .putExtra(CameraPreviewActivity.EXTRA_LENS, lens)
                 .apply {
                     if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
                     if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
@@ -813,45 +555,19 @@ private fun CameraPage.actions(
         )
     }
     return CardActions(
-        tracking = {
-            cancelPreview()
-            host.tracking(record.id, dark)
-        },
-        switch = {
-            cancelPreview()
-            model.chooseLens(record, it)
-        },
-        preview = { mode ->
-            if (autoTarget != k) autoTarget = null
-            startPreview(k, mode)
-        },
-        toggleAuto = {
-            if (autoTarget == k) {
-                cancelPreview()
-            } else if (visible(k)) {
-                autoTarget = k
-                startPreview(k)
-            }
-        },
-        cancel = ::cancelPreview,
+        tracking = { host.tracking(record.id, dark) },
+        switch = { model.chooseLens(record, it) },
         open = { launch(CameraPreviewActivity::class.java) },
         archive = { launch(CameraPreviewActivity::class.java, archive = true) },
         shortcut = { launch(CameraPreviewActivity::class.java, shortcut = it) },
         pin = {
-            cancelPreview()
             model.pinFirst(record.id.takeIf { it != model.firstCamera })
             if (showSearch) searchToggle()
             listState.requestScrollToItem(0)
         },
         diagnose = { launch(HevcDiagnosticActivity::class.java) },
-        rename = {
-            cancelPreview()
-            rename = record
-        },
-        remove = {
-            cancelPreview()
-            remove = record
-        },
+        rename = { rename = record },
+        remove = { remove = record },
     )
 }
 
@@ -896,11 +612,6 @@ private fun CameraPage.CameraDialogs() {
                     remove = null
                     operation(R.string.save_error) { ticket ->
                         if (model.setup.delete(ticket, record.id)) {
-                            stills.keys.filter { it.id == record.id }.forEach {
-                                stills.remove(it)
-                                retention.remove(it)
-                            }
-                            failedPreviews.keys.filter { it.id == record.id }.forEach { failedPreviews.remove(it) }
                             model.chooseLens(record, 0)
                             if (model.firstCamera == record.id) model.pinFirst(null)
                             model.setup.refreshSaved(ticket)

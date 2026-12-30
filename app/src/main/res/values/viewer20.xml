@@ -41,10 +41,6 @@
     <string name="cap_auth">XM control is checked separately. Video access does not imply light or archive access. Buttons below open each section.</string>
     <string name="cap_obs">Event monitoring is active. Some XM operations are busy.</string>
     <string name="cap_wait">Checking…</string>
-    <string name="cap_start">On app launch</string>
-    <string name="cap_live">Live video</string>
-    <string name="cap_still">Stills</string>
-    <string name="cap_start_hint">Home pause lasts until a new launch. The interval below only affects still refresh.</string>
     <string name="cap_unknown">Not checked</string>
     <string name="cap_status">Last check this session</string>
     <string name="cap_read">Response received</string>

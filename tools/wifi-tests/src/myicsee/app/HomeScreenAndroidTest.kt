@@ -2,13 +2,15 @@ package myicsee.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import myicsee.app.camera.CameraSetupPort
 import myicsee.app.camera.SavedCamera
@@ -26,23 +28,7 @@ import org.robolectric.util.ReflectionHelpers
 class HomeScreenAndroidTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    @Test
-    fun pausedHomeSurvivesTabsAndRecreation() {
-        rule.waitUntil(15000) { rule.onAllNodesWithText("Добавить камеру").fetchSemanticsNodes().isNotEmpty() }
-        rule.runOnIdle { rule.activity.liveHome = false }
-        rule.onNodeWithText("События").performClick()
-        rule.onNodeWithText("Камеры").performClick()
-        rule.runOnIdle { assertFalse(rule.activity.liveHome) }
-        rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
-        rule.runOnIdle {
-            assertFalse(rule.activity.liveHome)
-            assertTrue(rule.activity.getSharedPreferences("home_modes", 0).getBoolean("live_start", true))
-        }
-    }
-
-    @Test
-    fun liveByDefaultAndOneTapPauseResume() {
+    private fun seedCameras() {
         rule.waitUntil(10000) {
             rule.onAllNodesWithText("Добавить камеру").fetchSemanticsNodes().isNotEmpty()
         }
@@ -64,16 +50,60 @@ class HomeScreenAndroidTest {
                 model.finishOperation(operation)
             }
         }
-        fun awaitBoth() {
-            rule.waitUntil(10000) { rule.onAllNodesWithText("Нет видео").fetchSemanticsNodes().size == 2 }
-            rule.onNodeWithText("Гараж").assertIsDisplayed()
-            rule.onNodeWithText("Балкон").assertIsDisplayed()
-            rule.onNodeWithText("Обе камеры · 60 с").assertDoesNotExist()
-            rule.runOnIdle {
-                assertEquals(R.string.unreadable, rule.activity.board["a"]?.error)
-                assertEquals(R.string.unreadable, rule.activity.board["b"]?.error)
-            }
+    }
+
+    private fun awaitBoth() {
+        rule.waitUntil(10000) { rule.onAllNodesWithText("Нет видео").fetchSemanticsNodes().size == 2 }
+        rule.onNodeWithText("Гараж").assertIsDisplayed()
+        rule.onNodeWithText("Балкон").assertIsDisplayed()
+        for (oldMode in listOf("Эфир", "Снимки", "Вместе", "Обе камеры · 60 с")) {
+            rule.onNodeWithText(oldMode).assertDoesNotExist()
         }
+        // The narrow layout used an icon-only button for the separate wall.
+        rule.onNodeWithContentDescription("Смотреть две камеры").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(R.string.unreadable, rule.activity.board["a"]?.error)
+            assertEquals(R.string.unreadable, rule.activity.board["b"]?.error)
+        }
+    }
+
+    @Test
+    fun legacyStillsPreferenceCannotRestoreTheRemovedView() {
+        rule.runOnIdle {
+            rule.activity.getSharedPreferences("home_modes", 0).edit().putBoolean("live_start", false).apply()
+        }
+        rule.activityRule.scenario.recreate()
+        seedCameras()
+        awaitBoth()
+        rule.onNodeWithText("Настройки").performClick()
+        rule.onNodeWithText("Оформление").assertIsDisplayed()
+        rule.onNodeWithText("При запуске приложения").assertDoesNotExist()
+        rule.onNodeWithText("Снимки").assertDoesNotExist()
+        rule.onNodeWithText("Обновление снимков").assertDoesNotExist()
+        rule.onNodeWithText("Камеры").performClick()
+        awaitBoth()
+    }
+
+    @Test
+    fun searchFreesTheHiddenStreamAndClearingRestoresIt() {
+        seedCameras()
+        awaitBoth()
+        val search = rule.onNodeWithContentDescription("Поиск по названию или адресу")
+        search.performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("Балк")
+        rule.onNodeWithText("Гараж").assertDoesNotExist()
+        rule.onNodeWithText("Балкон").assertIsDisplayed()
+        rule.runOnIdle {
+            assertNull(rule.activity.board["a"])
+            assertNotNull(rule.activity.board["b"])
+        }
+        search.performClick()
+        awaitBoth()
+    }
+
+    @Test
+    fun oneLiveListKeepsControlsAndReleasesStreamsWhenHidden() {
+        seedCameras()
         awaitBoth()
         rule.onNodeWithContentDescription("Архив камеры «Гараж»").assertIsDisplayed()
         rule.onNodeWithContentDescription("Поворот камеры «Гараж»").assertIsNotEnabled()
@@ -96,13 +126,6 @@ class HomeScreenAndroidTest {
             assertEquals("b", ViewModelProvider(rule.activity)[HomeViewModel::class.java].firstCamera)
         }
         rule.onNodeWithContentDescription("Закреплена").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Приостановить эфир на главной").performClick()
-        rule.runOnIdle {
-            assertNull(rule.activity.board["a"])
-            assertNull(rule.activity.board["b"])
-        }
-        rule.onNodeWithContentDescription("Включить эфир на главной").performClick()
-        awaitBoth()
         rule.onNodeWithText("События").performClick()
         rule.runOnIdle {
             assertNull(rule.activity.board["a"])

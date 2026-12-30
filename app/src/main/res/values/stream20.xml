@@ -1,9 +1,9 @@
 <resources>
-    <string name="stream_light_tiles">Lighter Home and wall streams on the local network</string>
-    <string name="stream_vpn_light">Lighter Home and wall streams over home VPN</string>
+    <string name="stream_light_tiles">Lighter Home streams on the local network</string>
+    <string name="stream_vpn_light">Lighter Home streams over home VPN</string>
     <string name="stream_light_live">Live · lighter</string>
     <string name="stream_tile_reconnecting">Reconnecting…</string>
     <string name="stream_light_denied">Access denied. The light stream was turned off. Tap Retry to open the original stream.</string>
     <string name="stream_loss_lens">Lens %1$d disconnected</string>
-    <string name="stream_recovery_help">Home and the camera wall retry up to twice on the same network. Retries stop if access is denied. Tiles can use a lower resolution ONVIF stream from the same lens without changing the saved stream.\n\nTimeouts never change saved quality. Automatic saving applies to format or address errors. The XM /2 path can show a different view.\n\nAlerts apply during playback. Double tap or pinch to zoom. Gallery captures omit digital zoom.</string>
+    <string name="stream_recovery_help">Home retries up to twice on the same network. Retries stop if access is denied. Tiles can use a lower resolution ONVIF stream from the same lens without changing the saved stream.\n\nTimeouts never change saved quality. Automatic saving applies to format or address errors. The XM /2 path can show a different view.\n\nAlerts apply during playback. Double tap or pinch to zoom. Gallery captures omit digital zoom.</string>
 </resources>

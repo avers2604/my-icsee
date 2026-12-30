@@ -1,6 +1,4 @@
 <resources>
-    <string name="home_live_pause">Pause home live view</string>
-    <string name="home_live_resume">Resume home live view</string>
     <string name="home_open_camera">Open camera %1$s</string>
     <string name="home_live_failed">No video</string>
     <string name="home_live_on">● Live</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="cloud_title">Доступ через Xiongmai</string>
+    <string name="cloud_title">Камера Xiongmai</string>
     <string name="cloud_help">Добавьте серийный номер своей камеры из iCSee. Подходит полный QR-код на снимке экрана. Номер хранится на этом телефоне в зашифрованном виде.</string>
     <string name="cloud_serial">Серийный номер</string>
     <string name="cloud_reveal">Показать номер</string>
@@ -8,7 +8,7 @@
     <string name="cloud_channel">Канал камеры (1–64)</string>
     <string name="cloud_disabled">В этой сборке P2P выключен. Для него требуется одобрение Xiongmai. Сейчас для просмотра вне дома используйте «Домашний VPN» в меню камеры.</string>
     <string name="cloud_pinned">Выбран домашний VPN. Камера будет доступна только через него, даже если связь прервётся.</string>
-    <string name="cloud_consent">Если локальной сети камеры нет, при открытии эфира SDK Xiongmai получит её номер и сохранённые данные входа для управления. SDK может сохранить данные на телефоне. Доступно только видео. Включайте только для своей камеры, сверив номер.</string>
+    <string name="cloud_consent">Если локальной сети камеры нет, при открытии эфира SDK Xiongmai получит её номер и сохранённые данные входа для управления. SDK может сохранить данные на телефоне. Включайте только для своей камеры, сверив номер.</string>
     <string name="cloud_auto">Разрешить P2P вне локальной сети</string>
     <string name="cloud_save">Сохранить на телефоне</string>
     <string name="cloud_remove">Забыть номер на телефоне</string>

@@ -319,15 +319,13 @@
     <string name="home_preview_refresh">Обновить кадр</string>
     <string name="home_preview_frame">Кадр с камеры</string>
     <string name="home_preview_failed">Предпросмотр недоступен. Проверьте локальное подключение или откройте проигрыватель.</string>
-    <string name="home_preview_note">На главной автоматически показываются до двух камер без звука. Для отдельных кадров и короткого просмотра выберите «Снимки» над списком. При уходе с экрана эфир останавливается.</string>
+    <string name="home_preview_note">На главном экране автоматически воспроизводится видео без звука. Одновременно видно до двух камер. Нажмите на видео, чтобы открыть камеру. Когда вы уходите с главного экрана, эти потоки останавливаются.</string>
     <string name="preview_auto_interval">Интервал автообновления</string>
     <string name="preview_auto_seconds">%1$d сек.</string>
     <string name="preview_auto_start">Автообновление этого объектива</string>
     <string name="preview_auto_stop">Остановить автообновление</string>
-    <string name="preview_auto_note">По желанию: один видимый объектив. Остановка при скрытии карточки, ошибке или уходе из приложения. После ошибки автоматических повторов нет.</string>
     <string name="preview_live_limit">Запрошен живой просмотр · до 30 сек., без звука</string>
     <string name="preview_loading">Получение предпросмотра…</string>
-    <string name="preview_jpeg_note">JPEG запрашивает снимок через ONVIF. Разрешены только тот же адрес, схема и порт медиасервиса. Отдельная HTTP-авторизация пока не поддерживается; при ошибке используйте RTSP.</string>
     <string name="archive_thumbnail_action">Получить миниатюру записи</string>
     <string name="archive_thumbnail_loading">Получение короткого фрагмента записи для миниатюры…</string>
     <string name="archive_thumbnail_failed">Миниатюра недоступна. Возможно, камера не вернула подходящий ключевой кадр.</string>

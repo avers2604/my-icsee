@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import myicsee.app.camera.SdkEntry
 import myicsee.app.camera.CameraVault
 import myicsee.app.camera.CloudLink
 import myicsee.app.camera.CloudProvider
@@ -140,6 +141,20 @@ internal class CloudSettingsActivity : ComponentActivity() {
             TextButton(onClick = { finish() }) { Text(stringResource(R.string.cloud_close)) }
             Text(stringResource(R.string.cloud_title), style = MaterialTheme.typography.headlineSmall)
             Text(form.title, color = MaterialTheme.colorScheme.primary)
+            if (SdkEntry.enabled) {
+                Text(stringResource(R.string.sdk24_direct_note))
+                Button(
+                    onClick = { camera?.let { SdkEntry.open(this@CloudSettingsActivity, it.id) } },
+                    enabled = !form.busy && !form.vpn,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.sdk24_local)) }
+                if (form.vpn) Text(stringResource(R.string.sdk24_route))
+                Text(stringResource(R.string.sdk24_remote), style = MaterialTheme.typography.titleMedium)
+                if (!CloudProvider.AVAILABLE && !form.saved) {
+                    Text(stringResource(R.string.cloud_disabled))
+                    return@Column
+                }
+            }
             Text(stringResource(R.string.cloud_help))
             form.SerialField()
             form.ChannelField()

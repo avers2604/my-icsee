@@ -75,7 +75,7 @@ internal fun RunHomeVideo(
             }
             homeSources(records, rows, lenses, editing)
         }.collect { selected ->
-            if (host.acceptsPreview(epoch) && host.liveHome) board.show(selected)
+            if (host.acceptsPreview(epoch)) board.show(selected)
         }
     }
 }

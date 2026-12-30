@@ -1,0 +1,309 @@
+package myicsee.app.camera
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import myicsee.app.R
+
+/** One consented SDK session. The activity intent and saved state carry no login or serial. */
+internal class SdkCameraActivity : ComponentActivity() {
+    private val ui = Handler(Looper.getMainLooper())
+    private val root by lazy { column() }
+    private val status by lazy { note("") }
+    private val video by lazy { FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) } }
+    private val controls by lazy { column() }
+    private val scroll by lazy { ScrollView(this).apply { addView(controls) } }
+    private val surface by lazy { LinearLayout(this) }
+    private val remote by lazy { intent.getBooleanExtra(SdkEntry.REMOTE, false) }
+    private lateinit var camera: CameraProfile
+    private var session: SdkSession? = null
+    private var media: SdkMedia? = null
+    private var ptz: SdkPtz? = null
+    private var settings: SdkSettings? = null
+    private var events: SdkEvents? = null
+    private var credentials: ControlFields? = null
+    private var network: Network? = null
+    private var selection = 0
+    private var observed = false
+    private var foreground = false
+    private var connected = false
+    private var mic: Button? = null
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        mic?.isEnabled = !allowed
+        mic?.setText(if (allowed) R.string.sdk24_mic_ok else R.string.sdk24_mic)
+    }
+    private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val listener = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(net: Network) {
+            if (session != null && net == network) failure(R.string.sdk24_route)
+        }
+        override fun onAvailable(net: Network) {
+            if (session != null && net != network) failure(R.string.sdk24_route)
+        }
+    }
+
+    private fun dp(value: Int) = LiveLayout.dp(this, value)
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun note(value: String) = TextView(this).apply {
+        text = value
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+    }
+    private fun button(label: Int, click: () -> Unit) = Button(this).apply {
+        isAllCaps = false
+        setText(label)
+        minHeight = dp(48)
+        setOnClickListener { if (this@SdkCameraActivity.foreground && !isFinishing) click() }
+    }
+
+    private fun route(): Network? =
+        if (remote) {
+            if (CloudProvider.AVAILABLE && CloudRouter.online(this) &&
+                !HomeVpn.selected(this, camera.id) && CameraReachability.network(this, camera) == null
+            ) cm?.activeNetwork else null
+        } else SdkEntry.direct(this, camera)
+
+    private fun current() = foreground && !isFinishing && !isDestroyed &&
+        session != null && network != null && network == route()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null || (remote && !CloudProvider.AVAILABLE)) {
+            finish()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        camera = CameraVault(this).read(intent.getStringExtra(CloudRouter.ID)) ?: run { finish(); return }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(button(R.string.cloud_close) { finish() })
+            addView(note(camera.name).apply { textSize = 18f; maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        root.addView(header)
+        root.addView(status.apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
+        root.addView(surface, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        surface.addView(video)
+        surface.addView(scroll)
+        controls.setPadding(dp(10), 0, dp(10), dp(14))
+        fit()
+        setContentView(root)
+        if (remote) {
+            status.setText(R.string.cloud_connecting)
+        } else {
+            showForm()
+        }
+    }
+
+    private fun showForm() {
+        status.text = getString(R.string.sdk24_local)
+        controls.addView(note(getString(R.string.sdk24_disclosure)))
+        val access = CameraVault.controlAccess(this, camera)
+        val fields = ControlFields(this, camera, access.profile)
+        credentials = fields
+        controls.addView(fields)
+        fun input(label: Int, initial: String, digits: Int): EditText {
+            controls.addView(note(getString(label)))
+            return EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                filters = arrayOf(InputFilter.LengthFilter(digits))
+                isSaveEnabled = false
+                contentDescription = getString(label)
+                setText(initial)
+                controls.addView(this)
+            }
+        }
+        val port = input(R.string.sdk24_port, "34567", 5)
+        val source = input(R.string.cloud_channel, "1", 2)
+        controls.addView(note(getString(R.string.sdk24_channel_hint)))
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            mic = button(R.string.sdk24_mic) { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+            controls.addView(mic)
+        }
+        val start = button(R.string.sdk24_start) {
+            if (session != null || !fields.ready()) return@button
+            val endpoint = SdkEntry.device(camera.host(), port.text.toString())
+            val channel = SdkEntry.channel(source.text.toString())
+            if (endpoint == null || channel == null) {
+                status.setText(R.string.sdk24_invalid)
+                return@button
+            }
+            if (route() == null) {
+                status.setText(R.string.sdk24_route)
+                return@button
+            }
+            DvripFeedback.status(this, camera.host())?.let { status.text = it; return@button }
+            connect(endpoint, channel, fields.user(), fields.password(), fields.remember(), access.compatible)
+        }
+        controls.addView(start, MATCH_PARENT, WRAP_CONTENT)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (::camera.isInitialized && remote && session == null && !connected && !isFinishing) {
+            val target = CloudRouter.target(this, camera.id) ?: return failure(R.string.cloud_unavailable)
+            if (XmSerial.normalize(target.serial) != target.serial || target.channel !in 0 until CloudLink.CHANNELS) {
+                return failure(R.string.cloud_invalid)
+            }
+            connect(target.serial, target.channel, target.user, target.password, false, false)
+        }
+    }
+
+    private fun connect(device: String, channel: Int, user: String, password: String, remember: Boolean, compat: Boolean) {
+        if (session != null || connected) return
+        network = route() ?: return failure(R.string.sdk24_route)
+        connected = true
+        credentials?.clear()
+        credentials = null
+        controls.removeAllViews()
+        status.setText(if (remote) R.string.cloud_connecting else R.string.sdk24_connecting)
+        try {
+            checkNotNull(cm).registerDefaultNetworkCallback(listener, ui)
+            observed = true
+        } catch (_: RuntimeException) {
+            return failure(R.string.sdk24_route)
+        }
+        var persist: (() -> Unit)? = if (remember) {
+            {
+                if (!CameraVault.rememberControls(this, camera, user, password, compat)) {
+                    android.widget.Toast.makeText(this, R.string.save_error, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else null
+        val owner = SdkSession(application, camera.host(), device, remote, ::current, { id ->
+            persist?.invoke()
+            persist = null
+            buildPlayer(id, device, channel)
+        }, { msg, payload ->
+            media?.onResult(msg, payload)
+            settings?.onResult(msg, payload)
+            events?.onResult(msg, payload)
+        }, ::failure)
+        session = owner
+        owner.connect(user, password)
+    }
+
+    private fun buildPlayer(id: Int, device: String, channel: Int) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        status.text = getString(if (remote) R.string.sdk24_p2p_status else R.string.sdk24_lan_status, channel + 1)
+        val panels = List(4) { column() }
+        val row = LinearLayout(this)
+        val labels = listOf(R.string.sdk24_media, R.string.quick23_pan, R.string.sdk24_tools, R.string.my_events)
+        val tabs = labels.mapIndexed { i, label ->
+            button(label) {
+                if (!current()) return@button failure(R.string.sdk24_route)
+                if (selection == i) return@button
+                if (selection == 0) media?.leavePanel()
+                if (selection == 1) ptz?.halt()
+                selection = i
+                panels.forEachIndexed { n, panel ->
+                    panel.visible(n == i)
+                    row.getChildAt(n).isSelected = n == i
+                    row.getChildAt(n).alpha = if (n == i) 1f else .72f
+                }
+                scroll.scrollTo(0, 0)
+            }.apply {
+                isSelected = i == 0
+                alpha = if (i == 0) 1f else .72f
+                row.addView(this)
+            }
+        }
+        tabs.first().contentDescription = getString(labels.first())
+        controls.addView(HorizontalScrollView(this).apply { addView(row) })
+        panels.forEachIndexed { n, panel -> panel.visible(n == 0); controls.addView(panel) }
+        media = SdkMedia(this, id, device, channel, panels[0], video) { ptz?.halt() }
+        ptz = SdkPtz(this, panels[1], camera.id, device, channel) { current() && media?.hasLiveVideo == true }
+        settings = SdkSettings(this, id, device, channel, panels[2]) { current() }
+        events = SdkEvents(this, id, device, channel, panels[3])
+        fit()
+        ptz?.show()
+        settings?.show()
+        events?.show()
+        video.post {
+            if (current()) {
+                runCatching { media?.show() }.onFailure { failure(R.string.sdk24_unavailable) }
+            }
+        }
+    }
+
+    private fun fit() {
+        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        surface.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        video.visible(media != null)
+        video.layoutParams = if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, 1.3f)
+            else LinearLayout.LayoutParams(MATCH_PARENT, 0, .85f)
+        scroll.layoutParams = if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
+            else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.15f)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::camera.isInitialized) fit()
+    }
+
+    private fun failure(reason: Int) {
+        stop()
+        status.setText(reason)
+        controls.removeAllViews()
+        controls.addView(note(getString(R.string.sdk24_recover)))
+        controls.addView(button(R.string.cloud_close) { finish() })
+        fit()
+    }
+
+    private fun stop() {
+        val old = session
+        session = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (observed) runCatching { cm?.unregisterNetworkCallback(listener) }
+        observed = false
+        network = null
+        listOf(ptz, media, settings, events, old).forEach { unit -> runCatching { unit?.close() } }
+        ptz = null
+        media = null
+        settings = null
+        events = null
+    }
+
+    override fun onPause() {
+        foreground = false
+        if (connected) {
+            stop()
+            finish()
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        credentials?.clear()
+        stop()
+        super.onDestroy()
+    }
+}

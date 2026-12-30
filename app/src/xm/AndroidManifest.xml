@@ -1,12 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Serial-number viewing needs no local camera, location or Wi-Fi provisioning. -->
+    <!-- No phone camera, location or Wi-Fi provisioning permissions for SDK playback. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove"/>
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove"/>
     <uses-permission android:name="android.permission.VIBRATE" tools:node="remove"/>
     <application>
+        <activity android:name=".camera.SdkCameraActivity" android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
         <meta-data android:name="APP_UUID" android:value="${XM_UUID}"/>
         <meta-data android:name="APP_KEY" android:value="${XM_APP_KEY}"/>
         <meta-data android:name="APP_SECRET" android:value="${XM_APP_SECRET}"/>

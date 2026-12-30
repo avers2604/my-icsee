@@ -8,7 +8,6 @@
     <string name="feed_today">Today</string>
     <string name="feed_yesterday">Yesterday</string>
     <string name="options_fewer">Show less</string>
-    <string name="options_auto_hint">Turn on auto-refresh in the camera menu. It works for one visible lens at a time.</string>
     <string name="options_device_info">Data and events</string>
-    <string name="options_frame_info">Snapshot refresh</string>
+    <string name="options_frame_info">Live video on Home</string>
 </resources>

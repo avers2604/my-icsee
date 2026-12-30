@@ -52,7 +52,7 @@ class CloudAndroidTest {
         assertFalse(CloudRouter.maybeStart(activity, camera))
         assertNull(shadowOf(activity).nextStartedActivity)
         controller.pause().stop().destroy()
-        val viewer = Robolectric.buildActivity(CloudViewerActivity::class.java).setup()
+        val viewer = Robolectric.buildActivity(CloudSettingsActivity::class.java).setup()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(
             0,
@@ -78,8 +78,10 @@ class CloudAndroidTest {
                     android.content.pm.PackageManager.GET_ACTIVITIES,
                 ).activities
                 .orEmpty()
-        for (type in listOf(CloudSettingsActivity::class, CameraWallActivity::class, CloudViewerActivity::class)) {
-            assertFalse(activities.single { it.name == type.java.name }.exported)
-        }
+        assertFalse(activities.single { it.name == CloudSettingsActivity::class.java.name }.exported)
+        assertFalse(activities.any { it.name.endsWith(".CameraWallActivity") || it.name.endsWith(".CloudViewerActivity") })
+        val sdk = activities.singleOrNull { it.name.endsWith(".SdkCameraActivity") }
+        assertEquals(SdkEntry.enabled, sdk != null)
+        if (sdk != null) assertFalse(sdk.exported)
     }
 }

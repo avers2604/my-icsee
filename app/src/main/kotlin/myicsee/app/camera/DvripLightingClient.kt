@@ -74,6 +74,13 @@ internal class DvripLightingClient
             fun busyMessage(host: String) = owners[host]?.label
 
             @JvmStatic fun loginStatus(host: String) = guard.status(host)
+
+            // Both device transports share one budget. No silent retries after a refused SDK login.
+            fun beginSdk(host: String): Boolean = guard.begin(host)
+
+            fun finishSdk(host: String, accepted: Boolean, denied: Boolean) {
+                guard.finish(host, if (denied) -1 else if (accepted) ACK else null)
+            }
         }
 
         class LoginDenied(

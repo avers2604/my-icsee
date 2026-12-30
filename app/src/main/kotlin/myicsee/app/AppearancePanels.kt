@@ -42,10 +42,6 @@ import myicsee.core.HomeTheme
 
 private const val SAMPLE_TITLE_WIDTH = .65f
 private const val SAMPLE_BUTTON_WIDTH = .55f
-private const val LONG_INTERVAL = 120
-private const val NORMAL_INTERVAL = 60
-private const val SHORT_INTERVAL = 30
-private const val INTERVAL_MAX_SCALE = 1.3f
 private const val EXPANDED_CARET = -90f
 private const val CLOSED_CARET = 90f
 
@@ -147,77 +143,11 @@ private fun ThemeSample(
 }
 
 @Composable
-private fun StartupMode(
-    live: Boolean,
-    enabled: Boolean,
-    choose: (Boolean) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val entries = listOf(true to R.string.cap_live, false to R.string.cap_still)
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        if (maxWidth < 242.dp || LocalDensity.current.fontScale > 1.18f) {
-            Column {
-                entries.forEach { (value, label) ->
-                    Choice(stringResource(label), live == value, enabled) { choose(value) }
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().background(scheme.surfaceVariant, MaterialTheme.shapes.medium).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                entries.forEach { (value, label) ->
-                    val selected = live == value
-                    val tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
-                    Surface(
-                        modifier = Modifier.weight(1f)
-                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { choose(value) },
-                        shape = MaterialTheme.shapes.small,
-                        color = if (selected) scheme.primary else scheme.surfaceVariant,
-                    ) {
-                        Row(
-                            Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Glyph(if (value) R.drawable.ic_play else R.drawable.ic_still, size = 18, color = tint)
-                            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = tint)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SettingsPanels(options: HomeOptions) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("home_modes", 0) }
-    var startLive by remember(prefs) { mutableStateOf(prefs.getBoolean("live_start", true)) }
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (options.settingsError) SetupError(R.string.appearance_io_error)
-        Panel {
-            SectionHeading(R.drawable.ic_camera, R.string.cap_start)
-            StartupMode(startLive, options.settingsEnabled) { live ->
-                if (startLive != live) {
-                    prefs.edit().putBoolean("live_start", live).apply()
-                    startLive = live
-                }
-            }
-            Detail(if (startLive) R.string.mode21_live else R.string.mode21_stills)
-            HorizontalDivider(color = scheme.outlineVariant)
-            InfoRow(
-                R.drawable.ic_time,
-                R.string.mode21_shots,
-                summary = stringResource(R.string.mode21_period, options.refreshSeconds),
-                initiallyExpanded = !startLive,
-            ) {
-                RefreshChoices(options)
-                Detail(R.string.options_auto_hint)
-            }
-        }
         Panel {
             SectionHeading(R.drawable.ic_moon, R.string.home_appearance)
             ThemeChoices(options.theme, options.settingsEnabled, options.onTheme)
@@ -235,10 +165,8 @@ internal fun SettingsPanels(options: HomeOptions) {
                 Detail(R.string.local_warning)
             }
             HorizontalDivider(color = scheme.outlineVariant)
-            InfoRow(R.drawable.ic_still, R.string.options_frame_info) {
-                Detail(R.string.preview_auto_note)
+            InfoRow(R.drawable.ic_camera, R.string.options_frame_info) {
                 Detail(R.string.home_preview_note)
-                Detail(R.string.preview_jpeg_note)
             }
         }
         val version = remember(context) {
@@ -257,55 +185,12 @@ internal fun SettingsPanels(options: HomeOptions) {
 }
 
 @Composable
-private fun RefreshChoices(options: HomeOptions) {
-    val intervals = listOf(SHORT_INTERVAL, NORMAL_INTERVAL, LONG_INTERVAL)
-    val scheme = MaterialTheme.colorScheme
-    val enabled = options.settingsEnabled
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        if (maxWidth < 240.dp || LocalDensity.current.fontScale > INTERVAL_MAX_SCALE) {
-            Column {
-                intervals.forEach { value ->
-                    val label = stringResource(R.string.mode21_period, value)
-                    Choice(label, options.refreshSeconds == value, enabled) { options.onRefresh(value) }
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                intervals.forEach { value ->
-                    val selected = options.refreshSeconds == value
-                    Surface(
-                        modifier =
-                            Modifier.weight(1f).selectable(selected, enabled, role = Role.RadioButton) {
-                                options.onRefresh(value)
-                            },
-                        shape = MaterialTheme.shapes.small,
-                        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        border = if (selected) BorderStroke(1.dp, scheme.primary) else null,
-                    ) {
-                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                stringResource(R.string.mode21_period, value),
-                                style = MaterialTheme.typography.labelLarge,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun InfoRow(
     icon: Int,
     title: Int,
-    summary: String? = null,
-    initiallyExpanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    var expanded by remember { mutableStateOf(false) }
     val state = stringResource(if (expanded) R.string.setup_expanded else R.string.setup_collapsed)
     val action = stringResource(if (expanded) R.string.options_fewer else R.string.more_info)
     Row(
@@ -319,9 +204,6 @@ private fun InfoRow(
     ) {
         Glyph(icon, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        if (!expanded && summary != null) {
-            Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
         Box(Modifier.rotate(if (expanded) EXPANDED_CARET else CLOSED_CARET)) {
             Glyph(R.drawable.ic_right, size = 18, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

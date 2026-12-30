@@ -2,7 +2,6 @@ package myicsee.app.camera
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 
@@ -41,7 +40,7 @@ internal object CloudRouter {
                 online(activity),
             )
         if (start) {
-            activity.startActivity(Intent(activity, CloudViewerActivity::class.java).putExtra(ID, camera.id))
+            SdkEntry.open(activity, camera.id, remote = true)
         }
         return start
     }

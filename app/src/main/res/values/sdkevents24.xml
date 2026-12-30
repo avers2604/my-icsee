@@ -1,0 +1,11 @@
+<resources>
+    <string name="sdk24e_note">View events saved on this phone for this camera over the last 7 days. Times reflect when the phone received each event. This view uses no cloud subscription.</string>
+    <string name="sdk24e_load">Open history on this phone</string>
+    <string name="sdk24e_loading">Reading history…</string>
+    <string name="sdk24e_error">Could not read the local history for this camera.</string>
+    <string name="sdk24e_observe">To receive new events over DVRIP, close the SDK session. From Home, open the camera on its local network, tap Events and start monitoring.</string>
+    <string name="sdk24e_exit">Close SDK session</string>
+    <string name="sdk24e_unread">Unreviewed only</string>
+    <string name="sdk24e_count">Showing %1$d of %2$d</string>
+    <string name="sdk24e_more">Show more</string>
+</resources>

@@ -1,8 +1,4 @@
 <resources>
-    <string name="mode21_live">При следующем запуске откроется эфир без звука. На экране видно до двух камер.</string>
-    <string name="mode21_stills">При следующем запуске камеры будут ждать вашего нажатия. Снимки и короткий просмотр доступны в карточке.</string>
-    <string name="mode21_shots">Обновление снимков</string>
-    <string name="mode21_period">%1$d с</string>
     <string name="mode21_video_theme">Плеер всегда тёмный.</string>
     <string name="mode21_device">О приложении и данных</string>
     <string name="mode21_info">Версия %1$s</string>

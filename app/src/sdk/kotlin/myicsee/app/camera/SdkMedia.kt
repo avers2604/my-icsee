@@ -1,0 +1,532 @@
+package myicsee.app.camera
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.Dialog
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.basic.G
+import com.lib.MsgContent
+import com.lib.SDKCONST
+import com.manager.device.DeviceManager
+import com.manager.device.media.MediaManager
+import com.manager.device.media.TalkManager
+import com.manager.device.media.attribute.PlayerAttribute
+import com.manager.device.media.monitor.MonitorManager
+import com.manager.device.media.playback.DevRecordManager
+import com.xmgl.vrsoft.VRSoftDefine.XMTwoLensesDrawMode as Draw
+import com.xmgl.vrsoft.VRSoftDefine.XMTwoLensesScreen as Screen
+import myicsee.app.R
+import java.time.LocalDateTime
+
+/** One surface and one decoder. Old callbacks cannot revive a previous stream, lens or microphone. */
+internal class SdkMedia(
+    private val host: Activity,
+    private val receiver: Int,
+    private val device: String,
+    private val channel: Int,
+    private val box: LinearLayout,
+    private val video: FrameLayout,
+    private val liveLost: () -> Unit,
+) : AutoCloseable {
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaManager<*, *>? = null
+    private var closed = false
+    private var ready = false
+    private var muted = true
+    private var paused = false
+    private var extra = true
+    private var talking = false
+    val hasLiveVideo: Boolean get() = !closed && ready && playing == null && player is MonitorManager
+    private var fullDuplex = false
+    private var voiceId = 0
+    private var session = 0
+    private var dialog: Dialog? = null
+    @Volatile private var search: LocalDateTime? = null
+    private var playing: SdkMediaRange? = null
+    private val files = SdkMediaFiles(host) { if (!closed) render() }
+    private val status = TextView(host)
+    private lateinit var quality: Button
+    private lateinit var lens: Button
+    private lateinit var talk: Button
+    private lateinit var sound: Button
+    private lateinit var photo: Button
+    private lateinit var record: Button
+    private lateinit var history: Button
+    private lateinit var download: Button
+    private lateinit var toggle: Button
+    private val deadline = Runnable { fail() }
+    private val voiceDeadline = Runnable { stopTalk() }
+    private val voiceGuard = object : Runnable {
+        override fun run() {
+            if (!talking) return
+            if (!allowMicrophone(active(), hasLiveVideo, permitted(), host.hasWindowFocus())) stopTalk()
+            else main.postDelayed(this, 500)
+        }
+    }
+
+    fun show() {
+        check(!closed && !::quality.isInitialized)
+        val gap = LiveLayout.dp(host, 8)
+        status.setPadding(gap, gap, gap, gap)
+        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        box.addView(status, MATCH_PARENT, WRAP_CONTENT)
+        row {
+            quality = action(R.string.sdk24m_main) {
+                if (player is MonitorManager) extra = !extra
+                startLive()
+            }
+            lens = action(R.string.sdk24m_frame) { chooseLayout() }
+        }
+        row {
+            sound = action(R.string.quick_listen) {
+                val current = player ?: return@action
+                if (muted) current.openVoiceBySound() else current.closeVoiceBySound()
+                muted = !muted
+                render()
+            }
+            talk = action(R.string.quick_talk) { if (talking) stopTalk() else consent() }
+        }
+        row {
+            photo = action(R.string.capture_photo) {
+                files.photo(requireNotNull(player).playHandle)
+                render()
+            }
+            record = action(R.string.capture_video) {
+                if (files.recording) files.stop() else requestRecording()
+            }
+        }
+        row {
+            history = action(R.string.sdk24m_history) { date() }
+            toggle = action(R.string.sdk24m_pause) {
+                val current = player ?: return@action
+                if (paused) current.rePlay() else current.pausePlay()
+                paused = !paused
+                render()
+            }
+        }
+        row {
+            download = action(R.string.sdk24m_download) {
+                if (files.downloading) files.cancelDownload() else confirmDownload()
+            }
+        }
+        startLive()
+    }
+
+    private fun row(build: LinearLayout.() -> Unit) {
+        val row = LinearLayout(host)
+        row.orientation = LinearLayout.HORIZONTAL
+        box.addView(row, MATCH_PARENT, WRAP_CONTENT)
+        row.build()
+    }
+
+    private fun LinearLayout.action(label: Int, run: () -> Unit): Button {
+        val button = Button(host)
+        val gap = LiveLayout.dp(host, 3)
+        addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(gap, gap, gap, gap) })
+        PlayerControls.style(button, 0, label)
+        button.filterTouchesWhenObscured = true
+        button.setOnClickListener {
+            if (button.isEnabled && active()) runCatching(run).onFailure { notice(R.string.sdk24m_error) }
+        }
+        return button
+    }
+
+    private fun active() = !closed && !host.isFinishing && !host.isDestroyed && box.isShown
+    private fun notice(label: Int) = Toast.makeText(host, label, Toast.LENGTH_SHORT).show()
+
+    private fun render() {
+        if (closed) return
+        val live = player is MonitorManager
+        val idle = !files.recording && !talking && !files.downloading
+        quality.isEnabled = idle
+        quality.setText(when {
+            !live -> R.string.sdk24m_live
+            extra -> R.string.sdk24m_main
+            else -> R.string.sdk24m_extra
+        })
+        lens.isEnabled = ready && idle
+        sound.isEnabled = ready && !talking
+        sound.isSelected = !muted
+        sound.setText(if (muted) R.string.quick_listen else R.string.sdk24m_mute)
+        talk.isEnabled = talking || (live && ready && !files.recording)
+        talk.setText(if (talking) R.string.sdk24m_stop_talk else R.string.quick_talk)
+        talk.isSelected = talking
+        photo.isEnabled = ready && !files.takingPhoto
+        record.isEnabled = files.recording || (ready && !paused && !files.finishing && idle)
+        record.isSelected = files.recording
+        record.setText(when {
+            files.recording -> R.string.capture_stop
+            files.finishing -> R.string.capture_wait
+            live -> R.string.capture_video
+            else -> R.string.sdk24m_clip
+        })
+        history.isEnabled = idle && search == null
+        toggle.visibility = if (live || !ready) View.GONE else View.VISIBLE
+        toggle.isEnabled = ready && idle
+        toggle.setText(if (paused) R.string.sdk24m_resume else R.string.sdk24m_pause)
+        download.visibility = if (playing == null || !ready) View.GONE else View.VISIBLE
+        download.isEnabled = files.downloading || (ready && idle && !files.finishing)
+        download.setText(if (files.downloading) R.string.sdk24m_cancel_download else R.string.sdk24m_download)
+        if (ready) status.text = when {
+            files.downloading -> host.getString(R.string.sdk24m_downloading)
+            talking -> host.getString(R.string.sdk24m_mic)
+            files.recording -> host.getString(R.string.sdk24m_recording)
+            live -> host.getString(if (extra) R.string.sdk24m_running_extra else R.string.sdk24m_running_main)
+            else -> playing?.label()
+        }
+    }
+
+    private fun begin(label: Int) {
+        reset()
+        status.setText(label)
+        main.postDelayed(deadline, 25_000)
+    }
+
+    private fun configure(manager: MediaManager<*, *>) {
+        player = manager
+        manager.setChnId(channel)
+        manager.setBtnPlayVisible(false)
+        manager.setPlayStateTipsEnable(false)
+        manager.saveImageToSysAlbum(false)
+    }
+
+    private fun startLive() {
+        begin(R.string.sdk24m_loading)
+        runCatching {
+            val live = DeviceManager.getInstance().createMonitorPlayer(video, device)
+            configure(live)
+            live.setOnMediaManagerListener(Listener(session))
+            live.setStreamType(if (extra) SDKCONST.StreamType.Extra else SDKCONST.StreamType.Main)
+            live.startMonitor()
+            render()
+        }.onFailure { fail() }
+    }
+
+    private fun chooseLayout() {
+        val current = player ?: return
+        val layouts = listOf(
+            R.string.sdk24m_both to Draw.FitScreen,
+            R.string.sdk24m_top to Draw.TopOnly,
+            R.string.sdk24m_bottom to Draw.BottomOnly,
+            R.string.sdk24m_left to Draw.LeftOnly,
+            R.string.sdk24m_right to Draw.RightOnly,
+        )
+        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk24m_layout)
+            .setItems(layouts.map { host.getString(it.first) }.toTypedArray()) { _, which ->
+                if (active() && current === player) runCatching {
+                    val mode = layouts[which].second
+                    current.setTwoLensesScreen(when (mode) {
+                        Draw.LeftOnly -> Screen.ScreenLeftOnly
+                        Draw.RightOnly -> Screen.ScreenRightOnly
+                        else -> Screen.ScreenDouble
+                    })
+                    current.setTwoLensesDrawMode(mode)
+                    current.reDraw()
+                }.onFailure { notice(R.string.sdk24m_error) }
+            }.setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun confirmDownload() {
+        val archive = player as? DevRecordManager ?: return
+        val clip = playing ?: return
+        // Do not guess which file the user intended when intervals overlap.
+        val item = archive.fileDataList.orEmpty().singleOrNull { candidate ->
+            val range = SdkMediaRange.original(candidate, channel)
+            range != null && range.from <= clip.from && range.to >= clip.to
+        } ?: return notice(R.string.sdk24m_no_file)
+        val original = SdkMediaRange.original(item, channel) ?: return
+        val bytes = G.ObjToBytes(item)
+        if (bytes == null || bytes.isEmpty() || bytes.size != G.Sizeof(item)) return notice(R.string.sdk24m_no_file)
+        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk24m_download)
+            .setMessage(host.getString(R.string.sdk24m_file_confirm, original.label()))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.sdk24m_download) { _, _ ->
+                if (active() && ready && player === archive && playing == clip) {
+                    runCatching { files.download(receiver, device, bytes) }.onFailure { notice(R.string.sdk24m_save_error) }
+                    render()
+                }
+            }.show()
+    }
+
+    private fun requestRecording() {
+        val current = player ?: return
+        dialog = AlertDialog.Builder(host).setTitle(R.string.capture_video)
+            .setMessage(R.string.sdk24m_record_confirm)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.capture_video) { _, _ ->
+                if (active() && ready && current === player && !talking && !paused) {
+                    runCatching { files.start(current.playHandle) }.onFailure { notice(R.string.sdk24m_save_error) }
+                    render()
+                }
+            }.show()
+    }
+
+    private fun consent() {
+        val live = player as? MonitorManager ?: return
+        if (!permitted()) return notice(R.string.talk_denied)
+        dialog = AlertDialog.Builder(host).setTitle(R.string.quick_talk)
+            .setMessage(R.string.sdk24m_talk_confirm)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.sdk24m_send) { _, _ -> startTalk(live, false) }
+            .setPositiveButton(R.string.sdk24m_duplex) { _, _ -> startTalk(live, true) }.show().apply {
+                getButton(AlertDialog.BUTTON_NEUTRAL).filterTouchesWhenObscured = true
+                getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+            }
+    }
+
+    private fun permitted() = host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun startTalk(live: MonitorManager, duplex: Boolean) {
+        if (!active() || player !== live || !ready || !permitted() || files.recording || talking) return
+        fullDuplex = duplex
+        talking = true
+        val voice = ++voiceId
+        main.postDelayed(voiceDeadline, 60_000)
+        main.postDelayed(voiceGuard, 500)
+        runCatching {
+            mute()
+            live.setTalkType(if (channel == 0) MonitorManager.TALK_TYPE_DEV else MonitorManager.TALK_TYPE_CHN)
+            live.setTalkListener(object : TalkManager.OnTalkListener {
+                override fun onStartTalkResult(result: Int) {
+                    if (result < 0) abort()
+                }
+                override fun onStopTalkResult(result: Int) = abort()
+                override fun onVoiceOperateResult(operation: Int, result: Int) {
+                    if (result < 0) abort()
+                }
+                override fun onTalkDisconnect() = abort()
+                private fun abort() {
+                    main.post {
+                        if (voiceId == voice && live === player && talking) {
+                            stopTalk()
+                            notice(R.string.sdk24m_voice_lost)
+                        }
+                    }
+                }
+            })
+            if (duplex) {
+                live.startTalkByDoubleDirection(host, true)
+            } else {
+                live.startTalkByHalfDuplex(host)
+                live.uploadTalk(true)
+            }
+        }.onFailure {
+            stopTalk()
+            notice(R.string.sdk24m_voice_lost)
+        }
+        render()
+    }
+
+    private fun stopTalk() {
+        main.removeCallbacks(voiceDeadline)
+        main.removeCallbacks(voiceGuard)
+        if (!talking) return
+        talking = false
+        voiceId++
+        (player as? MonitorManager)?.let { live ->
+            if (fullDuplex) {
+                runCatching { live.doubleDirectionUploadTalk(host, false) }
+                runCatching { live.stopTalkByDoubleDirection() }
+            } else {
+                runCatching { live.uploadTalk(false) }
+                runCatching { live.stopTalkByHalfDuplex() }
+            }
+            runCatching { live.destroyTalk() }
+            mute()
+        }
+        render()
+    }
+
+    private fun mute() {
+        runCatching { player?.closeVoiceBySound() }
+        muted = true
+    }
+
+    private fun date() {
+        val today = LocalDateTime.now()
+        dialog = DatePickerDialog(host, { _, year, month, day ->
+            if (active()) {
+                dialog = TimePickerDialog(host, { _, hour, minute ->
+                    if (active()) find(LocalDateTime.of(year, month + 1, day, hour, minute))
+                }, today.hour, today.minute, true).apply {
+                    setTitle(R.string.sdk24m_clock)
+                    show()
+                }
+            }
+        }, today.year, today.monthValue - 1, today.dayOfMonth).apply { show() }
+    }
+
+    private fun find(at: LocalDateTime) {
+        begin(R.string.sdk24m_search)
+        search = at
+        runCatching {
+            val archive = DeviceManager.getInstance().createRecordPlayer(video, device, MediaManager.PLAY_DEV_PLAYBACK)
+            configure(archive)
+            check(archive is DevRecordManager)
+            archive.setOnMediaManagerListener(Listener(session))
+            archive.setRecordFileType(DevRecordManager.RECORD_TYPE_ALL)
+            archive.setRecordStreamType(SDKCONST.StreamType.Main)
+            val first = at.withMinute(0)
+            check(archive.searchFileByTime(
+                SdkMediaRange.at(first), SdkMediaRange.at(first.plusHours(1).minusSeconds(1)),
+            ) >= 0)
+            render()
+        }.onFailure { fail() }
+    }
+
+    private fun results(snapshots: List<SdkMediaRange>) {
+        val archive = player as? DevRecordManager ?: return
+        val at = search ?: return
+        search = null
+        main.removeCallbacks(deadline)
+        val clips = snapshots.ifEmpty {
+            SdkMediaRange.withinHour(archive.fileDataList.orEmpty(), channel, at)
+        }
+        status.setText(if (clips.isEmpty()) R.string.sdk24m_empty else R.string.sdk24m_pick)
+        render()
+        if (!active() || clips.isEmpty()) return
+        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk24m_pick)
+            .setItems(clips.map { it.label() }.toTypedArray()) { _, index ->
+                if (active() && player === archive) {
+                    val clip = clips[index]
+                    status.setText(R.string.sdk24m_loading)
+                    playing = clip
+                    main.postDelayed(deadline, 25_000)
+                    runCatching {
+                        check(archive.startPlay(SdkMediaRange.at(clip.from), SdkMediaRange.at(clip.to)) >= 0)
+                    }.onFailure { fail() }
+                }
+            }.setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private inner class Listener(private val id: Int) : MediaManager.OnRecordManagerListener {
+        private fun dispatch(task: () -> Unit) {
+            main.post {
+                if (!closed && id == session) runCatching(task).onFailure { fail() }
+            }
+        }
+        override fun searchResult(attribute: PlayerAttribute<*>?, data: Any?) {
+            // The SDK may recycle response objects. Copy only channel-checked timestamps.
+            val at = search ?: return
+            val ranges = runCatching {
+                SdkMediaRange.withinHour(data as? List<*> ?: emptyList<Any>(), channel, at)
+            }.getOrDefault(emptyList())
+            dispatch { results(ranges) }
+        }
+        override fun deleteVideoResult(deviceId: String?, success: Boolean, code: Int) = Unit
+        override fun onVideoBufferEnd(attribute: PlayerAttribute<*>?, details: MsgContent?) = dispatch {
+            if (search == null && (player is MonitorManager || playing != null)) {
+                if (!ready) mute()
+                ready = true
+                main.removeCallbacks(deadline)
+                render()
+            }
+        }
+        override fun onFailed(attribute: PlayerAttribute<*>?, messageId: Int, errorId: Int) = dispatch { fail() }
+        override fun onMediaPlayState(attribute: PlayerAttribute<*>?, state: Int) = dispatch {
+            when (state) {
+                PlayerAttribute.E_STATE_PAUSE, PlayerAttribute.E_STATE_STOP -> {
+                    if (hasLiveVideo) fail() else stopTalk()
+                }
+                PlayerAttribute.E_STATE_BUFFER, PlayerAttribute.E_STATE_RECONNECT -> {
+                    if (hasLiveVideo) {
+                        liveLost()
+                        ready = false
+                        stopTalk()
+                        files.stop()
+                        mute()
+                        status.setText(R.string.sdk24m_loading)
+                        main.postDelayed(deadline, 25_000)
+                        render()
+                    }
+                }
+                PlayerAttribute.E_STATE_MEDIA_DISCONNECT, PlayerAttribute.E_STATE_NO_BUFFER_TIMEOUT,
+                PlayerAttribute.E_NO_VIDEO, PlayerAttribute.E_STATE_CANNOT_PLAY,
+                PlayerAttribute.E_STATE_CHN_CAN_NOT_PLAY, PlayerAttribute.E_OPEN_FAILED,
+                PlayerAttribute.E_STATE_DATA_ERROR, PlayerAttribute.E_HARDDECODER_FAILURE,
+                PlayerAttribute.EE_STATE_FORBID_4G_REMOTE_VIDEO -> fail()
+                PlayerAttribute.E_STATE_PLAY_COMPLETED -> {
+                    reset()
+                    status.setText(R.string.sdk24m_end)
+                    render()
+                }
+            }
+        }
+        override fun onShowRateAndTime(attribute: PlayerAttribute<*>?, show: Boolean, rate: String?, time: Long) = Unit
+        override fun onPlayStateClick(view: View?) = Unit
+    }
+
+    fun onResult(msg: Message, details: MsgContent?) {
+        if (!closed) files.receive(msg.what, msg.arg1, details?.seq, details?.sender)
+    }
+
+    private fun fail() {
+        if (player is MonitorManager) extra = !extra
+        reset()
+        status.setText(R.string.sdk24m_error)
+        render()
+    }
+
+    fun leavePanel() {
+        if (closed || !::quality.isInitialized) return
+        stopTalk()
+        runCatching { dialog?.dismiss() }
+        dialog = null
+        files.stop()
+        files.cancelDownload()
+        if (!muted) mute()
+        if (search != null) {
+            reset()
+            status.setText(R.string.sdk24m_cancelled)
+        }
+        render()
+    }
+
+    private fun reset() {
+        if (hasLiveVideo) liveLost()
+        session++
+        main.removeCallbacks(deadline)
+        stopTalk()
+        runCatching { dialog?.dismiss() }
+        dialog = null
+        files.stop()
+        files.cancelDownload()
+        if (!muted) mute()
+        val previous = player
+        player = null
+        if (previous is DevRecordManager) runCatching { previous.stopSearchFile() }
+        runCatching { previous?.stopPlay() }
+        runCatching { previous?.destroyPlay() }
+        video.removeAllViews()
+        search = null
+        playing = null
+        ready = false
+        paused = false
+    }
+
+    companion object {
+        fun allowMicrophone(active: Boolean, live: Boolean, permission: Boolean, focused: Boolean) =
+            active && live && permission && focused
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        reset()
+        main.removeCallbacksAndMessages(null)
+    }
+}

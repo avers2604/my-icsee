@@ -1,0 +1,7 @@
+<resources>
+    <string name="sdk24_network_state">Camera network status</string>
+    <string name="sdk24_cable">Ethernet</string>
+    <string name="sdk24_signal">Wi-Fi signal level reported by the camera</string>
+    <string name="sdk24_link_up">Connected</string>
+    <string name="sdk24_link_down">Disconnected</string>
+</resources>

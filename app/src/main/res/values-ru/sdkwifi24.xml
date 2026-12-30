@@ -1,0 +1,7 @@
+<resources>
+    <string name="sdk24_network_state">Состояние сети камеры</string>
+    <string name="sdk24_cable">Кабель Ethernet</string>
+    <string name="sdk24_signal">Уровень сигнала Wi-Fi по данным камеры</string>
+    <string name="sdk24_link_up">Подключено</string>
+    <string name="sdk24_link_down">Нет подключения</string>
+</resources>

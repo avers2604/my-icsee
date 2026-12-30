@@ -19,10 +19,12 @@ json = "20240303"
 
 zxing = "3.5.3"
 xmfunsdk = "5.1.6"
+xmfragment = "1.5.7"
 
 [libraries]
 litert = { module = "com.google.ai.edge.litert:litert", version = "1.4.2" }
 zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
+xmfragment = { module = "androidx.fragment:fragment", version.ref = "xmfragment" }
 xmfunsdk = { module = "com.jftechsoft.funsdk:funsdk", version.ref = "xmfunsdk" }
 benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }

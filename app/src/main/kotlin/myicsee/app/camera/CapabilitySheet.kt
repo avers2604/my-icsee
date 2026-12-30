@@ -95,6 +95,12 @@ internal class CapabilitySheet(
         info(text(R.string.access23_help))
         DvripFeedback.status(host, camera.host())?.let(::info)
         if (CameraObservationService.blocksArchive(camera.id, camera.host())) info(text(R.string.cap_obs))
+        if (SdkEntry.enabled) {
+            button(text(R.string.sdk24_local), true) {
+                close()
+                SdkEntry.open(host, camera.id)
+            }
+        }
         info(text(R.string.cap_status))
         fun row(label: Int, kind: String, target: Button) {
             val state = text(XmEvidence.get(camera.id, kind))

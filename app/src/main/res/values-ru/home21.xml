@@ -1,7 +1,4 @@
 <resources>
-    <string name="home21_live">Эфир</string>
-    <string name="home21_still">Снимки</string>
-    <string name="home21_pair">Вместе</string>
     <string name="home21_pinned">Закреплена</string>
     <string name="home21_pin">Закрепить первой</string>
     <string name="home21_unpin">Открепить</string>

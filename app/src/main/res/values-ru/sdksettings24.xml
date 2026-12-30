@@ -1,0 +1,26 @@
+<resources>
+    <string name="sdk24_cfg_note">Канал %1$d · Выберите раздел для чтения. Сначала проверьте возможности камеры, чтобы открыть дополнительные настройки.</string>
+    <string name="sdk24_abilities">Возможности камеры</string>
+    <string name="sdk24_channel_abilities">Возможности канала</string>
+    <string name="sdk24_rules">Человек, линия и периметр</string>
+    <string name="sdk24_motion">Движение и тревоги</string>
+    <string name="sdk24_lamp">Белая подсветка</string>
+    <string name="sdk24_dhcp">Автоматический адрес сети · DHCP</string>
+    <string name="sdk24_line">Пересечение линии</string>
+    <string name="sdk24_area">Контроль периметра</string>
+    <string name="sdk24_schedule_row">Расписание · строка камеры</string>
+    <string name="sdk24_cfg_unavailable">Нет доступных параметров. Проверьте права управления и поддержку этой функции камерой.</string>
+    <string name="sdk24_readonly">Часть параметров доступна только для просмотра. Камера должна подтвердить возможности и номер канала.</string>
+    <string name="sdk24_reload">Прочитать заново</string>
+    <string name="sdk24_confirm_channel">Изменить настройку канала %1$d?</string>
+    <string name="sdk24_verified">Камера подтвердила новое значение при повторном чтении.</string>
+    <string name="sdk24_reading">Читаем настройки камеры…</string>
+    <string name="sdk24_writing">Сохраняем на камере. При выходе изменение всё равно может вступить в силу.</string>
+    <string name="sdk24_start_time">Начало</string>
+    <string name="sdk24_end_time">Конец</string>
+    <string name="sdk24_adjust_time">Изменить интервал записи</string>
+    <string name="sdk24_window">Строка %1$d · интервал %2$d · %3$s</string>
+    <string name="sdk24_schedule_warning">Изменится действующий интервал записи этой строки. Вне интервала могут возникнуть пропуски в архиве. Сверьте номер строки и время по часам камеры.</string>
+    <string name="sdk24_check_human">Сначала включите обнаружение человека на этом канале. Камера не подтвердила, что эта функция включена.</string>
+    <string name="sdk24_check_track">Перед отключением детекции выключите автослежение. Камера не подтвердила его остановку.</string>
+</resources>

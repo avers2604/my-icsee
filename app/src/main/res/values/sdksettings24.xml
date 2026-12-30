@@ -1,0 +1,26 @@
+<resources>
+    <string name="sdk24_cfg_note">Channel %1$d · Choose a section to read. Check camera features first to unlock additional settings.</string>
+    <string name="sdk24_abilities">Camera features</string>
+    <string name="sdk24_channel_abilities">Channel features</string>
+    <string name="sdk24_rules">People, lines and perimeters</string>
+    <string name="sdk24_motion">Motion and alarms</string>
+    <string name="sdk24_lamp">White light</string>
+    <string name="sdk24_dhcp">Automatic network address · DHCP</string>
+    <string name="sdk24_line">Line crossing</string>
+    <string name="sdk24_area">Perimeter detection</string>
+    <string name="sdk24_schedule_row">Schedule · camera row</string>
+    <string name="sdk24_cfg_unavailable">No settings available. Check camera compatibility and control permissions.</string>
+    <string name="sdk24_readonly">Some settings are read only. The camera must confirm its features and the selected channel.</string>
+    <string name="sdk24_reload">Read again</string>
+    <string name="sdk24_confirm_channel">Change settings for channel %1$d?</string>
+    <string name="sdk24_verified">The camera reported the new value when read again.</string>
+    <string name="sdk24_reading">Reading camera settings…</string>
+    <string name="sdk24_writing">Saving to the camera. The change may take effect even if you leave.</string>
+    <string name="sdk24_start_time">Start</string>
+    <string name="sdk24_end_time">End</string>
+    <string name="sdk24_adjust_time">Edit recording window</string>
+    <string name="sdk24_window">Row %1$d · interval %2$d · %3$s</string>
+    <string name="sdk24_schedule_warning">This changes an active recording interval. Gaps may appear in the archive outside it. Check the row and camera time.</string>
+    <string name="sdk24_check_human">Enable person detection on this channel first. The camera has not confirmed that detection is on.</string>
+    <string name="sdk24_check_track">Turn tracking off before disabling detection. The camera has not confirmed that tracking is off.</string>
+</resources>
