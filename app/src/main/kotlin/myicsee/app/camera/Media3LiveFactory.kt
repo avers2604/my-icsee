@@ -34,8 +34,10 @@ internal object Media3LiveFactory {
     ): ExoPlayer {
         val compatible = stats?.compatible == true
         val buffer = PlaybackBufferPolicy.thresholds(remote || compatible)
-        val powerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode != false
-        val lowLatency = !compatible && PlaybackBufferPolicy.lowLatency(lenses, card, remote, powerSave)
+        // Cards, dual lenses and remote sessions never request the low-latency decoder.
+        val lowLatency =
+            !compatible && PlaybackBufferPolicy.lowLatency(lenses, card, remote, powerSave = false) &&
+                context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == false
         return ExoPlayer
             .Builder(context, LiveRenderersFactory(context, lowLatency, stats))
             .setLoadControl(

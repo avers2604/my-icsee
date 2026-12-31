@@ -9,6 +9,8 @@ allprojects { project ->
         project.dependencies.add("testImplementation", "org.robolectric:robolectric:4.14.1")
         project.dependencies.add("testImplementation", "androidx.compose.ui:ui-test-junit4:1.7.6")
         project.tasks.withType(Test).configureEach {
+            // Robolectric's ParcelFileDescriptor shadow releases a mapped model descriptor on JDK 17.
+            jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
             def localSdk = System.getProperty("robolectric.dependency.dir")
             if (localSdk) systemProperty "robolectric.dependency.dir", localSdk
         }

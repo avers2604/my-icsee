@@ -78,6 +78,7 @@ import myicsee.app.camera.SavedCamera
 import myicsee.app.camera.SdkEntry
 import myicsee.app.camera.TrackingSheet
 import myicsee.app.camera.homeHeights
+import myicsee.app.camera.homeRowKey
 import myicsee.app.camera.trackingProfile
 import myicsee.core.AppearanceSettings
 import myicsee.core.HomeOperationGate
@@ -371,7 +372,9 @@ private fun CameraScreen(
                 }
             }
     }
-    val screen = CameraPage(model, host, PageSession(scope, edits), home, listState)
+    val screen = remember(model, host, scope, edits, home, listState) {
+        CameraPage(model, host, PageSession(scope, edits), home, listState)
+    }
     with(screen) {
         LaunchedEffect(Unit) {
             // Do not open a stale saved list for a frame before the initial vault refresh.
@@ -443,7 +446,13 @@ private fun CameraPage.CameraList(
     previewAllowed: Boolean,
     previewEpoch: Int,
 ) {
-    val ordered = remember(saved, model.firstCamera) { orderCameras(saved, model.firstCamera) }
+    // Avoid composing a temporary empty-state list before the first vault read finishes.
+    if (edits.refreshing && saved.isEmpty()) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val pinned = if (saved.isEmpty()) null else model.firstCamera
+    val ordered = remember(saved, pinned) { orderCameras(saved, pinned) }
     val filtered = remember(ordered, filter) { HomePolicy.filter(ordered, filter, SavedCamera::name, SavedCamera::host) }
     if (showSearch) {
         val focus = remember { FocusRequester() }
@@ -463,7 +472,7 @@ private fun CameraPage.CameraList(
         )
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (previewAllowed && !blocked && !edits.refreshing) {
+    if (filtered.isNotEmpty() && previewAllowed && !blocked && !edits.refreshing) {
         RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
     }
     val inset = 14.dp
@@ -499,7 +508,7 @@ private fun CameraPage.CameraList(
                     Button(onClick = ::searchToggle) { Text(stringResource(R.string.home21_clear)) }
                 }
             }
-            itemsIndexed(filtered, key = { _, record -> "saved-" + record.id }) { index, record ->
+            itemsIndexed(filtered, key = { _, record -> homeRowKey(record.id) }) { index, record ->
                 Record(record, previewAllowed, heights[index].dp)
             }
             if (!hasSpace) item { Detail(R.string.at_capacity) }

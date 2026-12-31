@@ -9,6 +9,9 @@ val enablePreview = providers.gradleProperty("enablePreview").orNull == "true"
 val enableBenchmarks = providers.gradleProperty("enableBenchmarks").orNull == "true"
 val enableXm = providers.gradleProperty("enableXm").orNull == "true"
 val withSdk = enableXm || providers.gradleProperty("enableLanSdk").orNull == "true"
+// Keep one update package for both existing ARM phone families.
+val compactHome = enablePreview && withSdk && !enableXm &&
+    providers.gradleProperty("homePreview").orNull == "true"
 android {
     namespace = "myicsee.app"
     compileSdk = 35
@@ -39,8 +42,14 @@ android {
         }
         if (withSdk) ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.2.0-beta.26"
+        versionCode = 28
+        versionName = "0.2.0-beta.27"
+    }
+    androidResources.noCompress += "tflite"
+    if (compactHome) {
+        // Android extracts native libraries for the device ABI at installation time.
+        packaging.jniLibs.useLegacyPackaging = true
+        packaging.dex.useLegacyPackaging = true
     }
     // Explicit, side-by-side hardware test build. Never sign a release with a test key.
     if (enablePreview) {
@@ -59,7 +68,11 @@ android {
             }
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = compactHome
+            isShrinkResources = compactHome
+            if (compactHome) {
+                proguardFiles(getDefaultProguardFile("proguard-android.txt"), "camera-preview.pro")
+            }
             matchingFallbacks += listOf("release")
         }
     }

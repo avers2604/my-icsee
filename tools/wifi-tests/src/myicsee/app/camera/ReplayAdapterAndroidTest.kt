@@ -25,17 +25,32 @@ class ReplayAdapterAndroidTest {
     private val input = ByteBuffer.allocateDirect(64)
     private var sent = 0
 
-    private fun adapter(): ReplayAdapter {
+    private fun adapter(buffers: Map<Int, ByteBuffer> = emptyMap()): ReplayAdapter {
         val codec = Proxy.newProxyInstance(MediaCodecAdapter::class.java.classLoader,
-            arrayOf(MediaCodecAdapter::class.java)) { _, method, _ ->
+            arrayOf(MediaCodecAdapter::class.java)) { _, method, args ->
             when (method.name) {
-                "getInputBuffer" -> input
+                "getInputBuffer" -> buffers[args[0] as Int] ?: input
                 "queueInputBuffer" -> { sent++; null }
                 "release", "flush" -> null
                 else -> error(method.name)
             }
         } as MediaCodecAdapter
         return ReplayAdapter(codec, video, replay)
+    }
+
+    @Test fun independentDecoderSlotsSurviveReplayActivationAndReuse() {
+        val codec = adapter(mapOf(400 to ByteBuffer.wrap(key), 3 to ByteBuffer.wrap(delta)))
+        codec.getInputBuffer(3)
+        codec.getInputBuffer(400)
+        replay.enable(10, false)
+        codec.queueInputBuffer(400, 0, key.size, 0, 0)
+        codec.queueInputBuffer(3, 0, delta.size, 1_000_000, 0)
+        assertEquals(1, replay.duration())
+        codec.getInputBuffer(3)
+        codec.queueInputBuffer(3, 0, delta.size, 2_000_000, 0)
+        assertEquals(2, replay.duration())
+        assertEquals(3, sent)
+        codec.release()
     }
 
     @Test fun passesDecoderInputWithoutPositionChangesAndFlushesWhenInputIsLost() {

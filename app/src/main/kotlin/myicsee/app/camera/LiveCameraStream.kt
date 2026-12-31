@@ -142,10 +142,11 @@ internal class LiveCameraStream(
         callbacks.failed(this, message)
     }
 
-    fun diagnostics(): LivePlaybackReport? =
+    fun diagnostics(includeCharge: Boolean = true): LivePlaybackReport? =
         lastReport ?: stats?.let { metric ->
             val buffered = runCatching { player?.totalBufferedDuration }.getOrNull() ?: 0L
-            metric.snapshot(SystemClock.elapsedRealtime(), buffered, frame?.context?.let(::phoneCharge))
+            val charge = if (includeCharge) frame?.context?.let(::phoneCharge) else null
+            metric.snapshot(SystemClock.elapsedRealtime(), buffered, charge)
         }
 
     val videoFormat get() = player?.videoFormat
@@ -341,7 +342,8 @@ internal fun LiveCameraStream.indicator(context: android.content.Context): Strin
             "video/avc" -> "H.264"
             else -> null
         }
-    val report = diagnostics()
+    // This label refreshes every 1.5 s. Battery readings belong to explicit diagnostics only.
+    val report = diagnostics(includeCharge = false)
     return listOfNotNull(
         size,
         codec,

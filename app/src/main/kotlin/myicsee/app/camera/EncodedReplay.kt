@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.util.SparseArray
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
@@ -53,9 +54,23 @@ internal class ReplayWindow(private val byteLimit: Int = 16 * 1024 * 1024) {
         }
     }
 
-    fun snapshot(): List<ReplayUnit> {
+    fun snapshot(includeAudio: Boolean = true): List<ReplayUnit> {
         if (video.size < 2) return emptyList()
-        return (video + audio.filter { it.us in video.first.us..video.last.us }).sortedBy { it.us }
+        if (!includeAudio || audio.isEmpty()) return video.toList()
+        // Both queues are strictly increasing. Preserve video priority at equal timestamps
+        // and leave any audio beyond the last frame for a later snapshot.
+        val result = ArrayList<ReplayUnit>(video.size + audio.size)
+        val sound = audio.iterator()
+        var sample: ReplayUnit? = sound.next()
+        for (frame in video) {
+            while (sample != null && sample.us < frame.us) {
+                if (sample.us >= video.first.us) result.add(sample)
+                sample = if (sound.hasNext()) sound.next() else null
+            }
+            result.add(frame)
+        }
+        if (sample != null && sample.us == video.last.us) result.add(sample)
+        return result
     }
 
     val duration get() = if (video.size < 2) 0 else ((video.last.us - video.first.us) / 1_000_000).toInt()
@@ -118,8 +133,8 @@ internal class EncodedReplay {
     @Synchronized fun duration() = window.duration
     @Synchronized fun snapshot(includeAudio: Boolean = withAudio): ReplayClip? {
         val v = video ?: return null
-        val samples = window.snapshot().let { if (includeAudio && withAudio) it else it.filterNot(ReplayUnit::sound) }
-        if (samples.count { !it.sound } < 2) return null
+        val samples = window.snapshot(includeAudio && withAudio)
+        if (samples.isEmpty()) return null
         return ReplayClip(v, audio.takeIf { includeAudio && withAudio }, samples)
     }
 }
@@ -130,12 +145,15 @@ internal class ReplayAdapter(
     private val base: MediaCodecAdapter, private val format: Format, private val capture: EncodedReplay,
 ) : MediaCodecAdapter by base {
     private val sound = format.sampleMimeType == "audio/mp4a-latm"
-    private val owned = mutableMapOf<Int, ByteBuffer>()
+    // Reuse key/value storage. The codec can expose multiple outstanding input slots,
+    // including the one acquired just before the user turned on replay.
+    private val owned = SparseArray<ByteBuffer>(2)
     override fun getInputBuffer(index: Int): ByteBuffer? =
-        base.getInputBuffer(index)?.also { owned[index] = it }
+        base.getInputBuffer(index)?.also { owned.put(index, it) }
 
     override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
-        val input = owned.remove(index)
+        val input = owned.get(index)
+        owned.remove(index)
         if (capture.seconds > 0 && (!sound || capture.withAudio) &&
             flags and (MediaCodec.BUFFER_FLAG_CODEC_CONFIG or MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0) {
             try {
@@ -194,11 +212,10 @@ internal class ReplayClip(
             val v = mux.addTrack(track(video, false))
             val a = if (hasAudio) mux.addTrack(track(checkNotNull(audio), true)) else -1
             mux.start()
+            val info = MediaCodec.BufferInfo()
             for (unit in samples) {
                 if (unit.sound && !hasAudio) continue
-                val info = MediaCodec.BufferInfo().apply {
-                    set(0, unit.data.size, unit.us - start, if (unit.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                }
+                info.set(0, unit.data.size, unit.us - start, if (unit.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                 mux.writeSampleData(if (unit.sound) a else v, ByteBuffer.wrap(unit.data), info)
             }
             mux.stop()
@@ -215,6 +232,7 @@ internal class ReplayClip(
         try {
             checkFile.setDataSource(file.absolutePath)
             require(checkFile.trackCount == 2)
+            val buffer = ByteBuffer.allocate(2 * 1024 * 1024)
             for (index in 0..1) {
                 val track = checkFile.getTrackFormat(index)
                 val mime = track.getString(MediaFormat.KEY_MIME)
@@ -225,7 +243,6 @@ internal class ReplayClip(
                 checkFile.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 var n = 0
                 var last = -1L
-                val buffer = ByteBuffer.allocate(2 * 1024 * 1024)
                 while (checkFile.sampleTrackIndex == index) {
                     if (n == 0 && !sound) require(checkFile.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
                     require(checkFile.sampleTime > last && checkFile.sampleTime in 0..31_000_000L)

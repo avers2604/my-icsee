@@ -45,10 +45,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import myicsee.app.camera.CameraWallTile
-import myicsee.app.camera.HomeVisibility
+import myicsee.app.camera.HomeCandidates
 import myicsee.app.camera.LiveFailure
 import myicsee.app.camera.SavedCamera
-import myicsee.app.camera.homeSources
 import myicsee.app.camera.streamLabel
 
 /** Account for actual visibility, not which items the lazy list happens to pre-compose. */
@@ -64,16 +63,14 @@ internal fun RunHomeVideo(
     val board = host.board
     DisposableEffect(board, epoch) { onDispose { board.stop() } }
     LaunchedEffect(board, epoch, list, records, editing) {
+        val candidates = HomeCandidates(records)
         snapshotFlow {
             val layout = list.layoutInfo
-            val rows = layout.visibleItemsInfo.mapNotNull { item ->
-                val key = item.key as? String ?: return@mapNotNull null
-                if (!key.startsWith("saved-")) return@mapNotNull null
+            candidates.select(layout.visibleItemsInfo, lenses, editing, { it.key }) { item ->
                 val top = maxOf(item.offset, layout.viewportStartOffset)
                 val bottom = minOf(item.offset + item.size, layout.viewportEndOffset)
-                HomeVisibility(key.removePrefix("saved-"), bottom - top, item.size)
+                if (item.size > 0) (bottom - top).toDouble() / item.size else 0.0
             }
-            homeSources(records, rows, lenses, editing)
         }.collect { selected ->
             if (host.acceptsPreview(epoch)) board.show(selected)
         }

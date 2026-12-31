@@ -82,8 +82,9 @@ internal class VisionSession(
         thread.start()
         background = Handler(thread.looper)
         background.post {
+            if (closed) return@post
             val result = runCatching { worker.open(shape) }.getOrDefault(R.string.vision_error)
-            main.post { ready(result) }
+            if (!closed) main.post { ready(result) }
         }
     }
 
@@ -221,7 +222,7 @@ private class VisionRuntime(
 
     fun analyze(captured: Long): Int {
         val people = model.detect(input)
-        val valid = checkNotNull(zones.filter(people))
+        val valid = if (people.isEmpty()) people else checkNotNull(zones.filter(people))
         val observation = gate.observe(EPOCH, captured, SystemClock.elapsedRealtime(), valid)
         // An uncertain candidate in a watched zone is not a clear frame. Keep the
         // normal sampling rate and break any pending alert rearm without affecting PTZ.
@@ -234,6 +235,7 @@ private class VisionRuntime(
         val delivered = overlay.submit(EPOCH, captured, observation)
         if (!delivered) return 0
         alerts?.observe(input, presence, captured)
+        if (light == null && zone == null && follower == null) return 0
         val unique = if (people.size == 1) observation else PersonObservation(PersonState.AMBIGUOUS)
         light?.observe(unique, captured)
         zone?.let { route ->

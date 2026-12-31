@@ -41,7 +41,11 @@ internal class HomeViewModel(
     var listIndex = 0
     var listOffset = 0
     private val pinned = application.getSharedPreferences("camera_order", 0)
-    private val pin = androidx.compose.runtime.mutableStateOf(pinned.getString("first", null))
+    // Start the preference load above, but never block Activity creation waiting for the pin.
+    // The first nonempty list reads it after the vault and lens preferences have been restored.
+    private val pin by lazy(LazyThreadSafetyMode.NONE) {
+        androidx.compose.runtime.mutableStateOf(pinned.getString("first", null))
+    }
     val firstCamera get() = pin.value
 
     fun pinFirst(id: String?) {

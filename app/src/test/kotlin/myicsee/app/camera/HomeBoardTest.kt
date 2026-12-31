@@ -8,6 +8,17 @@ class HomeBoardTest {
     private val a = SavedCamera("a", "Hall", "192.168.10.1", true)
     private val b = SavedCamera("b", "Entry", "192.168.10.2", false)
     private val c = SavedCamera("c", "Kitchen", "192.168.10.3", false)
+    private data class HomeVisibility(val id: String, val pixels: Int, val height: Int)
+
+    private fun homeSources(
+        records: List<SavedCamera>,
+        visible: List<HomeVisibility>,
+        lenses: Map<String, Int>,
+        editing: String? = null,
+    ) = HomeCandidates(records).select(visible, lenses, editing, { homeRowKey(it.id) }) {
+        if (it.height > 0) it.pixels.toDouble() / it.height else 0.0
+    }
+
     private fun row(camera: SavedCamera, pixels: Int = 200) = HomeVisibility(camera.id, pixels, 200)
 
     @Test
@@ -27,6 +38,50 @@ class HomeBoardTest {
         assertEquals(listOf(b, c), homeSources(records, rows, emptyMap()).map { it.camera })
         assertEquals(listOf(a, b), homeSources(records, records.map { row(it) }, emptyMap()).map { it.camera })
         assertEquals(listOf(c), homeSources(records, listOf(row(a, 0), row(b), row(c)), emptyMap(), "b").map { it.camera })
+    }
+
+    @Test
+    fun indexedSelectionMatchesStableSortAcrossScrollAndLensChanges() {
+        val records = listOf(a, b, c, a.copy(id = "alias"), b.copy(id = "unreadable", name = null))
+        val byId = records.associateBy { it.id }
+        val candidates = HomeCandidates(records)
+        val random = kotlin.random.Random(27)
+        repeat(500) { frame ->
+            val rows = (records.map { it.id } + "old").shuffled(random).map {
+                HomeVisibility(it, random.nextInt(-1, 5), random.nextInt(0, 5))
+            }
+            val lenses = mapOf(a.id to frame % 2, b.id to 1)
+            val editing = if (frame % 3 == 0) c.id else null
+            val expected = rows.filter { it.height > 0 && it.pixels > 0 }
+                .sortedByDescending { it.pixels.toDouble() / it.height }
+                .mapNotNull { byId[it.id] }
+                .filter { it.id != editing && !it.name.isNullOrBlank() && !it.host.isNullOrBlank() }
+                .distinctBy { it.host }.take(2)
+                .map { WallSource(it, if (it.dualLens && lenses[it.id] == 1) 1 else 0) }
+            val selected = candidates.select(rows, lenses, editing, { homeRowKey(it.id) }) {
+                if (it.height > 0) it.pixels.toDouble() / it.height else 0.0
+            }
+            assertEquals(expected, selected)
+        }
+    }
+
+    @Test
+    fun selectingRowsDoesNotRebuildTheRecordIndex() {
+        var reads = 0
+        val records = object : AbstractList<SavedCamera>() {
+            override val size = 8
+            override fun get(index: Int): SavedCamera {
+                reads++
+                return a.copy(id = index.toString(), host = "camera-$index")
+            }
+        }
+        val index = HomeCandidates(records)
+        val keys = listOf(0, "heading", homeRowKey("4"), homeRowKey("5"))
+        repeat(60) {
+            val result = index.select(keys, emptyMap(), null, { it }) { 1.0 }
+            assertEquals(listOf("4", "5"), result.map { it.camera.id })
+        }
+        assertEquals(8, reads)
     }
 
     @Test

@@ -10,29 +10,49 @@ import myicsee.app.R
 private const val HOME_LIMIT = 2
 private const val DEFAULT_ASPECT = 16.0 / 9
 
-/** A partially hidden card yields to a more visible card. Never allocate both lanes to one camera. */
-internal data class HomeVisibility(val id: String, val pixels: Int, val height: Int)
+internal fun homeRowKey(id: String) = "saved-$id"
 
-internal fun homeSources(
-    records: List<SavedCamera>,
-    visible: List<HomeVisibility>,
-    lenses: Map<String, Int>,
-    editing: String? = null,
-): List<WallSource> {
-    val byId = records.associateBy { it.id }
-    val ordered = visible.filter { it.height > 0 && it.pixels > 0 }.sortedByDescending {
-        it.pixels.toDouble() / it.height
-    }
-    return buildList {
-        for (row in ordered) {
-            val camera = byId[row.id] ?: continue
+/** Display metadata only. Index once per list, then rank visible rows without sorting each scroll frame. */
+internal class HomeCandidates(records: List<SavedCamera>) {
+    private val byKey = records.associateBy { homeRowKey(it.id) }
+
+    inline fun <T> select(
+        rows: List<T>,
+        lenses: Map<String, Int>,
+        editing: String?,
+        key: (T) -> Any,
+        fraction: (T) -> Double,
+    ): List<WallSource> {
+        var first: SavedCamera? = null
+        var second: SavedCamera? = null
+        var best = 0.0
+        var next = 0.0
+        for (i in rows.indices) {
+            val row = rows[i]
+            val id = key(row) as? String ?: continue
+            val camera = byKey[id] ?: continue
             if (camera.id == editing || camera.name.isNullOrBlank() || camera.host.isNullOrBlank()) continue
-            val lens = if (camera.dualLens && lenses[camera.id] == 1) 1 else 0
-            val source = WallSource(camera, lens)
-            if (all { source.distinctFrom(it) }) add(source)
-            if (size == HOME_LIMIT) break
+            val score = fraction(row)
+            // Strict comparisons preserve list order on ties. Aliases share a single decoder.
+            if (score > best) {
+                if (camera.host != first?.host) {
+                    second = first
+                    next = best
+                }
+                first = camera
+                best = score
+            } else if (score > next && camera.host != first?.host) {
+                second = camera
+                next = score
+            }
         }
+        val winner = first ?: return emptyList()
+        val primary = source(winner, lenses)
+        return if (second == null) listOf(primary) else listOf(primary, source(second, lenses))
     }
+
+    private fun source(camera: SavedCamera, lenses: Map<String, Int>) =
+        WallSource(camera, if (camera.dualLens && lenses[camera.id] == 1) 1 else 0)
 }
 
 /** Share available height in proportion to each stream's real aspect, preserving the whole frame. */

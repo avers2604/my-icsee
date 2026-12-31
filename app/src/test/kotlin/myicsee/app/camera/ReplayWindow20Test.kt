@@ -65,6 +65,27 @@ class ReplayWindow20Test {
         assertEquals(listOf(1_000_000L,1_200_000L,1_500_000L),window.snapshot().map { it.us })
     }
 
+    @Test fun audioAtBothClipBoundariesFollowsVideoAndFutureAudioRemainsBuffered() {
+        val frames = listOf(frame(0, true), frame(50), frame(100))
+        val sound = listOf(frame(0, audio = true), frame(75, audio = true),
+            frame(100, audio = true), frame(120, audio = true))
+        (frames + sound).forEach { window.add(it, 10) }
+        val first = window.snapshot()
+        assertEquals(listOf(frames[0], sound[0], frames[1], sound[1], frames[2], sound[2]), first)
+        assertEquals(frames, window.snapshot(includeAudio = false))
+        val next = frame(150)
+        window.add(next, 10)
+        assertEquals(first + sound[3] + next, window.snapshot())
+    }
+
+    @Test fun longMixedWindowMatchesStableTimestampOrderingWithoutDuplicatingAudio() {
+        val frames = List(750) { frame(it * 40, key = it % 50 == 0) }
+        val sound = List(1_100) { frame(it * 23, audio = true) }
+        (frames + sound).forEach { window.add(it, 30) }
+        assertEquals((frames + sound).sortedBy { it.us }, window.snapshot())
+        assertEquals(frames, window.snapshot(includeAudio = false))
+    }
+
     @Test fun clockRollbackDropsDependentFrames() {
         listOf(frame(800,true),frame(900),frame(100),frame(200)).forEach { window.add(it,10) }
         assertTrue(window.snapshot().isEmpty())

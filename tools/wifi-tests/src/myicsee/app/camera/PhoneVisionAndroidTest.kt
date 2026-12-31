@@ -16,6 +16,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowNetwork
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 
@@ -30,6 +31,18 @@ class PhoneVisionAndroidTest {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         assertEquals("2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b", digest)
         assertTrue(assets.open("vision/NOTICE.txt").bufferedReader().use { digest in it.readText() })
+    }
+
+    @Test
+    fun mappedOrStreamedWeightsExposeTheSameCompleteModel() {
+        val context = RuntimeEnvironment.getApplication()
+        val loaded = VisionWeights.open(context)
+        assertTrue(loaded.isDirect)
+        assertEquals(ByteOrder.nativeOrder(), loaded.order())
+        assertEquals(0, loaded.position())
+        assertEquals(4_563_519, loaded.remaining())
+        val streamed = context.assets.open("vision/efficientdet-lite0.tflite").use { VisionWeights.stream(it) }
+        assertEquals(streamed, loaded)
     }
 
     private fun choices(view: View): List<CheckBox> =

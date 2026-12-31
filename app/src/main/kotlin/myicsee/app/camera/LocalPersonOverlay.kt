@@ -10,9 +10,12 @@ import android.view.View
 import myicsee.core.DetectionOverlayTransform
 import myicsee.core.LocalObservationMailbox
 import myicsee.core.LocalPreviewPolicy
+import myicsee.core.NormalizedBox
 import myicsee.core.PersonObservation
 
-private const val REFRESH_MS = 50
+// LocalObservationDelivery accepts ages through 500 ms, inclusive. Use capture time,
+// never inference completion time, to schedule the first stale millisecond.
+internal fun visionExpiryDelay(captured: Long, now: Long) = (501L - (now - captured)).coerceAtLeast(0L)
 
 /** Non-interactive overlay. Owner must provide actual measured video geometry and stop on
  * background, lens change or playback loss. No surface readback or camera command path.
@@ -24,6 +27,8 @@ internal class LocalPersonOverlay(
     private val policy = LocalPreviewPolicy()
     private val mailbox = LocalObservationMailbox()
     private val main = Handler(Looper.getMainLooper())
+    private var presented: NormalizedBox? = null
+    private val expire = Runnable { present(null) }
     private val handoffLock = Any()
     private var scheduled = false
     private val drain =
@@ -63,13 +68,13 @@ internal class LocalPersonOverlay(
             main.removeCallbacks(drain)
             scheduled = false
         }
-        invalidate()
+        present(null)
     }
 
     fun geometry(value: DetectionOverlayTransform?) {
         mainThread()
         policy.geometry(value)
-        invalidate()
+        present(null)
     }
 
     /** Worker entry point. Coalesce pending metadata; at most one queued drain per view.
@@ -98,7 +103,18 @@ internal class LocalPersonOverlay(
         result: PersonObservation,
     ) {
         mainThread()
-        if (policy.accept(epoch, capturedMs, SystemClock.elapsedRealtime(), result) != null) invalidate()
+        val now = SystemClock.elapsedRealtime()
+        val next = policy.accept(epoch, capturedMs, now, result) ?: return
+        present(next.box)
+        if (next.box != null) main.postDelayed(expire, visionExpiryDelay(capturedMs, now))
+    }
+
+    private fun present(box: NormalizedBox?) {
+        main.removeCallbacks(expire)
+        if (presented != box) {
+            presented = box
+            invalidate()
+        }
     }
 
     fun stop() {
@@ -109,7 +125,7 @@ internal class LocalPersonOverlay(
             main.removeCallbacks(drain)
             scheduled = false
         }
-        invalidate()
+        present(null)
     }
 
     override fun onSizeChanged(
@@ -119,7 +135,7 @@ internal class LocalPersonOverlay(
         oldh: Int,
     ) {
         super.onSizeChanged(w, h, oldw, oldh)
-        policy.geometry(null)
+        geometry(null)
     }
 
     override fun onDetachedFromWindow() {
@@ -129,15 +145,16 @@ internal class LocalPersonOverlay(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val box = policy.current(SystemClock.elapsedRealtime()).box ?: return
+        val box = policy.current(SystemClock.elapsedRealtime()).box ?: run {
+            presented = null
+            return
+        }
         val left = box.left * width
         val top = box.top * height
         val right = box.right * width
         val bottom = box.bottom * height
         canvas.drawRect(left, top, right, bottom, shadow)
         canvas.drawRect(left, top, right, bottom, outline)
-        // Redraw even when the worker goes silent; do not keep a stale rectangle.
-        postInvalidateDelayed(REFRESH_MS.toLong())
     }
 
     private fun mainThread() = check(Looper.myLooper() == Looper.getMainLooper())
