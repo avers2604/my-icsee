@@ -1,0 +1,27 @@
+<resources>
+    <string name="arc28_day">Day</string>
+    <string name="arc28_hour">Hour</string>
+    <string name="arc28_zoom">Scale · %1$s</string>
+    <string name="arc28_ten">10 min</string>
+    <string name="arc28_one">1 min</string>
+    <string name="arc28_desc">Archive in camera time</string>
+    <string name="arc28_star">☆ Save time</string>
+    <string name="arc28_remove">★ Remove</string>
+    <string name="arc28_saved">Saved · %1$d</string>
+    <string name="arc28_pick">Filter by time or event</string>
+    <string name="arc28_empty">No matches</string>
+    <string name="arc28_dayhint">The camera may return a limited list. Check the hour if a recording is missing.</string>
+    <string name="arc28_range">Save excerpt</string>
+    <string name="arc28_from">From · %1$s</string>
+    <string name="arc28_to">To · %1$s</string>
+    <string name="arc28_range_hint">Select 1 second to 5 minutes. The original is downloaded temporarily. The excerpt starts at the first keyframe in the interval. Only the excerpt is added to your gallery.</string>
+    <string name="arc28_dayname">Recordings · %1$s</string>
+    <string name="arc28_hours">Open hour</string>
+    <string name="arc28_shots">Preview thumbnails</string>
+    <string name="arc28_stepback">Move timeline back</string>
+    <string name="arc28_stepnext">Move timeline forward</string>
+    <string name="arc28_previous">Previous camera</string>
+    <string name="arc28_next">Next camera</string>
+    <string name="arc28_navi">Camera %1$d of %2$d. Swipe horizontally on the video to switch cameras.</string>
+    <string name="arc28_full">100 saved times. Remove one to add another.</string>
+</resources>

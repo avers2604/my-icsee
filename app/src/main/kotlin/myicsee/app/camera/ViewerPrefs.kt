@@ -23,8 +23,10 @@ internal fun lightTiles(context: Context, id: String) = storeFor(context).getBoo
 
 internal fun vpnLightTiles(context: Context, id: String) = storeFor(context).getBoolean("$id.vpnLight", false)
 
+internal fun adaptiveTiles(context: Context, id: String) = storeFor(context).getBoolean("$id.adaptive", false)
+
 internal fun disableLightTiles(context: Context, id: String) {
-    storeFor(context).edit().remove("$id.light").remove("$id.vpnLight").apply()
+    storeFor(context).edit().remove("$id.light").remove("$id.vpnLight").remove("$id.adaptive").apply()
 }
 
 internal fun lossTag(id: String, lens: Int) = "$id:$lens"
@@ -65,12 +67,18 @@ internal class ViewerPrefs(
         val vpnLight = check(R.string.stream_vpn_light, vpnLightTiles(host, host.camera.id)).apply {
             visible(host.camera.hasOnvif())
         }
+        val adaptive = check(R.string.stream28_adaptive, adaptiveTiles(host, host.camera.id)).apply {
+            visible(host.camera.hasOnvif())
+        }
+        if (host.camera.hasOnvif()) {
+            box.addView(TextView(host).apply { setText(R.string.stream28_help) })
+        }
         val xm =
             check(R.string.retry_xm, allowSecond).apply {
                 visible(!host.camera.hasOnvif() && StreamRepair.path(host.camera) == "/1")
             }
         val alert = check(R.string.loss_alert, notices)
-        box.addView(TextView(host).apply { setText(R.string.stream_recovery_help) })
+        box.addView(TextView(host).apply { setText(R.string.stream28_recovery_help) })
         val dialog =
             AlertDialog
                 .Builder(host)
@@ -84,6 +92,7 @@ internal class ViewerPrefs(
                         .putBoolean(key("save"), save.isChecked)
                         .putBoolean(key("light"), light.isChecked && host.camera.hasOnvif())
                         .putBoolean(key("vpnLight"), vpnLight.isChecked && host.camera.hasOnvif())
+                        .putBoolean(key("adaptive"), adaptive.isChecked && host.camera.hasOnvif())
                         .putBoolean(key("xm"), xm.isChecked)
                         .putBoolean(key("alert"), alert.isChecked)
                         .apply()

@@ -14,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.StringRes
 import myicsee.app.R
 import myicsee.app.camera.OnvifMediaCodec.Direction
@@ -78,6 +77,8 @@ internal class CameraPtzDialog(
     private var halt: Button? = null
     private var touch: PtzTouch? = null
     private var holding = false
+    private var cancelTimer: (() -> Unit)? = null
+    private var cancelRoute: (() -> Unit)? = null
 
     @Volatile private var xmActive = false
 
@@ -220,6 +221,20 @@ internal class CameraPtzDialog(
         lensButton?.let { panel.removeView(it) }
         // Prefer holds when supported and leave relative steps available for other cameras.
         val steps = listOf(Step.PULSE, Step.SMALL, Step.MEDIUM, Step.LARGE).filter(current::supports)
+        if (detailed && !current.manualPtz()) {
+            val capabilities = mutableListOf<String>()
+            if (Step.PULSE in steps) capabilities += activity.getString(R.string.ptz28_hold)
+            if (Step.SMALL in steps) capabilities += activity.getString(R.string.ptz28_step)
+            if (current.presets().isNotEmpty()) {
+                capabilities += activity.getString(R.string.ptz28_points, current.presets().size)
+            }
+            if (capabilities.isNotEmpty()) {
+                panel.addRow(TextView(activity).apply {
+                    LiveLayout.hint(this)
+                    text = "ONVIF · " + capabilities.joinToString(" · ")
+                })
+            }
+        }
         if (steps.isNotEmpty()) Motor(current, steps).install()
         if (Step.PULSE !in steps) overlay?.warn(R.string.overlay_setup)
         val presets = current.presets()
@@ -238,6 +253,46 @@ internal class CameraPtzDialog(
         private val current: OnvifMediaClient,
         private val steps: List<Step>,
     ) : PtzTouch.Motor {
+        private val binding = PtzPairBinding(calibration, camera, expectedSource, if (secondLens) 1 else 0)
+        private var testedUntil = -1L
+        private var testedAxis: PtzAxes? = null
+
+        private fun bothVisible() = lensState?.invoke()?.mode == PtzLensState.Mode.BOTH
+
+        private fun bindingControl() {
+            val number = if (secondLens) 2 else 1
+            val key = motorKey(current)
+            lateinit var button: Button
+            fun update() {
+                val label = if (binding.matches(key)) R.string.ptz28_verified else R.string.ptz28_follow
+                button.text = activity.getString(label, number)
+            }
+            button = option(R.string.ptz28_follow) {
+                val form = AlertDialog.Builder(activity)
+                fun eligible() = activeClient === current && !busy && bothVisible() &&
+                    SystemClock.elapsedRealtime() <= testedUntil && testedAxis == calibration.axes(key)
+                if (eligible()) {
+                    form.setMessage(activity.getString(R.string.ptz28_confirm, number))
+                    form.setPositiveButton(R.string.ptz28_bind) { _, _ ->
+                        if (eligible()) {
+                            binding.confirm(key)
+                            testedUntil = -1L
+                            update()
+                        }
+                    }
+                } else form.setMessage(R.string.ptz28_probe)
+                if (binding.assigned()) {
+                    form.setNeutralButton(R.string.ptz20_clear) { _, _ ->
+                        binding.forget()
+                        update()
+                    }
+                }
+                choiceDialog = form.setNegativeButton(android.R.string.cancel, null).show()
+            }
+            update()
+            actions.add(button)
+        }
+
         fun install() {
             if (steps.size > 1) {
                 val picker = Spinner(activity)
@@ -283,6 +338,9 @@ internal class CameraPtzDialog(
             actions.add(option(R.string.ptz20_axes) {
                 choiceDialog = calibration.edit(activity, motorKey(current))
             })
+            if (current.dedicatedPairMotor && lensState?.invoke()?.paired == true && Step.SMALL in steps) {
+                bindingControl()
+            }
         }
 
         private fun selected() = steps.getOrNull(stepPicker?.selectedItemPosition ?: 0) ?: steps.first()
@@ -292,12 +350,25 @@ internal class CameraPtzDialog(
         override fun step(direction: Direction) {
             if (activeClient !== current || busy) return
             val step = selected()
-            val adjusted = calibration.axes(motorKey(current)).apply(direction)
-            dispatch(manual = true) { current.move(adjusted, step) }
+            val axes = calibration.axes(motorKey(current))
+            val adjusted = axes.apply(direction)
+            testedUntil = -1L
+            val checking = current.dedicatedPairMotor && bothVisible() && step == Step.SMALL &&
+                (direction == Direction.LEFT || direction == Direction.RIGHT)
+            dispatch(manual = true, success = {
+                if (checking && bothVisible()) {
+                    testedUntil = SystemClock.elapsedRealtime() + 30_000L
+                    testedAxis = axes
+                }
+            }) {
+                current.move(adjusted, step)
+                if (checking && !closed) current.stop()
+            }
         }
 
         override fun start(direction: Direction): Boolean {
             if (activeClient !== current || busy) return false
+            testedUntil = -1L
             current.armHold()
             holding = true
             dispatch(hold = calibration.axes(motorKey(current)).apply(direction))
@@ -311,7 +382,10 @@ internal class CameraPtzDialog(
 
         override fun stop() {
             if (activeClient !== current) return
-            if (holding) {
+            if (cancelTimer != null || cancelRoute != null) {
+                cancelTimer?.invoke()
+                cancelRoute?.invoke()
+            } else if (holding) {
                 release()
             } else if (manualMove != null) {
                 cancelManual()
@@ -365,6 +439,9 @@ internal class CameraPtzDialog(
             }
             if (presets.isNotEmpty()) {
                 actions.add(option(R.string.camera_ptz_presets) { selectOne() })
+                if (current.timedRecallAvailable && lensState != null) {
+                    actions.add(option(R.string.ptz28_return) { chooseReturn() })
+                }
                 actions.add(option(R.string.ptz20_zones) {
                     zones?.close()
                     zones = PtzZoneMap(
@@ -380,13 +457,7 @@ internal class CameraPtzDialog(
                 panel.addRow(patrolStop)
                 PlayerControls.tile(patrolStop, 0, R.string.ptz_patrol_stop)
                 patrolStop.visibility = View.GONE
-                patrolStop.setOnClickListener {
-                    if (patrolling) {
-                        patrolCancelled = true
-                        patrolStop.isEnabled = false
-                        status.setText(R.string.ptz_patrol_stopping)
-                    }
-                }
+                patrolStop.setOnClickListener { cancelRoute?.invoke() }
             }
             if (noMoves &&
                 presets.isNotEmpty()
@@ -397,7 +468,12 @@ internal class CameraPtzDialog(
                 halt = button
                 actions.add(button)
                 button.setOnClickListener {
-                    if (manualMove != null) cancelManual() else if (activeClient === current) dispatch { current.stop() }
+                    when {
+                        cancelTimer != null -> cancelTimer?.invoke()
+                        cancelRoute != null -> cancelRoute?.invoke()
+                        manualMove != null -> cancelManual()
+                        activeClient === current -> dispatch { current.stop() }
+                    }
                 }
             }
         }
@@ -413,32 +489,84 @@ internal class CameraPtzDialog(
                     .show()
         }
 
-        private fun choosePatrol() {
-            val chosen = BooleanArray(names.size)
-            val dialog =
-                AlertDialog
-                    .Builder(activity)
-                    .setTitle(R.string.ptz_patrol_select)
-                    .setMultiChoiceItems(names, chosen) { _, i, on -> chosen[i] = on }
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            choiceDialog = dialog
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (activeClient !== current || busy) return@setOnClickListener
-                val indices = chosen.indices.filter { chosen[it] }.toIntArray()
-                if (!RecordingPolicy.validPatrol(indices, presets.size)) {
-                    Toast.makeText(activity, R.string.ptz_patrol_select, Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+        private fun chooseReturn() {
+            choiceDialog = AlertDialog.Builder(activity)
+                .setTitle(R.string.ptz28_return)
+                .setItems(names) { _, i ->
+                    if (activeClient !== current || busy) return@setItems
+                    val delays = PtzReturn.DELAYS.map { activity.getString(R.string.ptz28_delay, it) }
+                    choiceDialog = AlertDialog.Builder(activity)
+                        .setTitle(names[i])
+                        .setItems(delays.toTypedArray()) { _, position ->
+                            val seconds = PtzReturn.DELAYS[position]
+                            choiceDialog = AlertDialog.Builder(activity)
+                                .setMessage(activity.getString(R.string.ptz28_allow, names[i], seconds))
+                                .setPositiveButton(android.R.string.ok) { _, _ -> schedule(presets[i], seconds) }
+                                .setNegativeButton(android.R.string.cancel, null).show()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null).show()
                 }
-                dialog.dismiss()
-                choiceDialog =
-                    AlertDialog
-                        .Builder(activity)
-                        .setMessage(R.string.ptz_patrol_confirm)
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+
+        private fun schedule(preset: Preset, seconds: Int) {
+            if (activeClient !== current || busy) return
+            val plan = PtzReturn(SystemClock.elapsedRealtime(), seconds)
+            val cancel = Button(activity).apply { isAllCaps = false }
+            panel.addView(cancel, panel.indexOfChild(status) + 1)
+            lateinit var tick: Runnable
+            fun end() {
+                cancel.removeCallbacks(tick)
+                panel.removeView(cancel)
+                cancelTimer = null
+                setBusy(false)
+            }
+            fun live(): Boolean {
+                val state = lensState?.invoke() ?: return false
+                val rendered = if (secondLens) state.secondFrame else state.firstFrame
+                return rendered && activeClient === current && controls.isShown && activity.hasWindowFocus() &&
+                    (activity as? CameraPreviewActivity)?.interactive == true
+            }
+            fun abort() {
+                end()
+                status.setText(R.string.ptz28_cancelled)
+            }
+            fun update(remaining: Int) {
+                cancel.text = activity.getString(R.string.ptz28_countdown, preset.name, remaining)
+            }
+            tick = Runnable {
+                if (cancelTimer == null || closed) return@Runnable
+                val now = SystemClock.elapsedRealtime()
+                if (!live()) {
+                    abort()
+                } else if (plan.left(now) > 0) {
+                    update(plan.left(now))
+                    cancel.postDelayed(tick, 1000)
+                } else if (plan.take(now, true)) {
+                    end()
+                    dispatch(manual = true, fresh = { plan.fresh(SystemClock.elapsedRealtime()) }) {
+                        current.verifiedRecall(preset) { !closed && plan.fresh(SystemClock.elapsedRealtime()) }
+                    }
+                } else abort()
+            }
+            cancelTimer = ::abort
+            cancel.setOnClickListener { cancelTimer?.invoke() }
+            setBusy(true)
+            update(seconds)
+            cancel.post {
+                if (cancel.parent === panel) controls.smoothScrollTo(0, status.top)
+            }
+            cancel.postDelayed(tick, 1000)
+        }
+
+        private fun choosePatrol() {
+            choiceDialog = choosePtzRoute(activity, names) { indices, label ->
+                if (activeClient === current && !busy) {
+                    choiceDialog = AlertDialog.Builder(activity)
+                        .setMessage(activity.getString(R.string.ptz28_plan, label))
                         .setPositiveButton(android.R.string.ok) { _, _ -> startPatrol(indices) }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                }
             }
         }
 
@@ -446,6 +574,13 @@ internal class CameraPtzDialog(
             if (activeClient !== current || busy || !RecordingPolicy.validPatrol(indices, presets.size)) return
             patrolling = true
             patrolCancelled = false
+            cancelRoute = {
+                if (patrolling) {
+                    patrolCancelled = true
+                    patrolStop.isEnabled = false
+                    status.setText(R.string.ptz_patrol_stopping)
+                }
+            }
             setBusy(true)
             patrolStop.visibility = View.VISIBLE
             patrolStop.isEnabled = true
@@ -460,6 +595,7 @@ internal class CameraPtzDialog(
                 activity.runOnUiThread {
                     if (activeClient !== current) return@runOnUiThread
                     patrolling = false
+                    cancelRoute = null
                     setBusy(false)
                     patrolStop.visibility = View.GONE
                     status.setText(result)
@@ -490,7 +626,7 @@ internal class CameraPtzDialog(
                 // Closing the dialog cancels the normal transport. Stop still uses the original network.
                 if (inMotion) current.stopPatrol()
             }
-            return if (closed || patrolCancelled) R.string.ptz_patrol_stopped else R.string.ptz_patrol_done
+            return if (closed || patrolCancelled) R.string.ptz28_cancelled else R.string.ptz_patrol_done
         }
 
         private fun checkDeadline(deadline: Long) {
@@ -504,7 +640,8 @@ internal class CameraPtzDialog(
         // The initiating view must still receive UP and CANCEL.
         for (button in actions) {
             val holdControl = button === halt || button.tag is Direction
-            button.isEnabled = !value || (holding && holdControl) || (manualMove != null && button === halt)
+            val cancellable = manualMove != null || cancelTimer != null || cancelRoute != null
+            button.isEnabled = !value || (holding && holdControl) || (cancellable && button === halt)
         }
     }
 
@@ -513,11 +650,13 @@ internal class CameraPtzDialog(
     private fun dispatch(
         hold: Direction? = null,
         manual: Boolean = false,
+        fresh: () -> Boolean = { true },
+        success: () -> Unit = {},
         command: () -> Unit = {},
     ) {
         val current = activeClient ?: return
         if (busy) return
-        val guard = if (manual) PtzManualMove(stop = current::stopPatrol) else null
+        val guard = if (manual) PtzManualMove(valid = fresh, stop = current::stopPatrol) else null
         manualMove = guard
         current.manualMove = guard
         setBusy(true)
@@ -545,6 +684,7 @@ internal class CameraPtzDialog(
                 holding = false
                 setBusy(false)
                 status.motion(overlay, label)
+                if (label == R.string.camera_ptz_sent) success()
                 if (label != R.string.ptz_hold_finished && label != R.string.camera_ptz_sent &&
                     label != R.string.ptz_stopped
                 ) overlay?.warn(label)
@@ -560,6 +700,8 @@ internal class CameraPtzDialog(
     }
 
     fun focusLost() {
+        cancelTimer?.invoke()
+        cancelRoute?.invoke()
         cancelManual()
         touch?.release()
         xm.focusLost()

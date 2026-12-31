@@ -55,6 +55,16 @@ internal class CameraWallTile(
     private var stableJob: Job? = null
     private val recovery = TileRecovery()
     private val handoff = TileHandoff()
+    private var link: StreamLink? = null
+    private var observer: StreamReturn? = null
+    private var adaptation: StreamAdaptive? = null
+    private var lateAttempt = false
+    var watching by mutableStateOf(false)
+        private set
+    var hot by mutableStateOf(false)
+        private set
+    var adapted by mutableStateOf(false)
+        private set
     var connection by mutableStateOf<TileNetwork?>(null)
         private set
     var switching by mutableStateOf(false)
@@ -71,9 +81,32 @@ internal class CameraWallTile(
         source = next
     }
 
-    fun start() = begin(0)
+    fun canTransfer() = home != null && home.reason(source) == null && !lightweight && !switching &&
+        !buffering && !recovering && seen && stream?.canDetach() == true
 
-    private fun begin(attempt: Int) {
+    fun detach(): PendingVideo? {
+        val camera = original ?: return null
+        val owner = ticket ?: return null
+        val path = link ?: return null
+        if (!canTransfer() || path != StreamLink.current(host, camera.id, camera.host())) return null
+        val video = stream?.detach() ?: return null
+        ticket = null
+        stop()
+        return PendingVideo(video, owner, camera, path)
+    }
+
+    private fun stopWatching() {
+        observer?.close()
+        observer = null
+        watching = false
+    }
+
+    fun start() {
+        stopWatching()
+        begin(0)
+    }
+
+    private fun begin(attempt: Int, expected: StreamLink? = null) {
         if (waiting != null || active || !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val choice = source
         home?.reason(choice)?.let {
@@ -90,7 +123,7 @@ internal class CameraWallTile(
                 waiting = host.lifecycleScope.launch {
                     delay(LEASE_POLL_MS)
                     waiting = null
-                    begin(attempt + 1)
+                    begin(attempt + 1, expected)
                 }
                 return
             }
@@ -118,7 +151,14 @@ internal class CameraWallTile(
                 if (saved == null || profile == null || profile.host() != choice.camera.host) {
                     fail(R.string.unreadable)
                 } else {
-                    connect(saved, profile, request)
+                    if (expected != null && (!automaticPlayback(host, saved.id) ||
+                            expected != StreamLink.current(host, saved.id, profile.host()) ||
+                            !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                    ) {
+                        fail(R.string.camera_preview_network)
+                        return@launch
+                    }
+                    connect(saved, profile, request, expected?.network)
                 }
             }
     }
@@ -156,6 +196,7 @@ internal class CameraWallTile(
             return
         }
         connection = endpoint.connectionLabel(host)
+        link = StreamLink.from(endpoint)
         val lighter = if (endpoint.remote) vpnLightTiles(host, owner.id) else lightTiles(host, owner.id)
         val trial = if (profile.hasOnvif() && lighter) {
             val query = TileProfileRequest()
@@ -175,7 +216,33 @@ internal class CameraWallTile(
         } else {
             null
         }
-        if (ticket === request) play(trial ?: profile, network, compatible = false)
+        if (ticket !== request) return
+        if (!lighter && profile.hasOnvif() && adaptiveTiles(host, owner.id) && automaticPlayback(host, owner.id)) {
+            adaptation = StreamAdaptive(
+                host, owner, source.lens, network,
+                change = { replacement ->
+                    if (ticket === request && link == StreamLink.current(host, profile.id, profile.host())) {
+                        val previous = stream
+                        stream = null
+                        previous?.close()
+                        stableJob?.cancel()
+                        adapted = replacement.endpoint != profile.endpoint
+                        play(if (adapted) replacement else profile, network, compatible = false)
+                    }
+                },
+                denied = { if (ticket === request) refuseLight() },
+                hot = { if (ticket === request) hot = it },
+                fresh = { now -> stream?.let { it.ready && now - it.videoClock.get() in 0L..(STABLE_MS / 2) } == true },
+            ).also { it.start() }
+        }
+        play(trial ?: profile, network, compatible = false)
+    }
+
+    private fun stopAdaptation() {
+        adaptation?.close()
+        adaptation = null
+        hot = false
+        adapted = false
     }
 
     private fun changeRoute(
@@ -198,6 +265,7 @@ internal class CameraWallTile(
             fail(lost)
             return
         }
+        stopAdaptation()
         switching = true
         buffering = true
         connection = null
@@ -251,6 +319,10 @@ internal class CameraWallTile(
     }
 
     fun stop() {
+        stopAdaptation()
+        stopWatching()
+        link = null
+        lateAttempt = false
         recoveryJob?.cancel()
         recoveryJob = null
         stableJob?.cancel()
@@ -289,10 +361,28 @@ internal class CameraWallTile(
         @StringRes message: Int,
     ) {
         val announce = seen && !LiveFailure.accessIssue(message) && message != R.string.stream_light_denied
+        val before = link
+        val wait = home != null && before != null && !lateAttempt &&
+            waitForLiveReturn(message, seen, automaticPlayback(host, source.camera.id))
         stop()
         (home ?: HomeRefusals.session).note(source, message)
         error = message
         if (announce) StreamAlerts.lost(host, source.camera.id, source.lens, source.camera.dualLens)
+        if (wait && before != null && !host.isFinishing && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            val monitor = StreamReturn(host, source, before) { approved ->
+                stopWatching()
+                if (approved != null && home?.reason(source) == null &&
+                    !host.isFinishing && automaticPlayback(host, source.camera.id)
+                ) {
+                    lateAttempt = true
+                    begin(0, approved)
+                }
+            }
+            if (monitor.start()) {
+                observer = monitor
+                watching = true
+            }
+        }
     }
 
     override fun failed(
@@ -300,6 +390,7 @@ internal class CameraWallTile(
         message: Int,
     ) {
         if (this.stream !== stream) return
+        stopAdaptation()
         if (lightweight && LiveFailure.accessIssue(message)) {
             refuseLight()
             return
@@ -312,7 +403,7 @@ internal class CameraWallTile(
         }
         val request = ticket
         val network = watch?.network
-        val plan = recovery.next(message, automaticPlayback(host, source.camera.id), lightweight)
+        val plan = recovery.next(message, !lateAttempt && automaticPlayback(host, source.camera.id), lightweight)
         val profile = if (plan?.useOriginal == true) original else current
         if (plan == null || request == null || network == null || profile == null) {
             fail(message)
@@ -350,6 +441,7 @@ internal class CameraWallTile(
                 HomeLenses(host).remember(source.camera, source.lens)
             }
             seen = true
+            adaptation?.ready()
             StreamAlerts.restored(host, source.camera.id, source.lens)
             stableJob?.cancel()
             val started = SystemClock.elapsedRealtime()
@@ -357,6 +449,7 @@ internal class CameraWallTile(
                 delay(STABLE_MS)
                 if (this@CameraWallTile.stream !== stream || !stream.ready) return@launch
                 if (steadyVideo(started, stream.videoClock.get(), SystemClock.elapsedRealtime())) {
+                    lateAttempt = false
                     recovery.reset()
                     handoff.reset()
                 }
@@ -368,6 +461,7 @@ internal class CameraWallTile(
         if (this.stream === stream) {
             stableJob?.cancel()
             stableJob = null
+            adaptation?.buffering()
             buffering = true
         }
     }

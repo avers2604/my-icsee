@@ -53,6 +53,29 @@ class PhoneVisionAndroidTest {
         }
 
     @Test
+    fun eventChoicesRequireSeparateClipConsentAndResetWhenDisabled() {
+        val host = Robolectric.buildActivity(Activity::class.java).create()
+        try {
+            val form = android.widget.LinearLayout(host.get())
+            val prefs = VisionEventChoices(host.get(), EncodedReplay())
+            prefs.addTo(form)
+            val boxes = choices(form)
+            val journal = boxes.single { it.text == host.get().getString(R.string.vision28_journal) }
+            val clip = boxes.single { it.text == host.get().getString(R.string.vision28_clips) }
+            assertTrue(prefs.options() == null)
+            journal.isChecked = true
+            assertEquals(VisionEventOptions(), prefs.options())
+            clip.isChecked = true
+            assertTrue(checkNotNull(prefs.options()).clips)
+            journal.isChecked = false
+            assertFalse(clip.isChecked)
+            assertTrue(prefs.options() == null)
+        } finally {
+            host.destroy()
+        }
+    }
+
+    @Test
     fun eachConsentIsOffAndStackedStreamNeverOffersTheMotor() {
         val controller = Robolectric.buildActivity(Activity::class.java).create()
         val host = controller.get()

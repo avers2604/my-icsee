@@ -1,0 +1,27 @@
+<resources>
+    <string name="arc28_day">Сутки</string>
+    <string name="arc28_hour">Час</string>
+    <string name="arc28_zoom">Масштаб · %1$s</string>
+    <string name="arc28_ten">10 мин</string>
+    <string name="arc28_one">1 мин</string>
+    <string name="arc28_desc">Шкала архива по времени камеры</string>
+    <string name="arc28_star">☆ В избранное</string>
+    <string name="arc28_remove">★ Убрать</string>
+    <string name="arc28_saved">Избранное · %1$d</string>
+    <string name="arc28_pick">Найти по времени или событию</string>
+    <string name="arc28_empty">Нет совпадений</string>
+    <string name="arc28_dayhint">Показаны данные, полученные от камеры за сутки. Если запись не видна, проверьте нужный час.</string>
+    <string name="arc28_range">Сохранить отрывок</string>
+    <string name="arc28_from">Начало · %1$s</string>
+    <string name="arc28_to">Конец · %1$s</string>
+    <string name="arc28_range_hint">От 1 секунды до 5 минут. Исходная запись временно загружается на телефон. Отрывок начнётся с первого ключевого кадра в выбранном интервале. В галерею попадёт только отрывок.</string>
+    <string name="arc28_dayname">Записи · %1$s</string>
+    <string name="arc28_hours">К часу</string>
+    <string name="arc28_shots">Миниатюры просмотренных отрывков</string>
+    <string name="arc28_stepback">Сдвинуть шкалу назад</string>
+    <string name="arc28_stepnext">Сдвинуть шкалу вперёд</string>
+    <string name="arc28_previous">Предыдущая камера</string>
+    <string name="arc28_next">Следующая камера</string>
+    <string name="arc28_navi">Камера %1$d из %2$d. Проведите влево или вправо по видео для переключения.</string>
+    <string name="arc28_full">Сохранено 100 меток. Удалите одну, чтобы добавить новую.</string>
+</resources>

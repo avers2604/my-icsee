@@ -78,7 +78,7 @@ internal class ViewerTools(
                 val owner = host.camera
                 val camera = if (owner.hasSecondLens()) owner else active().quality ?: owner
                 analysing = true
-                vision.show(camera, active().index, target(), active().videoClock, route.network)
+                vision.show(camera, active().index, target(), active().videoClock, route.network, active().replay)
                 host.refresh()
             }
         }

@@ -8,6 +8,8 @@ import kotlin.test.assertTrue
 import myicsee.app.camera.SavedCamera
 import myicsee.core.AlarmEvent
 import myicsee.core.AlarmKind
+import myicsee.core.PhoneOrigin
+import myicsee.core.PhoneSignal
 
 class EventFeed21Test {
     private val zone = ZoneId.of("Europe/Moscow")
@@ -16,6 +18,18 @@ class EventFeed21Test {
     private val yard = SavedCamera("two", "Yard", "192.168.10.2", true)
     private val person = FeedEntry(entry, AlarmEvent(1, AlarmKind.HUMAN, true, t))
     private val earlier = FeedEntry(yard, AlarmEvent(0, AlarmKind.MOTION, true, t - 10_000))
+
+    @Test
+    fun phoneDetectionsAreSeparateFromCameraReportsAndFilterByLensSource() {
+        val detected = person.copy(event = person.event.copy(channel = null, phone = PhoneOrigin(PhoneSignal.PERSON, 1)))
+        val crossing = detected.copy(event = detected.event.copy(phone = PhoneOrigin(PhoneSignal.CROSSING, 1)))
+        val feed = EventFeed(listOf(detected, crossing, person, earlier), false)
+        val events = feed.forTab(FeedTab.PHONE, null, zone).values.flatten()
+        assertEquals(listOf(detected, crossing), events)
+        assertEquals(2, feedKeys(events).distinct().size)
+        assertTrue(feed.forTab(FeedTab.PHONE, yard.id, zone).isEmpty())
+        assertEquals(3, feed.forTab(FeedTab.PEOPLE, null, zone).values.flatten().size)
+    }
 
     @Test
     fun newSignalsRespectSourceDayAndExplicitReview() {

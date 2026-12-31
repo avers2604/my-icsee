@@ -54,6 +54,51 @@ class StreamRecoveryAndroidTest {
     }
 
     @Test
+    fun aStoppedCardCannotWakeOrRetryOnAnotherLink() {
+        val app = RuntimeEnvironment.getApplication()
+        wifi(app)
+        val current = checkNotNull(StreamLink.current(app, camera.id, camera.host()))
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        val source = WallSource(SavedCamera(camera.id, camera.name, camera.host(), false), 0)
+        val returns = mutableListOf<StreamLink?>()
+        fun monitor(link: StreamLink) = StreamReturn(app, source, link) { returns.add(it) }
+        val stopped = monitor(current)
+        check(stopped.start())
+        stopped.close()
+        main.idleFor(java.time.Duration.ofSeconds(31))
+        assertEquals(0, returns.size)
+        val changed = monitor(current.copy(network = ShadowNetwork.newInstance(8)))
+        check(changed.start())
+        main.idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(1, returns.size)
+        assertNull(returns.single())
+        val old = monitor(current)
+        check(old.start())
+        main.idleFor(java.time.Duration.ofSeconds(27))
+        assertEquals(1, returns.size)
+        main.idleFor(java.time.Duration.ofSeconds(5))
+        assertEquals(2, returns.size)
+        assertEquals(current, returns.last())
+        main.idleFor(java.time.Duration.ofSeconds(300))
+        assertEquals(2, returns.size)
+    }
+
+    @Test
+    fun refusalDisablesAdaptiveAndForcedLighterStreamsTogether() {
+        val app = RuntimeEnvironment.getApplication()
+        val id = camera.id
+        val prefs = app.getSharedPreferences("viewer17", Context.MODE_PRIVATE)
+        assertFalse(adaptiveTiles(app, id))
+        prefs.edit().putBoolean("$id.adaptive", true).putBoolean("$id.light", true)
+            .putBoolean("$id.vpnLight", true).apply()
+        check(adaptiveTiles(app, id))
+        disableLightTiles(app, id)
+        assertFalse(adaptiveTiles(app, id))
+        assertFalse(lightTiles(app, id))
+        assertFalse(vpnLightTiles(app, id))
+    }
+
+    @Test
     fun failedSingleStreamChecksNetworkAndReentersPlaybackAdmissionBeforeSaving() {
         val intent =
             Intent(RuntimeEnvironment.getApplication(), CameraPreviewActivity::class.java)

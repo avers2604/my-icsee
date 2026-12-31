@@ -475,8 +475,8 @@ private fun CameraPage.CameraList(
     if (filtered.isNotEmpty() && previewAllowed && !blocked && !edits.refreshing) {
         RunHomeVideo(host, listState, filtered, lenses, previewEpoch, edits.route?.id)
     }
-    val inset = 14.dp
-    val gap = 12.dp
+    val inset = 6.dp
+    val gap = 8.dp
     val scale = LocalDensity.current.fontScale
     val cardTop = maxOf(54f, 36f * scale + 12f) + QUICK_ROW_DP
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -577,15 +577,18 @@ private fun CameraPage.actions(
             if (command != null && SdkEntry.enabled &&
                 SdkEntry.dispatch(host, record.id, lens, command)
             ) return@openCardScreen
-            context.startActivity(
-                Intent(context, activity)
-                    .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
-                    .putExtra(CameraPreviewActivity.EXTRA_LENS, lens)
-                    .apply {
-                        if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
-                        if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
-                    },
-            )
+            val target = Intent(context, activity)
+                .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
+                .putExtra(CameraPreviewActivity.EXTRA_LENS, lens)
+                .apply {
+                    if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
+                    if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
+                }
+            if (!archive && shortcut == null && activity == CameraPreviewActivity::class.java) {
+                myicsee.app.camera.LiveContinuation.launch(context, target, host.board[record.id], lens)
+            } else {
+                context.startActivity(target)
+            }
         }
     }
     return CardActions(

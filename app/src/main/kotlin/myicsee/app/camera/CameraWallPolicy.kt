@@ -35,6 +35,15 @@ internal class WallAdmission(
     inner class Ticket internal constructor(
         val source: WallSource,
     ) : AutoCloseable {
+        /** Handover happens only after the other tile has stopped. No admission gap. */
+        fun takeLease(): PlaybackAdmission.Lease? {
+            if (sessions.singleOrNull() !== this) return null
+            val held = lease ?: return null
+            sessions.remove(this)
+            lease = null
+            return held
+        }
+
         override fun close() {
             if (sessions.remove(this) && sessions.isEmpty()) {
                 lease?.close()

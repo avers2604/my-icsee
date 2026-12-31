@@ -1,0 +1,12 @@
+<resources>
+    <string name="stream28_waiting">Waiting for network · automatic retry</string>
+    <string name="stream28_retry">Stream or network changed. Open the video again.</string>
+    <string name="stream28_adaptive">Adapt preview quality</string>
+    <string name="stream28_help">When the phone gets hot or playback stalls repeatedly, try a lighter ONVIF stream for this lens. Normal quality returns after cooling down and one minute of stable video. Requires automatic retries. Always-on data saving takes priority.</string>
+    <string name="stream28_continued">Continued from Home without reconnecting. First frame timing starts with the original session.</string>
+    <string name="stream28_hot">The phone is hot. Close extra video streams to reduce the load.</string>
+    <string name="stream28_heat_status">%1$s · phone is hot</string>
+    <string name="stream28_heat_lite">%1$s · reducing heat</string>
+    <string name="stream28_auto_lite">%1$s · automatic data saving</string>
+    <string name="stream28_recovery_help">After up to two quick retries a visible tile can wait five minutes for the network. A previously playing camera retries once when the approved route returns or after 30 seconds on the same connection. No retries after access denial.\n\nTimeouts never change saved quality. Automatic saving applies to format or address errors. The XM /2 path can show a different view.\n\nAlerts apply during playback. Double tap or pinch to zoom. Gallery captures omit digital zoom.</string>
+</resources>

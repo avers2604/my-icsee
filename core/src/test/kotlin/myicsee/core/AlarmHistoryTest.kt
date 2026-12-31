@@ -28,5 +28,15 @@ fun main(){
     check(AlarmHistory.decode("$now|0|HUMAN|1|2",now).isEmpty())
     check(AlarmHistory.mark(all,human.copy(active=false),true)==all)
     check(AlarmHistory.mark(all,human.copy(channel=3),true)==all)
+    val local = human.copy(phone = PhoneOrigin(PhoneSignal.PERSON, 1))
+    val mixed = listOf(human, local, local.copy(phone = PhoneOrigin(PhoneSignal.DWELL, 1), reviewed = true))
+    check(AlarmHistory.decode(AlarmHistory.encode(mixed,now),now)==mixed)
+    check(AlarmHistory.mark(mixed,local,true).first()==human)
+    check(PersonEpisodes.summarize(mixed).size==3)
+    check(AlarmHistory.decode("$now|-1|AI:PERSON:2|1",now).isEmpty())
+    check(AlarmHistory.decode("$now|-1|AI:CAT:0|1",now).isEmpty())
+    check(AlarmHistory.decode("$now|-1|AI:PERSON:1|0",now).isEmpty())
+    val max = List(256) { local.copy(receivedAtMs=Long.MAX_VALUE-it) }
+    check(AlarmHistory.decode(AlarmHistory.encode(max, Long.MAX_VALUE),Long.MAX_VALUE)==max)
     println("Alarm history and reviewed state checks passed")
 }

@@ -1,0 +1,20 @@
+<resources>
+    <string name="vision28_tab">Phone AI</string>
+    <string name="vision28_journal">Add person detections to Events</string>
+    <string name="vision28_note">Only during this live session. Events keep the time, camera, lens and type for up to 7 days without pictures. Check the SD channel before playback. The line and zones move when the camera turns.</string>
+    <string name="vision28_animals">Include animals and birds</string>
+    <string name="vision28_vehicles">Include cars, trucks, buses and motorcycles</string>
+    <string name="vision28_dwell">Mark a person staying for 10 seconds</string>
+    <string name="vision28_crossing">Mark a person crossing a vertical line</string>
+    <string name="vision28_position">Line at %1$d%% of frame width from the left</string>
+    <string name="vision28_clips">Save silent full-frame event videos to the gallery. Up to 10 seconds including pre-roll, up to 5 clips per session. Leaving live view stops capture.</string>
+    <string name="vision28_buffer">Too few frames to save a clip</string>
+    <string name="vision28_manual">Turn off manual replay first to enable automatic clips.</string>
+    <string name="vision28_person">Person · Phone AI</string>
+    <string name="vision28_crossed">Person crossed line · Phone AI</string>
+    <string name="vision28_stayed">Person present for 10 s · Phone AI</string>
+    <string name="vision28_animal">Animal · Phone AI</string>
+    <string name="vision28_vehicle">Vehicle · Phone AI</string>
+    <string name="vision28_lens">Lens %1$d</string>
+    <string name="vision28_archive">The lens number may differ from the SD channel. Select a channel in the archive.</string>
+</resources>

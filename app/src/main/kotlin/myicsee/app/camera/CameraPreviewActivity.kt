@@ -38,6 +38,7 @@ internal class CameraPreviewActivity :
     lateinit var camera: CameraProfile
         private set
     private lateinit var ui: LivePreviewUi
+    private val navigation by lazy { CameraNavigation(this, ui.overlay.stage, ui.prev, ui.next) }
     private lateinit var talk: PreviewTalk
     private val prefs = ViewerPrefs(this)
     private val route = PreviewRoute(this) { routeLost() }
@@ -162,8 +163,8 @@ internal class CameraPreviewActivity :
                 applyFocus(!focusMode)
             }
         }
-        ui.prev.setOnClickListener { page(-1) }
-        ui.next.setOnClickListener { page(1) }
+        ui.prev.setOnClickListener { if (!talk.active && dialog == null) page(-1) }
+        ui.next.setOnClickListener { if (!talk.active && dialog == null) page(1) }
         ui.lensToggle.setOnClickListener {
             if (!interactive) return@setOnClickListener
             if (camera.hasSecondLens()) {
@@ -358,6 +359,10 @@ internal class CameraPreviewActivity :
     private fun buildGrid() {
         automatic.cancel()
         ui.buildGrid(cameras, selected, dual)
+        for (frame in listOfNotNull(ui.first, ui.second)) frame.zoom.page = { delta ->
+            if (interactive && frame === selectedFrame && dialog == null && switching == null &&
+                !talk.active && !recording && active.ready && !ui.overlay.toggle.isSelected) page(delta)
+        }
         if (!camera.hasSecondLens()) {
             ui.first.selectRegion(FrameRegionPicker.load(this, camera.id))
         }
@@ -375,6 +380,12 @@ internal class CameraPreviewActivity :
         updateDeviceActions()
         recovery.update(ui, active, failedStream(), talk.active)
         tools.refresh(dialog is CameraPtzDialog)
+        updateNavigation()
+    }
+
+    private fun updateNavigation() {
+        navigation.display(selected, cameras.size, focusMode && interactive && dialog == null &&
+            !ui.overlay.toggle.isSelected && !talk.active && !recording && active.ready)
     }
 
     private fun updateLensSelection() {
@@ -479,6 +490,18 @@ internal class CameraPreviewActivity :
     }
 
     private fun resumePlayback() {
+        if (!returning && !handingOff && lease == null && pendingTool == null && LiveContinuation.requested(intent)) {
+            val transfer = LiveContinuation.take(intent)
+            val target = activeProfile()
+            if (target == null) transfer?.close() else lease = transfer?.claim(this, target, lens.index, active)
+            if (lease == null || transfer == null) {
+                ui.status.setText(R.string.stream28_retry)
+                ui.showRetry(true)
+            } else {
+                open(transfer.link.network)
+            }
+            return
+        }
         val expected = resumeNetwork
         val allowed = resumeStreams
         val needVerifiedStream = returning || handingOff
@@ -656,6 +679,7 @@ internal class CameraPreviewActivity :
         (dialog as? CameraPtzDialog)?.focusLost()
         focusMode = focused
         ui.showFocus(focused, resumed)
+        updateNavigation()
         refresh()
         updateSystemBars()
     }

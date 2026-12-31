@@ -14,7 +14,7 @@ import java.util.Locale
 
 /** Half-open SD interval, in the camera's own clock. Never seek into the next file or channel. */
 internal class SdkPlayback(private val range: SdkMediaRange) {
-    val lastSecond = (Duration.between(range.from, range.to).seconds - 1).coerceIn(0L, 3599L).toInt()
+    val lastSecond = (Duration.between(range.from, range.to).seconds - 1).coerceIn(0L, 86399L).toInt()
 
     fun target(offset: Int): LocalDateTime? {
         if (offset !in 0..lastSecond || range.from.nano != 0) return null

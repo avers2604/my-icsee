@@ -22,6 +22,10 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
+## Android 0.2.0 beta 28
+
+[Выбор APK, подключение двух объективов, события на телефоне и отрывки с SD](docs/ANDROID-BETA28.md)
+
 ## Android 0.2.0 beta 27
 
 [Компактная сборка, сравнение с β26 и проверка обновления](docs/ANDROID-BETA27.md)

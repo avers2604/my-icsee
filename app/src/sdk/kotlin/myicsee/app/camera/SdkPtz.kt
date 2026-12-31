@@ -64,6 +64,12 @@ internal class SdkPtz(
     private val key = "sdk:$channel"
     private val calibration = PtzCalibration(host, cameraId)
     private val status = TextView(host)
+    private val guide = SdkPtzGuide(host, calibration, device, channel)
+    private var panTest = false
+    private var tour = false
+    private lateinit var area: Button
+    private lateinit var gestureHint: TextView
+    private val areas = host.resources.getStringArray(R.array.ptz26_region_choices)
     private var speed = calibration.read("rate:$key")?.toIntOrNull()?.takeIf { it in 1..8 } ?: 2
     override val speedLimit: Int get() = speed
     private var point = 1
@@ -93,10 +99,41 @@ internal class SdkPtz(
         touch.attachVideo(surface)
     }
 
+    private fun applyArea(region: PtzRegion) {
+        surface.region = region
+        gestureHint.visible(region != PtzRegion.OFF)
+        area.text = host.getString(R.string.ptz26_area, areas[region.ordinal])
+    }
+
+    private fun setupLens() {
+        val guideButton = button(R.string.ptz28_title) { action ->
+            halt()
+            fun available() = !closed && box.isShown && live() && !stopping
+            if (!available()) {
+                status.setText(R.string.sdk24_ptz_block)
+                return@button
+            }
+            dialog = guide.choose(::available) {
+                action.text = guide.title()
+                applyBinding()
+            }
+        }
+        guideButton.text = guide.title()
+        box.addView(guideButton, MATCH_PARENT, WRAP_CONTENT)
+    }
+
+    private fun applyBinding() {
+        val movable = guide.role != PtzViewRole.OVERVIEW
+        // Keep the lens setup and the status visible. Recheck the role at dispatch as well.
+        for (index in 2 until box.childCount) box.getChildAt(index).visible(movable)
+        applyArea(guide.role?.region ?: PtzRegion.FULL)
+        status.text = if (movable) host.getString(R.string.sdk24_ptz_help, channel + 1)
+            else host.getString(R.string.ptz28_locked)
+    }
+
     private fun gestureArea() {
-        val options = host.resources.getStringArray(R.array.ptz26_region_choices)
-        val hint = TextView(host).apply { setText(host.getString(R.string.ptz26_hint, channel + 1)) }
-        val select = button(R.string.ptz26_area) { action ->
+        gestureHint = TextView(host).apply { text = host.getString(R.string.ptz26_hint, channel + 1) }
+        area = button(R.string.ptz26_area) {
             halt()
             val inset = LiveLayout.dp(host, 20)
             val title = TextView(host).apply {
@@ -106,25 +143,27 @@ internal class SdkPtz(
             }
             dialog = AlertDialog.Builder(host)
                 .setCustomTitle(title)
-                .setSingleChoiceItems(options, surface.region.ordinal) { d, index ->
+                .setSingleChoiceItems(areas, surface.region.ordinal) { d, index ->
                     d.dismiss()
-                    if (!closed && box.isShown) {
-                        surface.region = PtzRegion.entries[index]
-                        hint.visible(surface.region != PtzRegion.OFF)
-                        action.text = host.getString(R.string.ptz26_area, options[index])
+                    if (!closed && box.isShown && guide.role != PtzViewRole.OVERVIEW) {
+                        val value = PtzRegion.entries[index]
+                        val mapped = guide.role?.region
+                        if (mapped != null && value != mapped && value != PtzRegion.OFF) {
+                            status.setText(R.string.ptz28_reset)
+                        } else applyArea(value)
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
-        select.text = host.getString(R.string.ptz26_area, options[surface.region.ordinal])
-        box.addView(select, MATCH_PARENT, WRAP_CONTENT)
-        box.addView(hint, MATCH_PARENT, WRAP_CONTENT)
+        box.addView(area, MATCH_PARENT, WRAP_CONTENT)
+        box.addView(gestureHint, MATCH_PARENT, WRAP_CONTENT)
     }
 
     fun show() {
         status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         status.text = host.getString(R.string.sdk24_ptz_help, channel + 1)
         box.addView(status)
+        setupLens()
         touch.install(box, mutableListOf())
         gestureArea()
         box.addView(PtzShortRow(host).apply {
@@ -155,13 +194,29 @@ internal class SdkPtz(
                 selector.text = choices[index]
             }.setNegativeButton(android.R.string.cancel, null).show()
         }.apply { text = host.getString(R.string.sdk24_preset, point) },
-            button(R.string.sdk24_goto) { request(point, point, false) })
+            button(R.string.sdk24_goto) { request(point, false) })
         pair(button(R.string.sdk24_save) {
-            confirm(R.string.sdk24_save_ask) { request(point, point, true) }
+            confirm(R.string.sdk24_save_ask) { request(point, true) }
         }, button(R.string.sdk24_patrol) {
             if (point == 1) status.setText(R.string.sdk24_select_end)
-            else confirm(R.string.sdk24_patrol_ask) { request(1, point, false) }
+            else confirm(R.string.sdk24_patrol_ask) { request(1, false, (2..point).toList()) }
         })
+        box.addView(button(R.string.ptz28_order) {
+            halt()
+            val names = (1..16).map { host.getString(R.string.sdk24_preset, it) }.toTypedArray()
+            dialog = choosePtzRoute(host, names) { indices, label ->
+                if (!closed && box.isShown && live()) {
+                    dialog = AlertDialog.Builder(host)
+                        .setMessage(host.getString(R.string.ptz28_sdk_route, label))
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            val route = indices.map { it + 1 }
+                            request(route.first(), false, route.drop(1))
+                        }
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                }
+            }
+        }, MATCH_PARENT, WRAP_CONTENT)
+        applyBinding()
     }
 
     private fun confirm(prompt: Int, action: () -> Unit) {
@@ -200,6 +255,7 @@ internal class SdkPtz(
     )
 
     private fun canMove(): Boolean {
+        if (guide.role == PtzViewRole.OVERVIEW) return false
         if (closed || !box.isShown || !live() || pendingStop != null) {
             status.setText(if (pendingStop != null) R.string.sdk24_ptz_fail else R.string.sdk24_ptz_block)
             return false
@@ -211,6 +267,8 @@ internal class SdkPtz(
         if (!canMove()) return false
         cancelPresets()
         val message = motion.start(command, rate) ?: return false
+        panTest = command == EPTZCMD.PAN_LEFT || command == EPTZCMD.PAN_RIGHT ||
+            command == EPTZCMD.TILT_UP || command == EPTZCMD.TILT_DOWN
         status.setText(R.string.sdk24_ptz_move)
         send(message)
         return true
@@ -229,10 +287,15 @@ internal class SdkPtz(
             if (message.isStop) {
                 if (pendingStop !== message) return
                 main.removeCallbacks(stopDeadline)
-                if (ok) pendingStop = null
+                if (ok) {
+                    pendingStop = null
+                    if (panTest && live() && box.isShown) guide.observedStop = true
+                }
+                panTest = false
                 status.setText(if (ok) R.string.ptz_stopped else R.string.sdk24_ptz_fail)
                 touch.stopped(ok && live())
             } else if (!ok) {
+                panTest = false
                 halt()
                 status.setText(R.string.sdk24_ptz_fail)
             }
@@ -265,15 +328,18 @@ internal class SdkPtz(
 
     private fun cancelPresets() {
         generation++
+        if (tour) status.setText(R.string.ptz28_cancelled)
+        tour = false
         val old = presets
         presets = null
         runCatching { old?.release() }
     }
 
-    private fun request(index: Int, end: Int, save: Boolean) {
+    private fun request(index: Int, save: Boolean, remaining: List<Int> = emptyList()) {
         halt()
         if (!canMove()) return
         val ticket = generation
+        tour = !save && remaining.isNotEmpty()
         var waiting = true
         fun complete(ok: Boolean) {
             if (ticket != generation || !waiting || closed) return
@@ -281,10 +347,17 @@ internal class SdkPtz(
             if (!ok) {
                 cancelPresets()
                 status.setText(R.string.sdk24_ptz_fail)
-            } else if (index < end && !save) {
-                status.setText(R.string.ptz_patrol_running)
+            } else if (tour) {
+                val next = remaining.first()
+                status.text = host.getString(R.string.ptz28_next, next)
+                val until = android.os.SystemClock.elapsedRealtime() + 10_000L
                 main.postDelayed({
-                    if (ticket == generation && canMove()) request(index + 1, end, false)
+                    if (ticket == generation) {
+                        val latency = android.os.SystemClock.elapsedRealtime() - until
+                        if (host.hasWindowFocus() && latency in 0L..1000L && canMove()) {
+                            request(next, false, remaining.drop(1))
+                        } else cancelPresets()
+                    }
                 }, 10_000)
             } else status.setText(R.string.sdk24_sent)
         }

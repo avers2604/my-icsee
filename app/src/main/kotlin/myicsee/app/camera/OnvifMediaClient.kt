@@ -78,11 +78,15 @@ internal class OnvifMediaClient
         var motorIdentity: String = ""
             private set
 
+        var dedicatedPairMotor = false
+            private set
+
         var singleMotorSource = false
             private set
 
         @Volatile var manualMove: PtzManualMove? = null
         private var presetRead = false
+        private var motorSource = ""
 
         val speeds get() = movement.choices
         val speed get() = movement.speed
@@ -186,6 +190,8 @@ internal class OnvifMediaClient
 
         private fun resetPtz() {
             motorIdentity = ""
+            motorSource = ""
+            dedicatedPairMotor = false
             singleMotorSource = false
             ptz = null
             profileToken = null
@@ -249,7 +255,10 @@ internal class OnvifMediaClient
             ptz = endpoint
             profileToken = selected.token
             motorIdentity = selected.ptzConfig
+            motorSource = selected.sourceToken
             singleMotorSource = OnvifPtz.singleSource(available, selected)
+            dedicatedPairMotor = selected.token == token && expectedSource.isNotBlank() &&
+                PtzPairBinding.unambiguous(available, selected)
             defaultVelocity = selected.defaultVelocity
             options =
                 describe(R.string.ptz_options_error) {
@@ -288,6 +297,22 @@ internal class OnvifMediaClient
             }
 
         fun presets(): List<Preset> = ArrayList(presets)
+
+        val timedRecallAvailable get() = motorIdentity.isNotEmpty() && motorSource.isNotEmpty() && presetRead
+
+        /** Only re-use the original authenticated service, profile, source, motor and named preset. */
+        fun verifiedRecall(selected: Preset, fresh: () -> Boolean) {
+            val token = profileToken ?: throw IOException("Profile unavailable")
+            val endpoint = ptz ?: throw IOException("PTZ service unavailable")
+            if (!timedRecallAvailable || !fresh()) throw IOException("Expired request")
+            val latest = OnvifPtz.selectedProfile(profiles(), token, motorSource)
+            if (latest == null || latest.token != token || latest.ptzConfig != motorIdentity || !fresh() || service(true) != endpoint) {
+                throw IOException("Profile changed")
+            }
+            val saved = OnvifMediaCodec.presets(call(endpoint, Operation.PRESETS, token), strict = true)
+            if (!PtzRoute.samePreset(selected, saved) || !fresh()) throw IOException("Preset changed")
+            gotoPreset(selected)
+        }
 
         @Throws(Exception::class)
         fun createPreset(name: String) {

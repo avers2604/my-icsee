@@ -46,7 +46,17 @@ internal class VisionInput(
         score: Float,
         output: FloatArray,
     ): LocalDetection? {
-        if (category != 0f || score !in MIN_SCORE..1f || output.size != BOX_COORDINATES) return null
+        if (category != 0f) return null
+        return detection(DetectionKind.PERSON, score, output)
+    }
+
+    fun other(category: Float, score: Float, output: FloatArray): VisionObject? {
+        if (cocoSignal(category) == null) return null
+        return VisionObject(category.toInt(), detection(DetectionKind.OTHER, score, output) ?: return null)
+    }
+
+    private fun detection(kind: DetectionKind, score: Float, output: FloatArray): LocalDetection? {
+        if (score !in MIN_SCORE..1f || output.size != BOX_COORDINATES) return null
         if (!output.all { it.isFinite() }) return null
 
         fun x(i: Int) = ((output[i] * PERSON_EDGE - left) / width).coerceIn(0f, 1f)
@@ -56,7 +66,7 @@ internal class VisionInput(
         return if (box.left < box.right &&
             box.top < box.bottom
         ) {
-            LocalDetection(DetectionKind.PERSON, score, box)
+            LocalDetection(kind, score, box)
         } else {
             null
         }
@@ -152,7 +162,8 @@ internal class PhoneDetector private constructor(
     private val count = FloatArray(1)
     private val outputs = mutableMapOf<Int, Any>(0 to boxes, 1 to classes, 2 to scores, COUNT_INDEX to count)
 
-    fun detect(frame: Bitmap): List<LocalDetection> {
+    fun detect(frame: Bitmap, objects: MutableList<VisionObject>? = null): List<LocalDetection> {
+        objects?.clear()
         require(frame.width == shape.width && frame.height == shape.height)
         frame.getPixels(rgb.pixels, 0, shape.width, 0, 0, shape.width, shape.height)
         rgb.pack()
@@ -161,6 +172,10 @@ internal class PhoneDetector private constructor(
         check(size in 0..PERSON_LIMIT && size.toFloat() == count[0])
         var people: ArrayList<LocalDetection>? = null
         for (i in 0 until size) {
+            if (classes[0][i] != 0f) {
+                if (objects != null) shape.other(classes[0][i], scores[0][i], boxes[0][i])?.let(objects::add)
+                continue
+            }
             val person = shape.person(classes[0][i], scores[0][i], boxes[0][i]) ?: continue
             if (people == null) people = ArrayList()
             people.add(person)

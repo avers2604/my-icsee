@@ -26,6 +26,11 @@ internal fun CameraLan.connectionLabel(context: Context): TileNetwork {
 @Composable
 internal fun CameraWallTile.streamLabel(@StringRes fallback: Int): String {
     val label = connection ?: return stringResource(fallback)
+    if (adapted) return stringResource(
+        if (hot) R.string.stream28_heat_lite else R.string.stream28_auto_lite,
+        stringResource(label.title),
+    )
+    if (hot) return stringResource(R.string.stream28_heat_status, stringResource(label.title))
     return stringResource(
         if (lightweight) R.string.route22_economy else R.string.route22_active,
         stringResource(label.title),

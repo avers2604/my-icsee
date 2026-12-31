@@ -66,6 +66,7 @@ import myicsee.app.camera.CameraEventStore
 import myicsee.app.camera.CameraObservationService
 import myicsee.app.camera.EventArchiveLink
 import myicsee.app.camera.SavedCamera
+import myicsee.app.camera.visionTitle
 import myicsee.core.AlarmEvent
 import myicsee.core.AlarmKind
 import myicsee.core.ObservationPolicy
@@ -206,6 +207,7 @@ internal enum class FeedTab(val label: Int, val kind: AlarmKind? = null) {
     PEOPLE(R.string.feed_people, AlarmKind.HUMAN),
     MOTION(R.string.feed_motion, AlarmKind.MOTION),
     OTHER(R.string.feed_other, AlarmKind.OTHER),
+    PHONE(R.string.vision28_tab),
 }
 
 internal fun EventFeed.forTab(
@@ -213,7 +215,11 @@ internal fun EventFeed.forTab(
     cameraId: String?,
     zone: ZoneId,
 ): Map<LocalDate, List<FeedEntry>> {
-    val source = if (tab == FeedTab.NEW) copy(entries = entries.filterNot { it.event.reviewed }) else this
+    val source = when (tab) {
+        FeedTab.NEW -> copy(entries = entries.filterNot { it.event.reviewed })
+        FeedTab.PHONE -> copy(entries = entries.filter { it.event.phone != null })
+        else -> this
+    }
     return source.filtered(cameraId, tab.kind, zone)
 }
 
@@ -256,7 +262,7 @@ internal fun feedKeys(rows: List<FeedEntry>): List<String> {
     val occurrences = mutableMapOf<String, Int>()
     return rows.map { row ->
         val event = row.event
-        val id = "${row.camera.id}|${event.receivedAtMs}|${event.channel}|${event.kind}|${event.active}"
+        val id = "${row.camera.id}|${event.receivedAtMs}|${event.channel}|${event.kind}|${event.active}|${event.phone}"
         val n = occurrences.getOrDefault(id, 0)
         occurrences[id] = n + 1
         "$id|$n"
@@ -577,7 +583,7 @@ private fun EventDate(
     )
 }
 
-private fun FeedEntry.title(): Int = when (event.kind) {
+private fun FeedEntry.title(): Int = event.phone?.signal?.visionTitle() ?: when (event.kind) {
     AlarmKind.HUMAN -> R.string.feed_person
     AlarmKind.MOTION -> R.string.feed_motion
     AlarmKind.OTHER -> R.string.feed_other_alarm
@@ -670,7 +676,8 @@ private fun EventCard(
                     stringResource(R.string.feed21_signals, it.reports)
                 }
                 val end = if (!event.active) stringResource(R.string.events_end) else null
-                val meta = listOfNotNull(channel, report, end)
+                val lens = event.phone?.let { stringResource(R.string.vision28_lens, it.lens + 1) }
+                val meta = listOfNotNull(channel, lens, report, end)
                 if (meta.isNotEmpty()) {
                     Text(meta.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 }
@@ -708,6 +715,7 @@ private fun EventTime(
     val end = row.episode?.endMs
     val kind =
         when {
+            event.phone != null -> stringResource(R.string.vision28_lens, checkNotNull(event.phone).lens + 1)
             end != null -> {
                 val endDay = Instant.ofEpochMilli(end).atZone(zone).toLocalDate()
                 if (endDay == row.localDay(zone)) at(end) else endDay.toString() + " " + at(end)
@@ -759,7 +767,7 @@ private fun EventArchive(
                 if (start != null) {
                     Text(stringResource(R.string.events20_approx, start.format(clock)))
                 }
-                Detail(R.string.feed_video_note)
+                Detail(if (row.event.phone == null) R.string.feed_video_note else R.string.vision28_archive)
                 if (failed) Text(stringResource(R.string.feed21_save_failed), color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !saving, onClick = {
                     saving = true

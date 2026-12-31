@@ -37,9 +37,11 @@ internal data class SdkMediaRange(val from: LocalDateTime, val to: LocalDateTime
             files: List<*>,
             channel: Int,
             minute: LocalDateTime,
-        ): List<SdkMediaRange> {
-            val first = minute.withMinute(0).withSecond(0).withNano(0)
-            val last = first.plusHours(1)
+        ): List<SdkMediaRange> = within(files, channel, minute, false)
+
+        fun within(files: List<*>, channel: Int, minute: LocalDateTime, day: Boolean): List<SdkMediaRange> {
+            val first = if (day) minute.toLocalDate().atStartOfDay() else minute.withMinute(0).withSecond(0).withNano(0)
+            val last = first.plusHours(if (day) 24L else 1L)
             return files.asSequence().take(2048).filterIsInstance<H264_DVR_FILE_DATA>()
                 .mapNotNull { original(it, channel) }
                 .mapNotNull { item ->

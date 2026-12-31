@@ -192,7 +192,7 @@ internal class SdkEvents(
             list.addView(note(host.getString(R.string.sdk25e_scope, channel + 1)))
         }
         for (event in displayed) {
-            val kind = host.getString(title(event.kind))
+            val kind = host.getString(event.phone?.signal?.visionTitle() ?: title(event.kind))
             val state = host.getString(if (event.active) R.string.events_begin else R.string.events_end)
             val time = date.format(Date(event.receivedAtMs))
             val summary = "$kind · $state\n$time · ${channelName(event.channel ?: -1)}"

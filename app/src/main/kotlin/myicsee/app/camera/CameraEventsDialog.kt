@@ -63,6 +63,7 @@ internal class CameraEventsDialog(
 
     @Volatile private var persist = true
     private var filterKind: AlarmKind? = null
+    private var phoneOnly = false
     private var filterChannel: Int? = null
     private var duration = ObservationPolicy.durations.first()
     private var systemAlerts = false
@@ -230,6 +231,7 @@ internal class CameraEventsDialog(
                         R.string.events_human,
                         R.string.events_motion,
                         R.string.events_other,
+                        R.string.vision28_tab,
                     ).map {
                         activity.getString(it)
                     },
@@ -242,12 +244,13 @@ internal class CameraEventsDialog(
                         position: Int,
                         id: Long,
                     ) {
-                        filterKind =
-                            AlarmKind.entries.getOrNull(position - 1)
+                        phoneOnly = position == AlarmKind.entries.size + 1
+                        filterKind = AlarmKind.entries.getOrNull(position - 1)
                         render()
                     }
 
                     override fun onNothingSelected(parent: AdapterView<*>?) {
+                        phoneOnly = false
                         filterKind = null
                         render()
                     }
@@ -424,7 +427,7 @@ internal class CameraEventsDialog(
                     AlarmHistory.retain(saved, System.currentTimeMillis()),
                     filterKind,
                     filterChannel,
-                ).take(MAX_ROWS)
+                ).filter { !phoneOnly || it.phone != null }.take(MAX_ROWS)
         if (entries.isEmpty()) {
             Toast.makeText(activity, R.string.events_empty, Toast.LENGTH_SHORT).show()
             return
@@ -570,7 +573,9 @@ internal class CameraEventsDialog(
     }
 
     private fun kind(event: AlarmEvent) =
-        activity.getString(
+        event.phone?.let {
+            activity.getString(it.signal.visionTitle()) + " · " + activity.getString(R.string.vision28_lens, it.lens + 1)
+        } ?: activity.getString(
             when (event.kind) {
                 AlarmKind.HUMAN -> R.string.events_human
                 AlarmKind.MOTION -> R.string.events_motion
@@ -587,7 +592,7 @@ internal class CameraEventsDialog(
                     AlarmHistory.retain(saved, System.currentTimeMillis()),
                     filterKind,
                     filterChannel,
-                ).map { event ->
+                ).filter { !phoneOnly || it.phone != null }.map { event ->
                     val channel =
                         event.channel?.let {
                             activity.getString(R.string.channel_number, it)

@@ -16,12 +16,28 @@ enum class AlarmPolicy {
     fun allows(kind: AlarmKind) = this == ALL || (this == HUMAN_ONLY && kind == AlarmKind.HUMAN)
 }
 
-data class AlarmEvent(
+/** Detector source and stream lens are separate from the recorder's channel numbering. */
+enum class PhoneSignal(val kind: AlarmKind) {
+    PERSON(AlarmKind.HUMAN),
+    CROSSING(AlarmKind.HUMAN),
+    DWELL(AlarmKind.HUMAN),
+    ANIMAL(AlarmKind.OTHER),
+    VEHICLE(AlarmKind.OTHER),
+}
+
+data class PhoneOrigin(val signal: PhoneSignal, val lens: Int) {
+    init {
+        require(lens in 0..1)
+    }
+}
+
+data class AlarmEvent @JvmOverloads constructor(
     val channel: Int?,
     val kind: AlarmKind,
     val active: Boolean,
     val receivedAtMs: Long,
     val reviewed: Boolean = false,
+    val phone: PhoneOrigin? = null,
 )
 
 /** Bounded session-local journal. Unknown channels are never inferred from ONVIF. */

@@ -14,7 +14,7 @@ class CameraAlertFilter {
         nowMs: Long,
     ): Boolean {
         val validChannel = event.channel == null || event.channel in 0..LAST_CHANNEL
-        if (!validChannel || nowMs < 0 || !policy.allows(event.kind)) return false
+        if (event.phone != null || !validChannel || nowMs < 0 || !policy.allows(event.kind)) return false
         return when {
             event.kind == AlarmKind.HUMAN -> person(event, nowMs)
             !event.active || nowMs - lastOther < ALERT_GAP_MS -> false
@@ -89,6 +89,11 @@ object PersonEpisodes {
             .filter { it.kind == AlarmKind.HUMAN && it.receivedAtMs >= 0 }
             .sortedBy { it.receivedAtMs }
             .forEach { event ->
+                // Single-shot observations never start or close a camera's episode.
+                if (event.phone != null) {
+                    if (event.active) spans.add(Span(event))
+                    return@forEach
+                }
                 val accepted = current[event.channel]?.append(event) == true
                 if (!accepted && event.active) {
                     val span = Span(event)

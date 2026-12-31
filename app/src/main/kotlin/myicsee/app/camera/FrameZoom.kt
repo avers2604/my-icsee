@@ -14,6 +14,8 @@ private const val RESET_THRESHOLD = 1.04f
 internal class FrameZoom(
     private val frame: CameraVideoFrame,
 ) {
+    var page: ((Int) -> Unit)? = null
+    private var single = false
     var enabled = false
     var factor = 1f
         private set
@@ -38,9 +40,22 @@ internal class FrameZoom(
         GestureDetector(
             frame.context,
             object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDown(e: MotionEvent) = true
+                override fun onDown(e: MotionEvent): Boolean {
+                    single = factor == 1f
+                    return true
+                }
+
+                override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                    if (!single || factor != 1f || e1 == null || pinch.isInProgress) return false
+                    val delta = swipeCamera(e1.x, e2.x - e1.x, e2.y - e1.y, frame.width.toFloat(),
+                        frame.resources.displayMetrics.density, e2.eventTime - e1.eventTime)
+                    if (delta == 0 || page == null) return false
+                    frame.post { if (enabled && frame.isAttachedToWindow && factor == 1f) page?.invoke(delta) }
+                    return true
+                }
 
                 override fun onDoubleTap(e: MotionEvent): Boolean {
+                    single = false
                     if (factor > 1f) reset() else zoom(DOUBLE_ZOOM, e.x, e.y)
                     return true
                 }
@@ -63,6 +78,7 @@ internal class FrameZoom(
 
     fun touch(event: MotionEvent): Boolean {
         if (!enabled) return false
+        if (event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) single = false
         pinch.onTouchEvent(event)
         gestures.onTouchEvent(event)
         return true

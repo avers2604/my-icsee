@@ -112,6 +112,7 @@ internal fun HomeLiveCard(
         else -> scheme.onSurfaceVariant
     }
     val status = when {
+        tile?.watching == true -> R.string.stream28_waiting
         error != 0 -> R.string.home_live_failed
         tile?.switching == true -> R.string.route22_switch
         tile?.recovering == true -> R.string.home21_recover

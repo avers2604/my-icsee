@@ -68,10 +68,20 @@ internal class VisionFollower(
 
     @Volatile private var closed = false
     private val motion = VisionMotion(SystemClock.elapsedRealtime())
+    private var pairedKey: String? = null
+    private var axes = PtzAxes()
+
+    private fun pairedReady(): Boolean {
+        val pair = target.followPair ?: return true
+        return pairedKey?.let(pair::matches) == true
+    }
 
     fun prepare() {
-        check(!closed && target.supportsPan())
-        val camera = target.camera
+        val pair = target.followPair
+        check(!closed && (target.supportsPan() || pair != null))
+        val owner = target.camera
+        val camera = if (target.lens == 0) owner else checkNotNull(owner.secondLens())
+        val source = if (pair == null) "" else if (target.lens == 0) owner.firstSource else owner.secondSource
         val session =
             OnvifMediaClient(
                 target.frame.context.applicationContext,
@@ -86,8 +96,15 @@ internal class VisionFollower(
             session.close()
             return
         }
-        session.preparePtz(camera.profileToken)
+        session.preparePtz(camera.profileToken, source)
         check(session.supports(Step.SMALL))
+        if (pair != null) {
+            check(session.dedicatedPairMotor && !closed)
+            val key = PtzCalibration.tag("onvif", session.motorIdentity, source)
+            check(pair.matches(key))
+            axes = PtzCalibration(target.frame.context, camera.id).axes(key)
+            pairedKey = key
+        }
     }
 
     fun accept(
@@ -99,11 +116,23 @@ internal class VisionFollower(
         if (!closed && step != null && target.clock.get() >= captured) {
             val session = checkNotNull(client)
             session.allowRelativeMove = {
-                !closed &&
+                !closed && pairedReady() &&
                     target.clock.get() >= captured &&
                     SystemClock.elapsedRealtime() - captured in 0L..MAX_FRAME_AGE_MS
             }
-            session.move(step, Step.SMALL)
+            if (target.followPair == null) {
+                session.move(step, Step.SMALL)
+            } else {
+                val guard = PtzManualMove(valid = { !closed && pairedReady() }, stop = session::stopPatrol)
+                session.manualMove = guard
+                try {
+                    session.move(axes.apply(step), Step.SMALL)
+                    if (!closed) session.stop()
+                } finally {
+                    session.manualMove = null
+                    guard.finish()
+                }
+            }
         }
         return !closed && !motion.expired(SystemClock.elapsedRealtime())
     }

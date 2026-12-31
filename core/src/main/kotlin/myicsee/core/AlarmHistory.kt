@@ -18,7 +18,8 @@ object AlarmHistory {
             .asSequence()
             .filter {
                 it.receivedAtMs in maxOf(0L, now - AGE)..now &&
-                    (it.channel == null || it.channel in 0..LAST_CHANNEL)
+                    (it.channel == null || it.channel in 0..LAST_CHANNEL) &&
+                    (it.phone == null || it.phone.signal.kind == it.kind && it.active)
             }.sortedByDescending { it.receivedAtMs }
             .take(LIMIT)
             .toList()
@@ -40,7 +41,7 @@ object AlarmHistory {
     ): List<AlarmEvent> =
         history.map { event ->
             if (event.receivedAtMs == target.receivedAtMs && event.kind == target.kind &&
-                event.channel == target.channel && event.active == target.active
+                event.channel == target.channel && event.active == target.active && event.phone == target.phone
             ) event.copy(reviewed = reviewed) else event
         }
 
@@ -49,9 +50,22 @@ object AlarmHistory {
         now: Long,
     ): String =
         retain(events, now).joinToString("\n") {
-            val row = listOf(it.receivedAtMs, it.channel ?: -1, it.kind.name, if (it.active) 1 else 0).joinToString("|")
+            val tag = it.phone?.let { source -> "AI:${source.signal.name}:${source.lens}" } ?: it.kind.name
+            val row = listOf(it.receivedAtMs, it.channel ?: -1, tag, if (it.active) 1 else 0).joinToString("|")
             if (it.reviewed) "$row|1" else row
         }
+
+    private fun origin(tag: String): PhoneOrigin? {
+        val fields = tag.split(':')
+        if (fields.size != 3 || fields.first() != "AI") return null
+        val signal = PhoneSignal.entries.find { it.name == fields[1] } ?: return null
+        val lens = when (fields[2]) {
+            "0" -> 0
+            "1" -> 1
+            else -> return null
+        }
+        return PhoneOrigin(signal, lens)
+    }
 
     fun decode(
         raw: String,
@@ -69,14 +83,15 @@ object AlarmHistory {
                     val time = p[0].toLongOrNull() ?: return@mapNotNull null
                     val channel = p[1].toIntOrNull() ?: return@mapNotNull null
                     if (channel !in -1..LAST_CHANNEL) return@mapNotNull null
-                    val kind = AlarmKind.entries.find { it.name == p[2] } ?: return@mapNotNull null
+                    val phone = origin(p[2])
+                    val kind = phone?.signal?.kind ?: AlarmKind.entries.find { it.name == p[2] } ?: return@mapNotNull null
                     val active =
                         when (p[ACTIVE_INDEX]) {
                             "1" -> true
                             "0" -> false
                             else -> return@mapNotNull null
                         }
-                    AlarmEvent(channel.takeIf { it >= 0 }, kind, active, time, reviewed)
+                    AlarmEvent(channel.takeIf { it >= 0 }, kind, active, time, reviewed, phone)
                 }.toList(),
             now,
         )

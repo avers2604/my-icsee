@@ -21,6 +21,7 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var transfer: File? = null
+    private var excerpt: ArchiveExcerpt? = null
     private var transferId = -1
     private var sequence = 0
     val downloading get() = transfer != null
@@ -50,14 +51,16 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
     }
 
     /** The receiver belongs to one authenticated camera session. Keep SDK file paths private. */
-    fun download(receiver: Int, device: String, data: ByteArray) {
+    fun download(receiver: Int, device: String, data: ByteArray, range: ArchiveExcerpt? = null) {
         check(!recording && !finishing && !downloading)
         check(app.cacheDir.usableSpace > RESERVE)
+        if (range != null) check(app.cacheDir.usableSpace > 2 * MAX_SIZE + RESERVE)
         val file = File.createTempFile("sd-", ".mp4", app.cacheDir)
         try {
             sequence = transferSerial.incrementAndGet()
             val id = FunSDK.DevDowonLoadByFile(receiver, device, data, file.absolutePath, sequence)
             check(id >= 0)
+            excerpt = range
             transferId = id
             transfer = file
             main.postDelayed(watchDownload, 500)
@@ -74,9 +77,10 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
         if (result < 0) cancelDownload(true)
         else if (what == EUIMSG.ON_FILE_DLD_COMPLETE) {
             val file = transfer ?: return
+            val selection = excerpt
             clearDownload()
             finishing = true
-            save(file, true)
+            save(file, true, selection)
             changed()
         }
     }
@@ -86,6 +90,7 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
         main.removeCallbacks(downloadTimeout)
         val id = transferId
         transfer = null
+        excerpt = null
         transferId = -1
         if (id >= 0) runCatching { FunSDK.DevStopDownLoad(id) }
     }
@@ -144,7 +149,7 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
         changed()
     }
 
-    private fun save(file: File, video: Boolean) {
+    private fun save(file: File, video: Boolean, selection: ArchiveExcerpt? = null) {
         thread(name = "SdkCapture") {
             val ok = runCatching {
                 // A successful submission is asynchronous. Wait for the SDK to finalize the file.
@@ -160,7 +165,14 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
                     previous = size
                 }
                 check(stable)
-                if (video) publishVideo(file) else publishPhoto(file)
+                if (selection != null) {
+                    check(video && file.length() in 1..MAX_SIZE)
+                    val output = File.createTempFile("excerpt-", ".mp4", app.cacheDir)
+                    try {
+                        ArchiveExport.write(file, output, selection)
+                        publishVideo(output)
+                    } finally { output.delete() }
+                } else if (video) publishVideo(file) else publishPhoto(file)
             }.isSuccess
             file.delete()
             main.post {

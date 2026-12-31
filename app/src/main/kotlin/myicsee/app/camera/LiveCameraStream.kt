@@ -54,6 +54,60 @@ internal class LiveCameraStream(
     private var player: ExoPlayer? = null
     private var events: Listener? = null
     private var stats: LivePlaybackStats? = null
+    private var detached: DetachedVideo? = null
+
+    fun seed(video: DetachedVideo) {
+        check(!playing && detached == null)
+        detached = video
+    }
+
+    fun canDetach(): Boolean {
+        val current = player ?: return false
+        return ready && rendered && lastFailure == null && !compatible && frame?.texture == null &&
+            current.isPlaying && current.volume == 0f && current.playerError == null
+    }
+
+    /** Only a live, muted home surface can leave its owner. No audio or replay state is carried. */
+    fun detach(): DetachedVideo? {
+        val old = player ?: return null
+        val metric = stats ?: return null
+        val output = frame ?: return null
+        val listener = events ?: return null
+        if (!canDetach()) return null
+        val video = DetachedVideo(old, metric, videoClock)
+        player = null
+        events = null
+        stats = null
+        frame = null
+        rendered = false
+        ready = false
+        videoClock = java.util.concurrent.atomic.AtomicLong(-1L)
+        main.removeCallbacks(listener)
+        return try {
+            old.removeListener(listener)
+            old.clearVideoSurfaceView(output.surface)
+            video
+        } catch (_: RuntimeException) {
+            video.close()
+            null
+        }
+    }
+
+    private fun resumeVideo(video: DetachedVideo, target: CameraVideoFrame) {
+        val current = video.player
+        player = current
+        frame = target
+        stats = video.stats.apply { continued = true }
+        videoClock = video.clock
+        val listener = Listener(current)
+        events = listener
+        current.addListener(listener)
+        val size = current.videoSize
+        target.videoSize(size.width, size.height, size.pixelWidthHeightRatio)
+        // Do not expose controls or a live dot until the new surface receives a frame.
+        listener.waitForFrame(CONNECT_MS, continued = true)
+        bindOutput(current, target)
+    }
     val replay get() = stats?.replay
     var videoClock =
         java.util.concurrent.atomic
@@ -91,6 +145,12 @@ internal class LiveCameraStream(
             return
         }
         try {
+            val transferred = detached
+            if (transferred != null) {
+                detached = null
+                resumeVideo(transferred, target)
+                return
+            }
             videoClock =
                 java.util.concurrent.atomic
                     .AtomicLong(-1L)
@@ -99,7 +159,7 @@ internal class LiveCameraStream(
             stats = LivePlaybackStats(SystemClock.elapsedRealtime(), phoneCharge(context), compatible)
             val current =
                 Media3LiveFactory.player(
-                    context,
+                    context.applicationContext,
                     if (dual) 2 else 1,
                     card = false,
                     remote = HomeVpn.selected(context, profile.id),
@@ -179,11 +239,11 @@ internal class LiveCameraStream(
         private val active get() = player === current && lastFailure == null
         private var watchdog = FrameWatchdog()
 
-        fun waitForFrame(delay: Long) {
+        fun waitForFrame(delay: Long, continued: Boolean = false) {
             main.removeCallbacks(this)
             main.postDelayed(this, delay)
             this@LiveCameraStream.ready = false
-            stats?.buffering()
+            if (!continued) stats?.buffering()
             callbacks.buffering(this@LiveCameraStream)
         }
 
@@ -296,6 +356,8 @@ internal class LiveCameraStream(
     }
 
     override fun close() {
+        detached?.close()
+        detached = null
         events?.let { main.removeCallbacks(it) }
         val old = player
         val target = frame

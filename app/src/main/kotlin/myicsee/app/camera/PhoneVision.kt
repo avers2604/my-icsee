@@ -24,12 +24,21 @@ internal class VisionTarget(
     val frame: CameraVideoFrame,
     val clock: AtomicLong,
     val network: Network,
+    val replay: EncodedReplay? = null,
 ) {
     private val single = lens == 0 && !frame.region.split && !camera.hasSecondLens()
 
     fun supportsLight() = single
 
+    // Keep automatic zone recalls single-source only. Pairing is exclusive to foreground follow.
     fun supportsPan() = single && camera.hasOnvif()
+
+    val followPair = if (camera.hasSecondLens() && !frame.region.split && lens in 0..1) {
+        val selected = if (lens == 0) camera else checkNotNull(camera.secondLens())
+        val source = if (lens == 0) camera.firstSource else camera.secondSource
+        PtzPairBinding(PtzCalibration(frame.context, camera.id), selected, source, lens)
+            .takeIf { it.assigned() }
+    } else null
 
     fun current(): Boolean =
         frame.isAttachedToWindow &&
@@ -45,6 +54,7 @@ internal class VisionOptions(
     val photo: Boolean = false,
     val economy: Boolean = false,
     val light: Boolean = false,
+    val journal: VisionEventOptions? = null,
 ) {
     init {
         require(!follow || zone == null)
@@ -69,6 +79,7 @@ internal class PhoneVision(
         frame: CameraVideoFrame,
         clock: AtomicLong,
         network: Network?,
+        replay: EncodedReplay? = null,
     ) {
         if (running != null) {
             close()
@@ -81,7 +92,7 @@ internal class PhoneVision(
             ended()
             return
         }
-        val target = VisionTarget(camera, lens, frame, clock, network)
+        val target = VisionTarget(camera, lens, frame, clock, network, replay)
         val alerts = check(R.string.vision22_notify)
         val photo = check(R.string.vision22_crop)
         val economy = check(R.string.vision22_eco).apply {
@@ -90,7 +101,9 @@ internal class PhoneVision(
         val light = check(R.string.vision26_light)
         val lightHint = text(R.string.vision26_light_hint).apply { visible(false) }
         light.setOnCheckedChangeListener { _, on -> lightHint.visible(on) }
-        val follow = check(R.string.vision_follow)
+        val follow = check(R.string.vision_follow).apply {
+            if (target.followPair != null) text = host.getString(R.string.ptz28_follow_dual, lens + 1)
+        }
         val offer = check(R.string.ptz20_hint_enable)
         val once = check(R.string.ptz20_auto_enable)
         val other = CheckBox(host).apply {
@@ -118,6 +131,7 @@ internal class PhoneVision(
                 if (on) R.string.ptz20_arm_start else R.string.vision_start,
             )
         }
+        val events = VisionEventChoices(host, replay)
         val form =
             LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
@@ -125,13 +139,18 @@ internal class PhoneVision(
                 setPadding(pad, 0, pad, 0)
                 addView(text(R.string.vision_info))
                 addNotificationChoice(this, alerts, photo)
+                events.addTo(this)
                 if (target.supportsLight()) {
                     addView(light)
                     addView(lightHint)
                 }
                 addView(economy)
                 addView(text(R.string.vision22_eco_hint))
-                if (target.supportsPan()) addView(follow) else addView(text(R.string.vision_no_motor))
+                when {
+                    target.supportsPan() || target.followPair != null -> addView(follow)
+                    camera.hasSecondLens() -> addView(text(R.string.ptz28_follow_hint))
+                    else -> addView(text(R.string.vision_no_motor))
+                }
                 if (camera.hasOnvif() && !frame.region.split) {
                     addView(offer)
                     addView(once)
@@ -161,6 +180,7 @@ internal class PhoneVision(
                             photo = alerts.isChecked && photo.isChecked,
                             economy = economy.isChecked,
                             light = light.isChecked && target.supportsLight(),
+                            journal = events.options(),
                         ),
                     )
                 }.show()

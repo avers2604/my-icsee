@@ -58,6 +58,8 @@ internal class SdkMedia(
     val archiveCursor get() = playing?.from ?: lastSearch
     private var pending: SdkMediaRange? = null
     private var preview = false
+    @Volatile private var daySearch = false
+    private val shots = ArchiveShots()
     private var timeline: SdkArchiveTimeline? = null
     private val selector = FrameLayout(host)
     private val previewLimit = Runnable {
@@ -89,6 +91,7 @@ internal class SdkMedia(
     private lateinit var photo: Button
     private lateinit var record: Button
     private lateinit var history: Button
+    private lateinit var excerpt: Button
     private lateinit var download: Button
     private lateinit var toggle: Button
     private val deadline = Runnable { fail() }
@@ -151,6 +154,7 @@ internal class SdkMedia(
             playbackSpeed = action(R.string.sdk25_speed) { chooseSpeed() }
         }
         row {
+            excerpt = action(R.string.arc28_range) { confirmDownload(true) }
             download = action(R.string.sdk24m_download) {
                 if (files.downloading) files.cancelDownload() else confirmDownload()
             }
@@ -225,11 +229,13 @@ internal class SdkMedia(
         }
         if (archive != null && SdkPlayback(archive).lastSecond == 0) position.isEnabled = false
         listOf(previous, following).forEach {
-            it.visibility = if (lastSearch != null && !live) View.VISIBLE else View.GONE
+            it.visibility = if (lastSearch != null && !live && !daySearch) View.VISIBLE else View.GONE
             it.isEnabled = !busy && search == null
         }
         download.visibility = if (playing == null || !ready || preview) View.GONE else View.VISIBLE
         download.isEnabled = files.downloading || (ready && idle && !files.finishing)
+        excerpt.visibility = download.visibility
+        excerpt.isEnabled = !busy && download.isEnabled
         download.setText(if (files.downloading) R.string.sdk24m_cancel_download else R.string.sdk24m_download)
         if (ready) status.text = when {
             files.downloading -> host.getString(R.string.sdk24m_downloading)
@@ -308,7 +314,7 @@ internal class SdkMedia(
             }.setNegativeButton(R.string.cancel, null).show()
     }
 
-    private fun confirmDownload() {
+    private fun confirmDownload(partial: Boolean = false) {
         val archive = player as? DevRecordManager ?: return
         val clip = playing ?: return
         // Do not guess which file the user intended when intervals overlap.
@@ -319,15 +325,18 @@ internal class SdkMedia(
         val original = SdkMediaRange.original(item, channel) ?: return
         val bytes = G.ObjToBytes(item)
         if (bytes == null || bytes.isEmpty() || bytes.size != G.Sizeof(item)) return notice(R.string.sdk24m_no_file)
-        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk24m_download)
+        fun submit(selection: ArchiveExcerpt?) {
+            if (active() && ready && !busy && player === archive && playing === clip) {
+                runCatching { files.download(receiver, device, bytes, selection) }
+                    .onFailure { notice(R.string.sdk24m_save_error) }
+                render()
+            }
+        }
+        dialog = if (partial) chooseExcerpt(host, original, clip, ::submit)
+        else AlertDialog.Builder(host).setTitle(R.string.sdk24m_download)
             .setMessage(host.getString(R.string.sdk24m_file_confirm, original.label()))
             .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.sdk24m_download) { _, _ ->
-                if (active() && ready && player === archive && playing == clip) {
-                    runCatching { files.download(receiver, device, bytes) }.onFailure { notice(R.string.sdk24m_save_error) }
-                    render()
-                }
-            }.show()
+            .setPositiveButton(R.string.sdk24m_download) { _, _ -> submit(null) }.show()
     }
 
     private fun requestRecording() {
@@ -492,13 +501,14 @@ internal class SdkMedia(
         }, today.year, today.monthValue - 1, today.dayOfMonth).apply { show() }
     }
 
-    private fun find(at: LocalDateTime, resume: SdkMediaRange? = null, short: Boolean = false) {
+    private fun find(at: LocalDateTime, resume: SdkMediaRange? = null, short: Boolean = false, day: Boolean = false) {
         if (!active() || busy || search != null) return
         clearTimeline()
         begin(R.string.sdk24m_search)
         pending = resume
         preview = short
         lastSearch = at
+        daySearch = day
         search = at
         runCatching {
             val archive = DeviceManager.getInstance().createRecordPlayer(video, device, MediaManager.PLAY_DEV_PLAYBACK)
@@ -507,9 +517,9 @@ internal class SdkMedia(
             archive.setOnMediaManagerListener(Listener(session))
             archive.setRecordFileType(DevRecordManager.RECORD_TYPE_ALL)
             archive.setRecordStreamType(SDKCONST.StreamType.Main)
-            val first = at.withMinute(0).withSecond(0).withNano(0)
+            val first = if (daySearch) at.toLocalDate().atStartOfDay() else at.withMinute(0).withSecond(0).withNano(0)
             check(archive.searchFileByTime(
-                SdkMediaRange.at(first), SdkMediaRange.at(first.plusHours(1).minusSeconds(1)),
+                SdkMediaRange.at(first), SdkMediaRange.at(first.plusHours(if (day) 24L else 1L).minusSeconds(1)),
             ) >= 0)
             render()
         }.onFailure { fail() }
@@ -520,13 +530,13 @@ internal class SdkMedia(
         val at = search ?: return
         search = null
         main.removeCallbacks(deadline)
-        val first = at.withMinute(0).withSecond(0).withNano(0)
+        val first = if (daySearch) at.toLocalDate().atStartOfDay() else at.withMinute(0).withSecond(0).withNano(0)
         val clips = snapshots.ifEmpty {
-            SdkMediaRange.withinHour(archive.fileDataList.orEmpty(), channel, first)
+            SdkMediaRange.within(archive.fileDataList.orEmpty(), channel, first, daySearch)
         }
-        val model = SdkArchiveHour(at, clips)
-        val hour = at.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:00", java.util.Locale.ROOT))
-        val title = host.getString(R.string.sdk25_arch_title, hour)
+        val model = SdkArchiveHour(at, clips, daySearch)
+        val hour = at.format(java.time.format.DateTimeFormatter.ofPattern(if (daySearch) "dd.MM.yyyy" else "dd.MM.yyyy HH:00", java.util.Locale.ROOT))
+        val title = host.getString(if (daySearch) R.string.arc28_dayname else R.string.sdk25_arch_title, hour)
         status.text = if (clips.isEmpty()) title + " · " + host.getString(R.string.sdk24m_empty) else title
         val requested = pending
         pending = null
@@ -534,10 +544,12 @@ internal class SdkMedia(
         preview = false
         if (!active()) return
         // Keep the entire hour, including material before the search minute, available for scrubbing.
-        val controls = SdkArchiveTimeline(host, channel, model) { target, quick ->
+        val controls = SdkArchiveTimeline(host, channel, model, shots, { time, wholeDay ->
+            if (active() && !busy && search == null) find(time, day = wholeDay)
+        }) { target, quick ->
             if (active() && !busy && search == null) {
                 if (player === archive && playing == null) play(archive, target, quick)
-                else find(target.from, target, quick)
+                else find(target.from, target, quick, model.daily)
             }
         }
         timeline = controls
@@ -578,8 +590,8 @@ internal class SdkMedia(
             // The SDK may recycle response objects. Copy only channel-checked timestamps.
             val at = search ?: return
             val ranges = runCatching {
-                val first = at.withMinute(0).withSecond(0).withNano(0)
-                SdkMediaRange.withinHour(data as? List<*> ?: emptyList<Any>(), channel, first)
+                val first = if (daySearch) at.toLocalDate().atStartOfDay() else at.withMinute(0).withSecond(0).withNano(0)
+                SdkMediaRange.within(data as? List<*> ?: emptyList<Any>(), channel, first, daySearch)
             }.getOrDefault(emptyList())
             dispatch { results(ranges) }
         }
@@ -588,7 +600,14 @@ internal class SdkMedia(
             if (search == null && (player is MonitorManager || playing != null)) {
                 if (!ready) {
                     mute()
-                    if (preview) main.postDelayed(previewLimit, 10_000)
+                    if (preview) {
+                        main.postDelayed(previewLimit, 10_000)
+                        playing?.let { clip ->
+                            shots.capture(video, clip.from, {
+                                active() && id == session && ready && preview && playing === clip
+                            }) { timeline?.showShots() }
+                        }
+                    }
                 }
                 ready = true
                 if (!verified && hasLiveVideo) {
@@ -662,6 +681,7 @@ internal class SdkMedia(
 
     private fun reset() {
         if (hasLiveVideo) liveLost()
+        shots.invalidate()
         session++
         pending = null
         preview = false
@@ -696,6 +716,7 @@ internal class SdkMedia(
     override fun close() {
         if (closed) return
         closed = true
+        shots.clear()
         clearTimeline()
         reset()
         main.removeCallbacksAndMessages(null)

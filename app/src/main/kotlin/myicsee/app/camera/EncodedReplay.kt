@@ -73,6 +73,11 @@ internal class ReplayWindow(private val byteLimit: Int = 16 * 1024 * 1024) {
         return result
     }
 
+    // Reference identity rejects a decoder restart even when timestamps are reused.
+    fun marker(): ReplayUnit? = video.peekLast()
+    fun spans(marker: ReplayUnit): Boolean =
+        video.size >= 2 && video.last !== marker && video.any { it === marker }
+
     val duration get() = if (video.size < 2) 0 else ((video.last.us - video.first.us) / 1_000_000).toInt()
 }
 
@@ -130,6 +135,10 @@ internal class EncodedReplay {
         val key = !sound && isRandomAccess(data, format.sampleMimeType == "video/hevc")
         window.add(ReplayUnit(data, us, key, sound), seconds)
     }
+    @Synchronized fun marker() = window.marker()
+    @Synchronized fun eventClip(marker: ReplayUnit): ReplayClip? =
+        if (window.spans(marker)) snapshot(includeAudio = false) else null
+
     @Synchronized fun duration() = window.duration
     @Synchronized fun snapshot(includeAudio: Boolean = withAudio): ReplayClip? {
         val v = video ?: return null

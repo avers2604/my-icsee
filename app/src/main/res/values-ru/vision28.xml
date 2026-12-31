@@ -1,0 +1,20 @@
+<resources>
+    <string name="vision28_tab">ИИ телефона</string>
+    <string name="vision28_journal">Добавлять обнаружения людей в «События»</string>
+    <string name="vision28_note">Только во время этого просмотра. В журнале до 7 дней хранятся время, камера, объектив и тип события без снимков. Для перехода к записи на SD проверьте канал. Линия и зоны смещаются при повороте камеры.</string>
+    <string name="vision28_animals">Замечать животных и птиц</string>
+    <string name="vision28_vehicles">Замечать машины, автобусы и мотоциклы</string>
+    <string name="vision28_dwell">Отмечать присутствие человека в течение 10 секунд</string>
+    <string name="vision28_crossing">Отмечать переход человека через вертикальную линию</string>
+    <string name="vision28_position">Линия на %1$d%% ширины кадра от левого края</string>
+    <string name="vision28_clips">Сохранять в галерею видео событий со всего кадра без звука. До 10 с с предысторией, до 5 клипов за просмотр. Закрытие эфира прервёт сбор кадров.</string>
+    <string name="vision28_buffer">Для клипа пока недостаточно кадров</string>
+    <string name="vision28_manual">Для автоматических клипов сначала выключите ручной повтор.</string>
+    <string name="vision28_person">Человек · ИИ телефона</string>
+    <string name="vision28_crossed">Человек пересёк линию · ИИ телефона</string>
+    <string name="vision28_stayed">Человек в кадре 10 с · ИИ телефона</string>
+    <string name="vision28_animal">Животное · ИИ телефона</string>
+    <string name="vision28_vehicle">Транспорт · ИИ телефона</string>
+    <string name="vision28_lens">Объектив %1$d</string>
+    <string name="vision28_archive">Номер объектива и канал SD могут различаться. Выберите канал в архиве.</string>
+</resources>

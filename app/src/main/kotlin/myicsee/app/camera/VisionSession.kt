@@ -40,7 +40,8 @@ internal class VisionSession(
     private val follower = if (options.follow) VisionFollower(target) else null
     private val zone = options.zone?.let { PtzZoneSession(target, it) }
     private val power = app.getSystemService(PowerManager::class.java)
-    private val worker = VisionRuntime(target, overlay, alerts, follower, zone, options)
+    private val journal = options.journal?.let { VisionJournal(target, it) }
+    private val worker = VisionRuntime(target, overlay, alerts, follower, zone, options, journal)
     private val tick = Runnable { sample() }
     private val lifecycle = (frame.context as? LifecycleOwner)?.lifecycle
     private val pause = LifecycleEventObserver { _, event ->
@@ -94,6 +95,7 @@ internal class VisionSession(
             fail(result)
             return
         }
+        journal?.start()
         observing = frame.viewTreeObserver.also { it.addOnWindowFocusChangeListener(focus) }
         val zoneRequest = options.zone
         if (zoneRequest != null) {
@@ -169,6 +171,7 @@ internal class VisionSession(
         main.removeCallbacks(tick)
         observing?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focus)
         alerts?.close()
+        journal?.close()
         frame.clearAnalysisOverlay(overlay)
         stop.close()
         if (::background.isInitialized) {
@@ -192,6 +195,7 @@ private class VisionRuntime(
     private val follower: VisionFollower?,
     private val zone: PtzZoneSession?,
     private val options: VisionOptions,
+    private val journal: VisionJournal?,
 ) : AutoCloseable {
     @Volatile var sampleInterval = options.sampleInterval(PersonState.UNAVAILABLE)
         private set
@@ -221,7 +225,7 @@ private class VisionRuntime(
     }
 
     fun analyze(captured: Long): Int {
-        val people = model.detect(input)
+        val people = model.detect(input, journal?.objects)
         val valid = if (people.isEmpty()) people else checkNotNull(zones.filter(people))
         val observation = gate.observe(EPOCH, captured, SystemClock.elapsedRealtime(), valid)
         // An uncertain candidate in a watched zone is not a clear frame. Keep the
@@ -235,6 +239,7 @@ private class VisionRuntime(
         val delivered = overlay.submit(EPOCH, captured, observation)
         if (!delivered) return 0
         alerts?.observe(input, presence, captured)
+        journal?.observe(presence, zones, captured)
         if (light == null && zone == null && follower == null) return 0
         val unique = if (people.size == 1) observation else PersonObservation(PersonState.AMBIGUOUS)
         light?.observe(unique, captured)

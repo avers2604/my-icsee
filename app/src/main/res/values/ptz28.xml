@@ -1,0 +1,38 @@
+<resources>
+    <string name="ptz28_choose">Tap 2–4 presets in route order</string>
+    <string name="ptz28_lens">Lens setup · Channel %1$d · %2$s</string>
+    <string name="ptz28_unassigned">Choose a view</string>
+    <string name="ptz28_title">Which view moves?</string>
+    <string name="ptz28_observed">I checked this view on the live video</string>
+    <string name="ptz28_how">Channel %1$d. For separate streams, choose a role for this channel. For a combined image, select the moving half. The channel stays the same. Overview disables movement in this SDK panel.</string>
+    <string name="ptz28_test">To identify a moving view, close this window, check for clearance, tap an arrow at low speed and wait for Stop. Reopen this guide only if you saw the lens move.</string>
+    <string name="ptz28_bind">Remember view</string>
+    <string name="ptz28_locked">Overview. Movement is disabled for this SDK channel. Clear the role to test again.</string>
+    <string name="ptz28_reset">Clear the lens assignment before expanding the gesture area.</string>
+    <string name="ptz28_order">Choose a patrol route</string>
+    <string name="ptz28_sdk_route">%1$s\n\nOnly choose positions already saved on this camera. One pass, 10 seconds between accepted requests. Check for clearance. Stop cancels future requests. An ongoing move may finish.</string>
+    <string name="ptz28_plan">%1$s\n\nOne pass with a 5-second pause after each accepted request. Check for clearance. Arrival cannot be verified. Stop cancels further commands and requests a halt.</string>
+    <string name="ptz28_cancelled">No more moves scheduled</string>
+    <string name="ptz28_next">Next preset · %1$d in 10 seconds. Stop to cancel.</string>
+    <string name="ptz28_hold">Hold to pan</string>
+    <string name="ptz28_step">Small steps</string>
+    <string name="ptz28_points">Presets · %1$d</string>
+    <string name="ptz28_return">Return to a preset on a timer</string>
+    <string name="ptz28_delay">In %1$d seconds</string>
+    <string name="ptz28_allow">Move once to “%1$s” in %2$d seconds? Ensure free movement. Stay in this panel with live video. Losing focus cancels the timer.</string>
+    <string name="ptz28_countdown">Cancel · %1$s in %2$d s</string>
+    <string name="ptz28_follow">Identify tracking lens · %1$d</string>
+    <string name="ptz28_verified">Tracking lens · %1$d</string>
+    <string name="ptz28_confirm">Did lens %1$d move horizontally in the direction you requested? Confirm only if both views were visible, only that lens moved and it stopped. The app will check the motor before each tracking session. Tracking is started separately.</string>
+    <string name="ptz28_probe">Show both streams. Check for clearance and make one small horizontal step with the arrows. Wait for the motor to stop, then return here.</string>
+    <string name="ptz28_follow_hint">To enable tracking on two streams, verify the moving lens under ONVIF controls with both views visible. Requires small steps and separate motor assignment.</string>
+    <string name="ptz28_follow_dual">Allow horizontal tracking on verified lens %1$d for this session. Up to 6 small steps per minute. Turn off camera tracking first.</string>
+    <string-array name="ptz28_roles">
+        <item>Separate stream · Moving</item>
+        <item>Top half moves</item>
+        <item>Bottom half moves</item>
+        <item>Left half moves</item>
+        <item>Right half moves</item>
+        <item>Overview only</item>
+    </string-array>
+</resources>

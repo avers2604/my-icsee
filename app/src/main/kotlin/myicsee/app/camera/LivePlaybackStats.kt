@@ -40,6 +40,7 @@ internal class LivePlaybackStats
         private val session = VideoSessionMetrics(startedMs)
         val replay = EncodedReplay()
         private var stalls = 0
+        var continued = false
 
         @Volatile
         var decoder: LiveDecoder? = null
@@ -66,6 +67,7 @@ internal class LivePlaybackStats
             (nowMs - startedMs).coerceAtLeast(0) / SECOND_MS,
             startCharge,
             charge,
+            continued = continued,
         )
     }
 
@@ -78,11 +80,14 @@ internal data class LivePlaybackReport(
     val startCharge: Int?,
     val currentCharge: Int?,
     val finished: Boolean = false,
+    val continued: Boolean = false,
 ) {
     fun describe(context: Context): String =
         buildList {
             add(context.getString(R.string.live_video_stats))
             decoder?.let { add(it.label(context)) }
+            if (continued) add(context.getString(R.string.stream28_continued))
+            if (streamHot(context)) add(context.getString(R.string.stream28_hot))
             if (decoder?.lowLatencyRequested == true) add(context.getString(R.string.live_decoder_low_latency))
             add(
                 if (firstFrameMs == null) {
