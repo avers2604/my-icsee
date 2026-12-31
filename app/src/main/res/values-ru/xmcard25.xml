@@ -1,0 +1,5 @@
+<resources>
+    <string name="xm25_controls">Управление камерой XM</string>
+    <string name="xm25_serial">Серийный номер XM</string>
+    <string name="xm25_vpn">Для этой камеры выбран домашний VPN. Управление XM доступно только в локальной сети камеры. Вы можете продолжать просмотр через VPN.</string>
+</resources>

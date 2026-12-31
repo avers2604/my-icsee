@@ -5,7 +5,6 @@
     <string name="sdk24_route">FunSDK needs a direct camera network. Check Wi-Fi. On a VPN use the regular camera card.</string>
     <string name="sdk24_disclosure">The Xiongmai library will receive the local address and camera credentials. Use a trusted network. Local login is experimental and may be rejected.</string>
     <string name="sdk24_port">XM control port</string>
-    <string name="sdk24_channel_hint">Check the channel in the camera settings. Two lenses can share one channel. Close the session before selecting another channel.</string>
     <string name="sdk24_mic">Allow microphone for talk</string>
     <string name="sdk24_mic_ok">Microphone permitted</string>
     <string name="sdk24_start">Connect to camera</string>

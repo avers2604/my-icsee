@@ -2,7 +2,10 @@ package myicsee.app.camera
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.os.Message
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -22,6 +25,11 @@ import myicsee.core.AlarmHistory
 import myicsee.core.AlarmKind
 import myicsee.core.ObservationPolicy
 import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Date
 
 /** DVRIP channels are zero-based. Never infer the lens for an event with no channel. */
@@ -35,6 +43,15 @@ internal data class SdkEventFilter(
             .filter { !newOnly || !it.reviewed }
 }
 
+/** A receipt is only a suggested wall time. SDK archive searches are scoped to a single hour.
+ * Keep the minute containing the event, even near midnight or a daylight-saving boundary. */
+internal fun sdkArchiveMinute(event: AlarmEvent, channel: Int, now: Long, zone: ZoneId): LocalDateTime? {
+    if (channel !in 0..63 || event.channel != channel) return null
+    if (AlarmHistory.retain(listOf(event), now).isEmpty()) return null
+    if (ObservationPolicy.archiveDay(event.receivedAtMs, zone) == null) return null
+    return Instant.ofEpochMilli(event.receivedAtMs).atZone(zone).toLocalDateTime().withSecond(0).withNano(0)
+}
+
 /** Local, read-only history. The SDK owns the login, so this panel never opens another connection. */
 internal class SdkEvents(
     private val host: Activity,
@@ -42,6 +59,7 @@ internal class SdkEvents(
     private val device: String,
     private val channel: Int,
     private val box: LinearLayout,
+    private val openArchive: (LocalDateTime) -> Unit,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var reading: Job? = null
@@ -114,7 +132,7 @@ internal class SdkEvents(
     private fun channelName(index: Int?) = when (index) {
         null -> host.getString(R.string.events_filter_all_channels)
         -1 -> host.getString(R.string.events_unknown_channel)
-        else -> host.getString(R.string.channel_number, index)
+        else -> host.getString(R.string.sdk25e_channel, index + 1)
     }
 
     private fun choose(labels: List<String>, selected: Int, accept: (Int) -> Unit) {
@@ -170,14 +188,63 @@ internal class SdkEvents(
             })
         }
         val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
-        val lines = displayed.joinToString("\n\n") { event ->
+        if (displayed.any { it.channel != channel }) {
+            list.addView(note(host.getString(R.string.sdk25e_scope, channel + 1)))
+        }
+        for (event in displayed) {
             val kind = host.getString(title(event.kind))
             val state = host.getString(if (event.active) R.string.events_begin else R.string.events_end)
             val time = date.format(Date(event.receivedAtMs))
-            "$kind · $state\n$time · ${channelName(event.channel ?: -1)}"
+            val summary = "$kind · $state\n$time · ${channelName(event.channel ?: -1)}"
+            if (event.channel != channel) {
+                list.addView(note(summary))
+            } else {
+                list.addView(button(R.string.sdk25e_archive) {
+                    proposed(event)?.let { confirm(event, it) }
+                }.apply {
+                    text = "$summary\n${host.getString(R.string.sdk25e_archive)}"
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                })
+            }
         }
-        if (lines.isNotEmpty()) list.addView(note(lines))
         if (limit < rows.size) list.addView(button(R.string.sdk24e_more) { render(limit + PAGE) })
+    }
+
+    private fun proposed(event: AlarmEvent): LocalDateTime? {
+        if (!active || !box.isShown || event !in records) return null
+        return sdkArchiveMinute(event, channel, System.currentTimeMillis(), ZoneId.systemDefault())
+            ?: run { render(); null }
+    }
+
+    private fun confirm(event: AlarmEvent, minute: LocalDateTime) {
+        if (proposed(event) == null) return
+        val received = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+            .format(Date(event.receivedAtMs))
+        val whenOnCamera = minute.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+        prompt = AlertDialog.Builder(host)
+            .setTitle(R.string.events_archive)
+            .setMessage(host.getString(R.string.sdk25e_confirm, received, channel + 1, whenOnCamera))
+            .setPositiveButton(R.string.sdk25e_search) { _, _ ->
+                if (proposed(event) != null) openArchive(minute)
+            }
+            .setNeutralButton(R.string.sdk25e_adjust) { _, _ ->
+                if (proposed(event) != null) adjust(event, minute)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun adjust(event: AlarmEvent, minute: LocalDateTime) {
+        prompt = DatePickerDialog(host, { _, year, month, day ->
+            if (proposed(event) != null && year in 1970..9999) {
+                prompt = TimePickerDialog(host, { _, hour, min ->
+                    confirm(event, LocalDateTime.of(year, month + 1, day, hour, min))
+                }, minute.hour, minute.minute, true).apply {
+                    setTitle(R.string.sdk24m_clock)
+                    show()
+                }
+            }
+        }, minute.year, minute.monthValue - 1, minute.dayOfMonth).apply { show() }
     }
 
     // No push manager or global alarm listener. Do not retain, parse, or display unscoped payloads.

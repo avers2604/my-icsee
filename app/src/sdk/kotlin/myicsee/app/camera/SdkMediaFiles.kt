@@ -22,7 +22,7 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
     private val main = Handler(Looper.getMainLooper())
     private var transfer: File? = null
     private var transferId = -1
-    private var sequence = 24_000
+    private var sequence = 0
     val downloading get() = transfer != null
     private var clip: File? = null
     private var handle = -1
@@ -55,7 +55,8 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
         check(app.cacheDir.usableSpace > RESERVE)
         val file = File.createTempFile("sd-", ".mp4", app.cacheDir)
         try {
-            val id = FunSDK.DevDowonLoadByFile(receiver, device, data, file.absolutePath, ++sequence)
+            sequence = transferSerial.incrementAndGet()
+            val id = FunSDK.DevDowonLoadByFile(receiver, device, data, file.absolutePath, sequence)
             check(id >= 0)
             transferId = id
             transfer = file
@@ -232,6 +233,7 @@ internal class SdkMediaFiles(context: Context, private val changed: () -> Unit) 
     }
 
     companion object {
+        private val transferSerial = java.util.concurrent.atomic.AtomicInteger(24_000)
         // Some firmwares omit a sequence. An explicit stale sequence can never match a reused handle.
         fun matchesDownload(sequence: Int, handle: Int, seq: Int?, sender: Int?): Boolean =
             if (seq != null && seq != 0) seq == sequence else handle > 0 && sender == handle

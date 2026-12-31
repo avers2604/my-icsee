@@ -1,0 +1,14 @@
+<resources>
+    <string name="sdk25_system">Модель, прошивка и каналы</string>
+    <string name="sdk25_orientation">Ориентация изображения</string>
+    <string name="sdk25_mirror">Отразить слева направо</string>
+    <string name="sdk25_flip">Перевернуть сверху вниз</string>
+    <string name="sdk25_orientation_warning">Камера изменит изображение для всех зрителей. После изменения проверьте зоны обнаружения и маски приватности.</string>
+    <string name="sdk25_streams">Параметры видеопотоков</string>
+    <string name="sdk25_main_video">Основной поток · видео</string>
+    <string name="sdk25_main_audio">Основной поток · звук</string>
+    <string name="sdk25_main_format">Основной поток · формат</string>
+    <string name="sdk25_sub_video">Дополнительный поток · видео</string>
+    <string name="sdk25_sub_audio">Дополнительный поток · звук</string>
+    <string name="sdk25_sub_format">Дополнительный поток · формат</string>
+</resources>

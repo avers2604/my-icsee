@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.basic.G
+import com.lib.FunSDK
 import com.lib.MsgContent
 import com.lib.SDKCONST
 import com.manager.device.DeviceManager
@@ -40,6 +41,7 @@ internal class SdkMedia(
     private val channel: Int,
     private val box: LinearLayout,
     private val video: FrameLayout,
+    private val firstVideo: () -> Unit,
     private val liveLost: () -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
@@ -49,6 +51,15 @@ internal class SdkMedia(
     private var muted = true
     private var paused = false
     private var extra = true
+    private var verified = false
+    private var lastSeek = 0
+    private var speed = 0
+    private var lastSearch: LocalDateTime? = null
+    val busy get() = files.recording || files.downloading || files.finishing || files.takingPhoto || talking
+    private lateinit var position: Button
+    private lateinit var playbackSpeed: Button
+    private lateinit var previous: Button
+    private lateinit var following: Button
     private var talking = false
     val hasLiveVideo: Boolean get() = !closed && ready && playing == null && player is MonitorManager
     private var fullDuplex = false
@@ -119,6 +130,14 @@ internal class SdkMedia(
             }
         }
         row {
+            position = action(R.string.sdk25_position) { positionPicker() }
+            playbackSpeed = action(R.string.sdk25_speed) { chooseSpeed() }
+        }
+        row {
+            previous = action(R.string.sdk25_prev_hour) { shift(-1) }
+            following = action(R.string.sdk25_next_hour) { shift(1) }
+        }
+        row {
             download = action(R.string.sdk24m_download) {
                 if (files.downloading) files.cancelDownload() else confirmDownload()
             }
@@ -154,6 +173,7 @@ internal class SdkMedia(
         val idle = !files.recording && !talking && !files.downloading
         quality.isEnabled = idle
         quality.setText(when {
+            player == null -> R.string.sdk25_retry_video
             !live -> R.string.sdk24m_live
             extra -> R.string.sdk24m_main
             else -> R.string.sdk24m_extra
@@ -178,6 +198,17 @@ internal class SdkMedia(
         toggle.visibility = if (live || !ready) View.GONE else View.VISIBLE
         toggle.isEnabled = ready && idle
         toggle.setText(if (paused) R.string.sdk24m_resume else R.string.sdk24m_pause)
+        val archive = playing
+        val showTools = archive != null && ready && !live
+        listOf(position, playbackSpeed).forEach {
+            it.visibility = if (showTools) View.VISIBLE else View.GONE
+            it.isEnabled = SdkPlayback.canMove(ready, paused, busy, showTools)
+        }
+        if (archive != null && SdkPlayback(archive).lastSecond == 0) position.isEnabled = false
+        listOf(previous, following).forEach {
+            it.visibility = if (lastSearch != null && !live) View.VISIBLE else View.GONE
+            it.isEnabled = !busy && search == null
+        }
         download.visibility = if (playing == null || !ready) View.GONE else View.VISIBLE
         download.isEnabled = files.downloading || (ready && idle && !files.finishing)
         download.setText(if (files.downloading) R.string.sdk24m_cancel_download else R.string.sdk24m_download)
@@ -205,6 +236,7 @@ internal class SdkMedia(
     }
 
     private fun startLive() {
+        lastSearch = null
         begin(R.string.sdk24m_loading)
         runCatching {
             val live = DeviceManager.getInstance().createMonitorPlayer(video, device)
@@ -356,8 +388,55 @@ internal class SdkMedia(
         muted = true
     }
 
+    private fun usable(archive: DevRecordManager, clip: SdkMediaRange) = active() &&
+        SdkPlayback.canMove(ready, paused, busy, player === archive && playing === clip)
+
+    private fun positionPicker() {
+        val clip = playing ?: return
+        val archive = player as? DevRecordManager ?: return
+        if (!usable(archive, clip)) return
+        val locator = SdkPlayback(clip)
+        dialog = locator.picker(host, lastSeek) { offset ->
+            if (!usable(archive, clip)) return@picker
+            runCatching {
+                val (seconds, absolute) = checkNotNull(locator.arguments(offset) { FunSDK.ToTimeType(it) })
+                check(archive.seekToTime(seconds, absolute) >= 0)
+                lastSeek = offset
+            }.onFailure { notice(R.string.sdk25_unsupported) }
+        }
+    }
+
+    private fun chooseSpeed() {
+        val clip = playing ?: return
+        val archive = player as? DevRecordManager ?: return
+        if (!usable(archive, clip)) return
+        val options = listOf(
+            R.string.sdk25_slowest, R.string.sdk25_slow, R.string.sdk25_normal,
+            R.string.sdk25_fast, R.string.sdk25_fastest,
+        ).map { host.getString(it) }.toTypedArray()
+        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk25_speed)
+            .setSingleChoiceItems(options, speed - SdkPlayback.speeds.first) { d, index ->
+                d.dismiss()
+                if (usable(archive, clip)) runCatching {
+                    val chosen = SdkPlayback.speeds.elementAt(index)
+                    check(archive.setPlaySpeed(chosen) >= 0)
+                    speed = chosen
+                }.onFailure { notice(R.string.sdk25_unsupported) }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    fun searchEvent(at: LocalDateTime) {
+        if (!active() || !::history.isInitialized || busy) return notice(R.string.sdk25_wait)
+        find(at.withSecond(0).withNano(0))
+    }
+
+    private fun shift(amount: Long) {
+        val at = lastSearch ?: return
+        if (!busy && search == null) find(at.withMinute(0).withSecond(0).withNano(0).plusHours(amount))
+    }
+
     private fun date() {
-        val today = LocalDateTime.now()
+        val today = lastSearch ?: LocalDateTime.now()
         dialog = DatePickerDialog(host, { _, year, month, day ->
             if (active()) {
                 dialog = TimePickerDialog(host, { _, hour, minute ->
@@ -372,6 +451,7 @@ internal class SdkMedia(
 
     private fun find(at: LocalDateTime) {
         begin(R.string.sdk24m_search)
+        lastSearch = at
         search = at
         runCatching {
             val archive = DeviceManager.getInstance().createRecordPlayer(video, device, MediaManager.PLAY_DEV_PLAYBACK)
@@ -380,7 +460,7 @@ internal class SdkMedia(
             archive.setOnMediaManagerListener(Listener(session))
             archive.setRecordFileType(DevRecordManager.RECORD_TYPE_ALL)
             archive.setRecordStreamType(SDKCONST.StreamType.Main)
-            val first = at.withMinute(0)
+            val first = at.withMinute(0).withSecond(0).withNano(0)
             check(archive.searchFileByTime(
                 SdkMediaRange.at(first), SdkMediaRange.at(first.plusHours(1).minusSeconds(1)),
             ) >= 0)
@@ -396,10 +476,12 @@ internal class SdkMedia(
         val clips = snapshots.ifEmpty {
             SdkMediaRange.withinHour(archive.fileDataList.orEmpty(), channel, at)
         }
-        status.setText(if (clips.isEmpty()) R.string.sdk24m_empty else R.string.sdk24m_pick)
+        val hour = at.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:00", java.util.Locale.ROOT))
+        val title = host.getString(R.string.sdk25_arch_title, hour)
+        status.text = title + " · " + host.getString(if (clips.isEmpty()) R.string.sdk24m_empty else R.string.sdk24m_pick)
         render()
         if (!active() || clips.isEmpty()) return
-        dialog = AlertDialog.Builder(host).setTitle(R.string.sdk24m_pick)
+        dialog = AlertDialog.Builder(host).setTitle(title)
             .setItems(clips.map { it.label() }.toTypedArray()) { _, index ->
                 if (active() && player === archive) {
                     val clip = clips[index]
@@ -432,6 +514,10 @@ internal class SdkMedia(
             if (search == null && (player is MonitorManager || playing != null)) {
                 if (!ready) mute()
                 ready = true
+                if (!verified && hasLiveVideo) {
+                    verified = true
+                    firstVideo()
+                }
                 main.removeCallbacks(deadline)
                 render()
             }
@@ -514,6 +600,8 @@ internal class SdkMedia(
         video.removeAllViews()
         search = null
         playing = null
+        lastSeek = 0
+        speed = 0
         ready = false
         paused = false
     }

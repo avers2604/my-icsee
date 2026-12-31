@@ -1,0 +1,8 @@
+<resources>
+    <string name="sdk25e_channel">Канал %1$d</string>
+    <string name="sdk25e_scope">Сейчас доступен архив канала %1$d. Для поиска по другому каналу подключитесь к нему отдельно.</string>
+    <string name="sdk25e_archive">Найти запись на SD-карте</string>
+    <string name="sdk25e_confirm">Телефон получил событие %1$s.\n\nКанал %2$d · по часам камеры %3$s.\n\nДля поиска в архиве за этот час проверьте дату и время. Если часы камеры отличаются от часов телефона, укажите время камеры. Поиск заменит текущее видео.</string>
+    <string name="sdk25e_search">Найти</string>
+    <string name="sdk25e_adjust">Уточнить время</string>
+</resources>

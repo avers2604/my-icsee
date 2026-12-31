@@ -37,6 +37,7 @@ internal class SdkSettings(
     private var closed = false
     private var prompt: AlertDialog? = null
     private var abilities: DvripAlarmAbilities? = null
+    internal val busy get() = next != null || prompt?.isShowing == true
     private val active get() = !closed && !host.isFinishing && !host.isDestroyed && receiver >= 0
     private val timeout = Runnable { next?.let { complete(it.id, null) } }
 
@@ -88,7 +89,11 @@ internal class SdkSettings(
         val info = state?.observations().orEmpty()
         if (result == null && info.isEmpty() && fields.isEmpty()) note(host.getString(R.string.sdk24_cfg_unavailable))
         info.forEach { (title, value) ->
-            val display = if (section != SdkSection.ROUTE) value else when (value) {
+            val display = if (section == SdkSection.STREAMS) when (value) {
+                "✓" -> host.getString(R.string.smart_on)
+                "−" -> host.getString(R.string.smart_off)
+                else -> value
+            } else if (section != SdkSection.ROUTE) value else when (value) {
                 "✓" -> host.getString(R.string.sdk24_link_up)
                 "−" -> host.getString(R.string.sdk24_link_down)
                 else -> value
@@ -169,7 +174,9 @@ internal class SdkSettings(
 
     private fun confirm(section: SdkSection, field: SdkField, target: Int) {
         if (!active) return
-        val warning = if (field.timed()) {
+        val warning = if (section == SdkSection.ORIENTATION) {
+            "\n" + host.getString(R.string.sdk25_orientation_warning)
+        } else if (field.timed()) {
             "\n" + host.getString(R.string.sdk24_schedule_warning)
         } else if (field.title == R.string.diag_mode && target == 2) {
             "\n" + host.getString(R.string.diag_record_off_warning)
@@ -278,7 +285,8 @@ internal class SdkSettings(
             val text = when (result) {
                 is ByteArray -> payload(result)
                 is String -> result
-                is JSONObject, is Map<*, *> -> result.toString()
+                is JSONObject -> result.toString()
+                is Map<*, *> -> runCatching { JSONObject(result).toString() }.getOrNull()
                 is DevConfigInfo<*> -> result.jsonData
                 else -> null
             }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="sdk25_system">Model, firmware and channels</string>
+    <string name="sdk25_orientation">Image orientation</string>
+    <string name="sdk25_mirror">Mirror left to right</string>
+    <string name="sdk25_flip">Flip top to bottom</string>
+    <string name="sdk25_orientation_warning">This changes the camera image for all viewers. Check detection zones and privacy masks afterwards.</string>
+    <string name="sdk25_streams">Video stream details</string>
+    <string name="sdk25_main_video">Main stream · video</string>
+    <string name="sdk25_main_audio">Main stream · audio</string>
+    <string name="sdk25_main_format">Main stream · format</string>
+    <string name="sdk25_sub_video">Extra stream · video</string>
+    <string name="sdk25_sub_audio">Extra stream · audio</string>
+    <string name="sdk25_sub_format">Extra stream · format</string>
+</resources>

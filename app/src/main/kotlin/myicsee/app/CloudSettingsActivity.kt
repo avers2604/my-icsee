@@ -58,6 +58,13 @@ private const val CHANNEL_LENGTH = 2
 
 // No serial, image URI or credentials in the intent, saved state or analytics.
 internal class CloudSettingsActivity : ComponentActivity() {
+    private var openingSdk = false
+
+    override fun onResume() {
+        super.onResume()
+        openingSdk = false
+    }
+
     private val vault by lazy { CameraVault(this) }
     private val camera by lazy { vault.read(intent.getStringExtra(CloudRouter.ID)) }
 
@@ -110,6 +117,7 @@ internal class CloudSettingsActivity : ComponentActivity() {
     }
 
     private suspend fun Form.applyChange(remove: Boolean) {
+        if (busy || isFinishing) return
         val profile = camera ?: return
         val link = CloudLink.create(serial, (channel.toIntOrNull() ?: 0) - 1, auto)
         if (link == null && !remove) {
@@ -139,21 +147,28 @@ internal class CloudSettingsActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             TextButton(onClick = { finish() }) { Text(stringResource(R.string.cloud_close)) }
-            Text(stringResource(R.string.cloud_title), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(if (DIRECT_XM_CARD) R.string.xm25_serial else R.string.cloud_title), style = MaterialTheme.typography.headlineSmall)
             Text(form.title, color = MaterialTheme.colorScheme.primary)
-            if (SdkEntry.enabled) {
+            if (SdkEntry.enabled && CloudProvider.AVAILABLE) {
                 Text(stringResource(R.string.sdk24_direct_note))
                 Button(
-                    onClick = { camera?.let { SdkEntry.open(this@CloudSettingsActivity, it.id) } },
+                    onClick = {
+                        if (!openingSdk && !isFinishing && !form.busy && !form.vpn) {
+                            camera?.let {
+                                openingSdk = true
+                                SdkEntry.open(this@CloudSettingsActivity, it.id)
+                            }
+                        }
+                    },
                     enabled = !form.busy && !form.vpn,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.sdk24_local)) }
                 if (form.vpn) Text(stringResource(R.string.sdk24_route))
                 Text(stringResource(R.string.sdk24_remote), style = MaterialTheme.typography.titleMedium)
-                if (!CloudProvider.AVAILABLE && !form.saved) {
-                    Text(stringResource(R.string.cloud_disabled))
-                    return@Column
-                }
+            }
+            if (DIRECT_XM_CARD && !form.saved) {
+                if (!form.busy) Text(stringResource(R.string.cloud_disabled))
+                return@Column
             }
             Text(stringResource(R.string.cloud_help))
             form.SerialField()

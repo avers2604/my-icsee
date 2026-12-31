@@ -67,12 +67,14 @@ import myicsee.app.camera.CameraAccessDenied
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CameraShortcut
+import myicsee.app.camera.CloudRouter
 import myicsee.app.camera.DiscoveryFailure
 import myicsee.app.camera.HevcDiagnosticActivity
 import myicsee.app.camera.HomeBoard
 import myicsee.app.camera.HomeVpn
 import myicsee.app.camera.OnvifFailure
 import myicsee.app.camera.SavedCamera
+import myicsee.app.camera.SdkEntry
 import myicsee.app.camera.TrackingSheet
 import myicsee.app.camera.homeHeights
 import myicsee.app.camera.trackingProfile
@@ -216,8 +218,26 @@ class MainActivity : ComponentActivity() {
 
     internal fun acceptsPreview(epoch: Int) = previewAllowed && previewEpoch == epoch
 
+    private var openingCardScreen = false
+
+    // A second touch can reach the player under a closing popup before Android delivers onPause.
+    internal fun openCardScreen(start: () -> Unit) {
+        if (openingCardScreen || !previewAllowed || !foreground || isFinishing || isDestroyed) return
+        openingCardScreen = true
+        try {
+            start()
+        } catch (error: RuntimeException) {
+            openingCardScreen = false
+            if (error !is android.content.ActivityNotFoundException && error !is SecurityException) throw error
+            android.widget.Toast.makeText(this, R.string.setup_error, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        board.stop()
+    }
+
     override fun onResume() {
         super.onResume()
+        openingCardScreen = false
         previewAllowed = hasLanPermission()
         if (!previewAllowed) offerLanPermission() else lanNotice?.dismiss()
     }
@@ -542,20 +562,26 @@ private fun CameraPage.actions(
     val context = host
 
     fun launch(activity: Class<*>, archive: Boolean = false, shortcut: CameraShortcut? = null) {
-        if (!host.previewEnabled() || host.isFinishing) return
-        host.board.stop()
-        context.startActivity(
-            Intent(context, activity)
-                .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
-                .putExtra(CameraPreviewActivity.EXTRA_LENS, lens)
-                .apply {
-                    if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
-                    if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
-                },
-        )
+        host.openCardScreen {
+            context.startActivity(
+                Intent(context, activity)
+                    .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
+                    .putExtra(CameraPreviewActivity.EXTRA_LENS, lens)
+                    .apply {
+                        if (archive) putExtra(CameraPreviewActivity.EXTRA_QUICK_ARCHIVE, true)
+                        if (shortcut != null) putExtra(CameraPreviewActivity.EXTRA_QUICK_TOOL, shortcut.name)
+                    },
+            )
+        }
     }
     return CardActions(
         tracking = { host.tracking(record.id, dark) },
+        xmControls = { host.openCardScreen { SdkEntry.open(host, record.id) } },
+        xmLink = {
+            host.openCardScreen {
+                host.startActivity(Intent(host, CloudSettingsActivity::class.java).putExtra(CloudRouter.ID, record.id))
+            }
+        },
         switch = { model.chooseLens(record, it) },
         open = { launch(CameraPreviewActivity::class.java) },
         archive = { launch(CameraPreviewActivity::class.java, archive = true) },

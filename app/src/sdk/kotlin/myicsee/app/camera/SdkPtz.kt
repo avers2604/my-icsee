@@ -35,6 +35,8 @@ internal class SdkMotion(private val device: String, private val channel: Int) {
         return packet(command, speed, true)
     }
 
+    val moving get() = running != null
+
     fun current(seq: Int) = serial == seq
 
     private fun packet(command: Int, rate: Int, stop: Boolean) = PtzCtrlInfoBean().apply {
@@ -68,6 +70,7 @@ internal class SdkPtz(
     private var presets: IPresetManager? = null
     private var generation = 0
     private var closed = false
+    val stopping get() = motion.moving || pendingStop != null
     private val opticalStop = Runnable { release() }
     private val stopDeadline = Runnable {
         if (pendingStop != null) {

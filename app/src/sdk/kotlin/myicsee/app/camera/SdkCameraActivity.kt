@@ -1,6 +1,7 @@
 package myicsee.app.camera
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.ConnectivityManager
@@ -48,6 +49,8 @@ internal class SdkCameraActivity : ComponentActivity() {
     private var credentials: ControlFields? = null
     private var network: Network? = null
     private var selection = 0
+    private var switchPrompt: AlertDialog? = null
+    private var switcher: Button? = null
     private var observed = false
     private var foreground = false
     private var connected = false
@@ -64,6 +67,11 @@ internal class SdkCameraActivity : ComponentActivity() {
         override fun onAvailable(net: Network) {
             if (session != null && net != network) failure(R.string.sdk24_route)
         }
+        override fun onLinkPropertiesChanged(net: Network, lp: android.net.LinkProperties) = checkRoute(net)
+        override fun onCapabilitiesChanged(net: Network, caps: android.net.NetworkCapabilities) = checkRoute(net)
+        private fun checkRoute(net: Network) {
+            if (session != null && net == network && network != route()) failure(R.string.sdk24_route)
+        }
     }
 
     private fun dp(value: Int) = LiveLayout.dp(this, value)
@@ -74,6 +82,7 @@ internal class SdkCameraActivity : ComponentActivity() {
     }
     private fun button(label: Int, click: () -> Unit) = Button(this).apply {
         isAllCaps = false
+        filterTouchesWhenObscured = true
         setText(label)
         minHeight = dp(48)
         setOnClickListener { if (this@SdkCameraActivity.foreground && !isFinishing) click() }
@@ -106,6 +115,12 @@ internal class SdkCameraActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(button(R.string.cloud_close) { finish() })
             addView(note(camera.name).apply { textSize = 18f; maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        if (!remote) {
+            switcher = button(R.string.sdk25_select) { }.apply {
+                visibility = View.GONE
+                header.addView(this)
+            }
         }
         root.addView(header)
         root.addView(status.apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
@@ -140,9 +155,10 @@ internal class SdkCameraActivity : ComponentActivity() {
                 controls.addView(this)
             }
         }
-        val port = input(R.string.sdk24_port, "34567", 5)
-        val source = input(R.string.cloud_channel, "1", 2)
-        controls.addView(note(getString(R.string.sdk24_channel_hint)))
+        val last = SdkRecent.read(this, camera.id)
+        val port = input(R.string.sdk24_port, last.port.toString(), 5)
+        val source = input(R.string.cloud_channel, (last.channel + 1).toString(), 2)
+        controls.addView(note(getString(R.string.sdk25_pick_hint)))
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             mic = button(R.string.sdk24_mic) { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
             controls.addView(mic)
@@ -163,6 +179,7 @@ internal class SdkCameraActivity : ComponentActivity() {
             connect(endpoint, channel, fields.user(), fields.password(), fields.remember(), access.compatible)
         }
         controls.addView(start, MATCH_PARENT, WRAP_CONTENT)
+        DvripFeedback.form(controls, camera.host(), start)
     }
 
     override fun onResume() {
@@ -214,6 +231,16 @@ internal class SdkCameraActivity : ComponentActivity() {
     private fun buildPlayer(id: Int, device: String, channel: Int) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         status.text = getString(if (remote) R.string.sdk24_p2p_status else R.string.sdk24_lan_status, channel + 1)
+        selection = 0
+        scroll.scrollTo(0, 0)
+        switcher?.apply {
+            visibility = View.VISIBLE
+            text = getString(R.string.sdk25_channel, channel + 1)
+            contentDescription = getString(R.string.sdk25_select) + " · " + text
+            setOnClickListener {
+                if (current() && switchPrompt?.isShowing != true) chooseChannel(id, device, channel)
+            }
+        }
         val panels = List(4) { column() }
         val row = LinearLayout(this)
         val labels = listOf(R.string.sdk24_media, R.string.quick23_pan, R.string.sdk24_tools, R.string.my_events)
@@ -237,20 +264,76 @@ internal class SdkCameraActivity : ComponentActivity() {
             }
         }
         tabs.first().contentDescription = getString(labels.first())
-        controls.addView(HorizontalScrollView(this).apply { addView(row) })
+        val tabBar = HorizontalScrollView(this).apply { addView(row) }
+        controls.addView(tabBar)
         panels.forEachIndexed { n, panel -> panel.visible(n == 0); controls.addView(panel) }
-        media = SdkMedia(this, id, device, channel, panels[0], video) { ptz?.halt() }
+        val player = SdkMedia(this, id, device, channel, panels[0], video, {
+            if (!remote && current()) {
+                device.substringAfterLast(':').toIntOrNull()?.let { port ->
+                    SdkRecent(port, channel).remember(this, camera.id)
+                }
+            }
+        }) { ptz?.halt() }
+        media = player
         ptz = SdkPtz(this, panels[1], camera.id, device, channel) { current() && media?.hasLiveVideo == true }
         settings = SdkSettings(this, id, device, channel, panels[2]) { current() }
-        events = SdkEvents(this, id, device, channel, panels[3])
+        events = SdkEvents(this, id, device, channel, panels[3]) { at ->
+            if (current() && media === player && selection == 3) {
+                tabs.first().performClick()
+                tabBar.scrollTo(0, 0)
+                if (selection == 0 && media === player) player.searchEvent(at)
+            }
+        }
         fit()
         ptz?.show()
         settings?.show()
         events?.show()
         video.post {
-            if (current()) {
-                runCatching { media?.show() }.onFailure { failure(R.string.sdk24_unavailable) }
+            if (current() && media === player) {
+                runCatching { player.show() }.onFailure { failure(R.string.sdk24_unavailable) }
             }
+        }
+    }
+
+    private fun chooseChannel(id: Int, device: String, channel: Int) {
+        ptz?.halt()
+        if (settings?.busy == true || media?.busy == true || ptz?.stopping == true) {
+            android.widget.Toast.makeText(this, R.string.sdk25_wait, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(2))
+            isSaveEnabled = false
+            contentDescription = getString(R.string.cloud_channel)
+            setText((channel + 1).toString())
+            selectAll()
+        }
+        val popup = AlertDialog.Builder(this).setTitle(R.string.sdk25_select)
+            .setMessage(R.string.sdk25_channel_note).setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.sdk25_switch, null).create()
+        switchPrompt = popup
+        popup.setOnDismissListener { if (switchPrompt === popup) switchPrompt = null }
+        popup.show()
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (popup !== switchPrompt || !current()) return@setOnClickListener
+            val target = SdkEntry.channel(input.text.toString())
+            if (target == null) {
+                input.error = getString(R.string.cloud_channel)
+                return@setOnClickListener
+            }
+            if (channel == target) return@setOnClickListener popup.dismiss()
+            if (!SdkRecent.canSwitch(channel, target, settings?.busy == true || media?.busy == true,
+                    ptz?.stopping == true, current())) {
+                input.error = getString(R.string.sdk25_wait)
+                return@setOnClickListener
+            }
+            popup.dismiss()
+            releaseControls()
+            controls.removeAllViews()
+            if (!current()) return@setOnClickListener failure(R.string.sdk24_route)
+            runCatching { buildPlayer(id, device, target) }.onFailure { failure(R.string.sdk24_unavailable) }
         }
     }
 
@@ -274,6 +357,14 @@ internal class SdkCameraActivity : ComponentActivity() {
         status.setText(reason)
         controls.removeAllViews()
         controls.addView(note(getString(R.string.sdk24_recover)))
+        if (!remote) {
+            controls.addView(button(R.string.sdk25_adjust) {
+                connected = false
+                controls.removeAllViews()
+                scroll.scrollTo(0, 0)
+                showForm()
+            })
+        }
         controls.addView(button(R.string.cloud_close) { finish() })
         fit()
     }
@@ -285,7 +376,16 @@ internal class SdkCameraActivity : ComponentActivity() {
         if (observed) runCatching { cm?.unregisterNetworkCallback(listener) }
         observed = false
         network = null
-        listOf(ptz, media, settings, events, old).forEach { unit -> runCatching { unit?.close() } }
+        releaseControls()
+        runCatching { old?.close() }
+    }
+
+    private fun releaseControls() {
+        switchPrompt?.dismiss()
+        switchPrompt = null
+        switcher?.setOnClickListener(null)
+        switcher?.visibility = View.GONE
+        listOf(ptz, media, settings, events).forEach { unit -> runCatching { unit?.close() } }
         ptz = null
         media = null
         settings = null

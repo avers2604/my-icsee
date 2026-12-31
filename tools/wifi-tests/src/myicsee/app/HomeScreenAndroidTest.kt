@@ -13,12 +13,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import myicsee.app.camera.CameraSetupPort
+import myicsee.app.camera.CloudProvider
+import myicsee.app.camera.CloudRouter
+import myicsee.app.camera.HomeVpn
 import myicsee.app.camera.SavedCamera
+import myicsee.app.camera.SdkEntry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -139,6 +144,56 @@ class HomeScreenAndroidTest {
             assertNull(rule.activity.board["b"])
         }
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitBoth()
+    }
+
+    @Test
+    fun cameraMenuOpensTheLocalControlsOrLinkEditorExactlyOnce() {
+        seedCameras()
+        awaitBoth()
+        rule.onNodeWithContentDescription("Действия с камерой «Гараж»").performClick()
+        val local = SdkEntry.enabled && !CloudProvider.AVAILABLE
+        val sdk = "Управление камерой XM"
+        val editor = "Камера Xiongmai"
+        rule.onNodeWithText(if (local) editor else sdk).assertDoesNotExist()
+        rule.onNodeWithText(if (local) sdk else editor).performClick()
+        rule.runOnIdle {
+            val host = rule.activity
+            val next = checkNotNull(shadowOf(host).nextStartedActivity)
+            val target = if (local) "myicsee.app.camera.SdkCameraActivity" else CloudSettingsActivity::class.java.name
+            assertEquals(target, next.component?.className)
+            assertEquals("a", next.getStringExtra(CloudRouter.ID))
+            assertFalse(next.getBooleanExtra("sdk_remote", false))
+            assertFalse(next.extras?.keySet().orEmpty().any { it !in setOf(CloudRouter.ID, "sdk_remote") })
+            host.openCardScreen { fail("A second tap must not open another player") }
+            assertNull(shadowOf(host).nextStartedActivity)
+        }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitBoth()
+        rule.runOnIdle {
+            var attempts = 0
+            rule.activity.openCardScreen { attempts++ }
+            assertEquals(1, attempts)
+        }
+    }
+
+    @Test
+    fun xmControlsRespectThePinnedVpn() {
+        if (!SdkEntry.enabled || CloudProvider.AVAILABLE) return
+        seedCameras()
+        awaitBoth()
+        rule.runOnIdle {
+            HomeVpn.settings(rule.activity).edit().putBoolean("b", true).apply()
+        }
+        rule.onNodeWithContentDescription("Действия с камерой «Балкон»").performClick()
+        rule.onNodeWithText("Управление камерой XM").performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.xm25_vpn)).assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(HomeVpn.selected(rule.activity, "b"))
+            assertNull(shadowOf(rule.activity).nextStartedActivity)
+        }
+        rule.onNodeWithText(rule.activity.getString(R.string.cancel)).performClick()
         awaitBoth()
     }
 }

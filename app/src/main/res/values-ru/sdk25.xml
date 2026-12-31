@@ -1,0 +1,22 @@
+<resources>
+    <string name="sdk25_channel">Канал %1$d</string>
+    <string name="sdk25_select">Сменить канал камеры</string>
+    <string name="sdk25_channel_note">Введите номер канала от 1 до 64. Выбирайте только известный канал. Камера с двумя объективами может передавать одно общее изображение. Текущий просмотр завершится.</string>
+    <string name="sdk25_switch">Переключить</string>
+    <string name="sdk25_wait">Сначала завершите текущую операцию или дождитесь остановки камеры.</string>
+    <string name="sdk25_pick_hint">Номер канала можно поменять после входа. Приложение запомнит порт и канал после получения видео.</string>
+    <string name="sdk25_position">Время в записи</string>
+    <string name="sdk25_jump">Перейти</string>
+    <string name="sdk25_speed">Скорость записи</string>
+    <string name="sdk25_slowest">Самая медленная</string>
+    <string name="sdk25_slow">Замедленная</string>
+    <string name="sdk25_normal">Обычная</string>
+    <string name="sdk25_fast">Ускоренная</string>
+    <string name="sdk25_fastest">Самая быстрая</string>
+    <string name="sdk25_unsupported">Камера не подтвердила команду воспроизведения.</string>
+    <string name="sdk25_adjust">Изменить параметры</string>
+    <string name="sdk25_arch_title">Архив за %1$s</string>
+    <string name="sdk25_prev_hour">Час назад</string>
+    <string name="sdk25_next_hour">Час вперёд</string>
+    <string name="sdk25_retry_video">Повторить просмотр</string>
+</resources>

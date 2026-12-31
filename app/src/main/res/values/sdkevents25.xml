@@ -1,0 +1,8 @@
+<resources>
+    <string name="sdk25e_channel">Channel %1$d</string>
+    <string name="sdk25e_scope">Archive search is available for events on channel %1$d. Connect to another channel to search its recordings.</string>
+    <string name="sdk25e_archive">Find SD recording</string>
+    <string name="sdk25e_confirm">Phone received the event at %1$s.\n\nChannel %2$d · camera clock %3$s.\n\nCheck the date and time before searching that hour. Adjust them if the camera clock differs from your phone. The search replaces the current video.</string>
+    <string name="sdk25e_search">Search</string>
+    <string name="sdk25e_adjust">Adjust time</string>
+</resources>

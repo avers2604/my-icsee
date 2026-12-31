@@ -10,6 +10,7 @@ import java.util.Locale
 
 /** Global queries are read-only. Object writes must carry the selected channel in the XM envelope. */
 internal enum class SdkSection(val key: String, val title: Int, val global: Boolean = false) {
+    SYSTEM(JsonConfig.SYSTEM_INFO, R.string.sdk25_system, true),
     CAPABILITIES(JsonConfig.SYSTEM_FUNCTION, R.string.sdk24_abilities, true),
     CHANNEL(JsonConfig.CHANNEL_SYSTEM_FUNCTION, R.string.sdk24_channel_abilities, true),
     LIGHT(JsonConfig.WHITE_LIGHT, R.string.diag_white_light),
@@ -18,6 +19,8 @@ internal enum class SdkSection(val key: String, val title: Int, val global: Bool
     MOTION(JsonConfig.DETECT_MOTIONDETECT, R.string.sdk24_motion),
     NIGHT(JsonConfig.CAMERA_PARAMEX, R.string.smart_field_day_night),
     IMAGE("AVEnc.VideoColor", R.string.diag_image),
+    ORIENTATION(JsonConfig.CAMERA_PARAM, R.string.sdk25_orientation),
+    STREAMS(JsonConfig.SIMPLIFY_ENCODE, R.string.sdk25_streams),
     RECORD(JsonConfig.RECORD, R.string.diag_record),
     SPEAKER(JsonConfig.CFG_DEV_HORN_VOLUME, R.string.diag_speaker),
     MIC("fVideo.InVolume", R.string.diag_mic),
@@ -59,7 +62,9 @@ internal class SdkSnapshot private constructor(
                 val body = envelope.get(name)
                 if (body !is JSONObject && body !is JSONArray) return null
                 // WifiRouteInfo may contain hardware addresses. Retain only the three status fields.
-                val safe = if (section == SdkSection.ROUTE) {
+                val safe = if (section == SdkSection.SYSTEM || section == SdkSection.STREAMS) {
+                    SdkDeviceDetails.sanitize(section, DiagnosticValues.channel(body) ?: return null)
+                } else if (section == SdkSection.ROUTE) {
                     if (body !is JSONObject) return null
                     JSONObject().apply {
                         val wifi = body.opt("WlanStatus") as? Boolean
@@ -98,6 +103,18 @@ internal class SdkSnapshot private constructor(
     fun fields(abilities: DvripAlarmAbilities?): List<SdkField> = buildList {
         val value = obj
         if (section.global) return@buildList
+        if (section == SdkSection.ORIENTATION && value != null) {
+            for ((key, title) in orientationFlags) {
+                val current = when (value.opt(key)) {
+                    "0x00000000" -> 0
+                    "0x00000001" -> 1
+                    else -> continue
+                }
+                add(SdkField(title, current, 0..1, writable = scoped) {
+                    JSONObject(value.toString()).put(key, if (it == 1) "0x00000001" else "0x00000000")
+                })
+            }
+        }
         if (section == SdkSection.LIGHT && value != null) {
             val mode = when (value.opt("WorkMode")) {
                 "Open" -> 1
@@ -183,6 +200,9 @@ internal class SdkSnapshot private constructor(
     fun observations(): List<Pair<Int, String>> = buildList {
         val obj = this@SdkSnapshot.obj
         when (section) {
+            SdkSection.SYSTEM, SdkSection.STREAMS -> {
+                if (obj != null) addAll(SdkDeviceDetails.rows(section, obj))
+            }
             SdkSection.CAPABILITIES -> {
                 for ((group, flags) in deviceFlags) {
                     val part = obj?.optJSONObject(group) ?: continue
@@ -201,6 +221,7 @@ internal class SdkSnapshot private constructor(
             SdkSection.STORAGE -> DiagnosticValues.storage(data)?.let {
                 add(R.string.diag_total to it.totalMb.toString())
                 add(R.string.diag_free to it.freeMb.toString())
+                add(R.string.diag_used to (it.totalMb - it.freeMb).toString())
             }
             SdkSection.ROUTE -> {
                 flag(obj?.opt("WlanStatus"))?.let { add(R.string.route22_wifi to it) }
@@ -238,6 +259,11 @@ internal class SdkSnapshot private constructor(
         else -> null
     }
 }
+
+private val orientationFlags = mapOf(
+    "PictureMirror" to R.string.sdk25_mirror,
+    "PictureFlip" to R.string.sdk25_flip,
+)
 
 private val deviceFlags = mapOf(
     "OtherFunction" to mapOf(
