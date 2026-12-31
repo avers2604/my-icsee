@@ -102,7 +102,7 @@ private fun CardState.Options(
     if (routeNotice) {
         AlertDialog(
             onDismissRequest = { routeNotice = false },
-            title = { Text(stringResource(R.string.xm25_controls)) },
+            title = { Text(stringResource(R.string.camera26_configure)) },
             text = { Text(stringResource(R.string.xm25_vpn)) },
             confirmButton = {
                 TextButton(onClick = { routeNotice = false; vpn() }, enabled = ready) {
@@ -167,8 +167,8 @@ private fun CardState.Options(
             }
             if (readable) {
                 action(if (pinned) R.string.home21_unpin else R.string.home21_pin, R.drawable.ic_pin21, act.pin)
-                if (DIRECT_XM_CARD) {
-                    action(R.string.xm25_controls, R.drawable.ic_settings) {
+                if (DIRECT_XM_CARD && lens == 0) {
+                    action(R.string.camera26_configure, R.drawable.ic_settings) {
                         if (HomeVpn.selected(context, record.id)) routeNotice = true else act.xmControls()
                     }
                 }

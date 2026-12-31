@@ -102,7 +102,9 @@ internal class ViewerTools(
         openArchive: (java.time.LocalDate?, Int?, Int?) -> Unit,
     ) {
         ui.light.setOnClickListener {
-            if (device()) host.present { DvripLightingDialog(host, host.camera).also { it.show() } }
+            if (device() && !host.cameraCommand(CameraCommand.LIGHT)) {
+                host.present { DvripLightingDialog(host, host.camera).also { it.show() } }
+            }
         }
         ui.ai.setOnClickListener {
             if (device()) host.present(mute = true) { TrackingSheet(host, host.camera, true).also { it.show() } }

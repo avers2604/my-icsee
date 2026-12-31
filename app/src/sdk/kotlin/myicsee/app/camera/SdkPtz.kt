@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.lib.EPTZCMD
@@ -56,14 +57,15 @@ internal class SdkPtz(
     private val device: String,
     private val channel: Int,
     private val live: () -> Boolean,
-) : AutoCloseable, PtzTouch.Motor {
+) : AutoCloseable, PtzTouch.VariableMotor {
     private val main = Handler(Looper.getMainLooper())
     private val motion = SdkMotion(device, channel)
     private val touch = PtzTouch(this)
     private val key = "sdk:$channel"
     private val calibration = PtzCalibration(host, cameraId)
     private val status = TextView(host)
-    private var speed = 2
+    private var speed = calibration.read("rate:$key")?.toIntOrNull()?.takeIf { it in 1..8 } ?: 2
+    override val speedLimit: Int get() = speed
     private var point = 1
     private var dialog: AlertDialog? = null
     private var pendingStop: PtzCtrlInfoBean? = null
@@ -71,6 +73,9 @@ internal class SdkPtz(
     private var generation = 0
     private var closed = false
     val stopping get() = motion.moving || pendingStop != null
+    private val surface = SdkPtzSurface(host) {
+        !closed && box.isShown && live() && !stopping
+    }
     private val opticalStop = Runnable { release() }
     private val stopDeadline = Runnable {
         if (pendingStop != null) {
@@ -79,18 +84,63 @@ internal class SdkPtz(
         }
     }
 
+    fun video(frame: FrameLayout?) {
+        if (closed) return
+        touch.attachVideo(null)
+        (surface.parent as? FrameLayout)?.removeView(surface)
+        if (frame == null) return
+        frame.addView(surface, MATCH_PARENT, MATCH_PARENT)
+        touch.attachVideo(surface)
+    }
+
+    private fun gestureArea() {
+        val options = host.resources.getStringArray(R.array.ptz26_region_choices)
+        val hint = TextView(host).apply { setText(host.getString(R.string.ptz26_hint, channel + 1)) }
+        val select = button(R.string.ptz26_area) { action ->
+            halt()
+            val inset = LiveLayout.dp(host, 20)
+            val title = TextView(host).apply {
+                setPadding(inset, inset, inset, inset / 2)
+                text = host.getString(R.string.ptz26_regions, channel + 1) + "\n\n" +
+                    host.getString(R.string.ptz26_region_help)
+            }
+            dialog = AlertDialog.Builder(host)
+                .setCustomTitle(title)
+                .setSingleChoiceItems(options, surface.region.ordinal) { d, index ->
+                    d.dismiss()
+                    if (!closed && box.isShown) {
+                        surface.region = PtzRegion.entries[index]
+                        hint.visible(surface.region != PtzRegion.OFF)
+                        action.text = host.getString(R.string.ptz26_area, options[index])
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        select.text = host.getString(R.string.ptz26_area, options[surface.region.ordinal])
+        box.addView(select, MATCH_PARENT, WRAP_CONTENT)
+        box.addView(hint, MATCH_PARENT, WRAP_CONTENT)
+    }
+
     fun show() {
         status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         status.text = host.getString(R.string.sdk24_ptz_help, channel + 1)
         box.addView(status)
         touch.install(box, mutableListOf())
+        gestureArea()
         box.addView(PtzShortRow(host).apply {
             bind(calibration, key, touch) { dialog = it }
         }, MATCH_PARENT, WRAP_CONTENT)
-        pair(button(R.string.sdk24_ptz_speed) {
+        pair(button(R.string.sdk24_ptz_speed) { action ->
             halt()
-            speed = speed % 8 + 1
-            it.text = host.getString(R.string.sdk24_ptz_speed, speed)
+            val options = (1..8).map { level -> host.getString(R.string.sdk24_ptz_speed, level) }.toTypedArray()
+            dialog = AlertDialog.Builder(host).setSingleChoiceItems(options, speed - 1) { d, index ->
+                d.dismiss()
+                if (!closed && box.isShown) {
+                    speed = index + 1
+                    calibration.remember("rate:$key", speed.toString())
+                    action.text = options[index]
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
         }.apply { text = host.getString(R.string.sdk24_ptz_speed, speed) },
             button(R.string.ptz20_axes) { halt(); dialog = calibration.edit(host, key) })
         pair(optical(R.string.sdk24_zoom_out, EPTZCMD.ZOOM_OUT), optical(R.string.sdk24_zoom_in, EPTZCMD.ZOOM_IN))
@@ -137,13 +187,16 @@ internal class SdkPtz(
         if (begin(code)) main.postDelayed(opticalStop, touch.duration.ms.toLong())
     }
 
-    override fun start(direction: Direction) = begin(
+    override fun start(direction: Direction) = start(direction, speed)
+
+    override fun start(direction: Direction, rate: Int) = begin(
         when (calibration.axes(key).apply(direction)) {
             Direction.UP -> EPTZCMD.TILT_UP
             Direction.DOWN -> EPTZCMD.TILT_DOWN
             Direction.RIGHT -> EPTZCMD.PAN_RIGHT
             Direction.LEFT -> EPTZCMD.PAN_LEFT
         },
+        rate.coerceIn(1, speed),
     )
 
     private fun canMove(): Boolean {
@@ -154,10 +207,10 @@ internal class SdkPtz(
         return true
     }
 
-    private fun begin(command: Int): Boolean {
+    private fun begin(command: Int, rate: Int = speed): Boolean {
         if (!canMove()) return false
         cancelPresets()
-        val message = motion.start(command, speed) ?: return false
+        val message = motion.start(command, rate) ?: return false
         status.setText(R.string.sdk24_ptz_move)
         send(message)
         return true
@@ -247,6 +300,7 @@ internal class SdkPtz(
     override fun close() {
         if (closed) return
         halt()
+        video(null)
         closed = true
         main.removeCallbacksAndMessages(null)
         touch.dispose()

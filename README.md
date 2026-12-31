@@ -22,6 +22,12 @@ Independent local-first Android client for home IP cameras. Not affiliated with 
 5. SD archive, events, profiles, scheduling.
 6. Optional remote access through user-controlled VPN; optional on-device AI and Android TV.
 
+## Android 0.2.0 beta 26
+
+[Один экран просмотра, первое подключение, поворот, архив и ИИ телефона](docs/ANDROID-BETA26.md)
+
+The Android preview uses one viewer and a single camera settings entry. It adds opt-in local access for verified camera actions, drag-to-pan controls, an hourly SD timeline with event markers, a short clip preview, additional camera settings and an optional on-device person-triggered light. Direct FunSDK operation still needs hardware acceptance. No cloud keys are included. Package `myicsee.app.preview.home`, version code 27.
+
 ## Android 0.2.0 beta 25
 
 [Прямой вход в управление XM, каналы, события и архив](docs/ANDROID-BETA25.md)

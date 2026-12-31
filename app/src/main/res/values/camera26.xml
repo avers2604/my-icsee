@@ -1,0 +1,33 @@
+<resources>
+    <string name="camera26_configure">Camera settings</string>
+    <string name="camera26_reuse">Remember access on this phone</string>
+    <string name="camera26_consent">Save this login for the camera. After video is confirmed, camera controls can use it without asking again on a direct network. Turn this off in connection settings.</string>
+    <string name="camera26_resume">Resume camera</string>
+    <string name="camera26_paused">Camera paused. The microphone and live session have been closed.</string>
+    <string name="camera26_talk">Tap Talk and confirm to start the microphone.</string>
+    <string name="camera26_connection">Connection and sign-in</string>
+    <string name="camera26_forget">Ask before the next connection</string>
+    <string name="camera26_verified">Direct controls · verified channel %1$d · port %2$d</string>
+    <string name="camera26_setup">Direct camera controls require confirmation.</string>
+    <string name="camera26_dual">Two video sources. For motor controls check the channel in camera settings.</string>
+    <string name="camera26_vpn">Direct controls unavailable on this route. The selected network is preserved.</string>
+    <string name="camera26_probe">Check video connection</string>
+    <string name="camera26_wait">Checking the video port without signing in…</string>
+    <string name="camera26_pass">Video port reachable in %1$d ms. Login and decoding have not been tested.</string>
+    <string name="camera26_failed">No reply from the video port. Check the camera address and network.</string>
+    <string name="camera26_offline">No route to the camera. Check Wi-Fi or the selected VPN.</string>
+    <string name="camera26_blind">Lens obstruction</string>
+    <string name="camera26_loss">Video signal loss</string>
+    <string name="camera26_overlay">Video overlays</string>
+    <string name="camera26_clock_stream">Time in recordings</string>
+    <string name="camera26_clock_preview">Time in preview</string>
+    <string name="camera26_name_stream">Channel name in recordings</string>
+    <string name="camera26_name_preview">Channel name in preview</string>
+    <string name="camera26_sensor_notice">This changes camera alarms. Actions and schedules will be preserved.</string>
+    <string name="camera26_overlay_notice">This changes camera overlays. Verify the result in live video and in a new recording.</string>
+    <string name="camera26_image">Image and light</string>
+    <string name="camera26_activity">Detection and alarms</string>
+    <string name="camera26_media">Recording and audio</string>
+    <string name="camera26_device">Device and network</string>
+    <string name="camera26_archive_channel">This event belongs to channel %1$d. Select that channel to find the recording.</string>
+</resources>

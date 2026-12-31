@@ -29,7 +29,7 @@ class Player21AndroidTest {
         try {
             val host = controller.get()
             val ui = LivePreviewUi(host)
-            ui.buildGrid(listOf(camera), 0, 1, false) { error("Unexpected camera selection") }
+            ui.buildGrid(listOf(camera), 0, false)
             host.setContentView(ui.layout)
             ui.presentRegion(FrameRegion.FULL, true)
             ui.panControls(true, true)

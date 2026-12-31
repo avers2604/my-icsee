@@ -1,0 +1,14 @@
+<resources>
+    <string name="ptz26_area">Жесты · %1$s</string>
+    <string name="ptz26_hint">Ведите пальцем по видео, чтобы повернуть камеру на канале %1$d. При непрерывном движении чем дальше, тем быстрее. Отпустите для остановки.</string>
+    <string name="ptz26_regions">Область жестов · канал %1$d</string>
+    <string name="ptz26_region_help">Если в кадре два объектива, выберите половину с поворотной камерой. Это ограничит область касаний. Для смены привода выберите нужный канал камеры.</string>
+    <string-array name="ptz26_region_choices">
+        <item>Весь кадр</item>
+        <item>Верхняя половина</item>
+        <item>Нижняя половина</item>
+        <item>Левая половина</item>
+        <item>Правая половина</item>
+        <item>Только кнопки</item>
+    </string-array>
+</resources>

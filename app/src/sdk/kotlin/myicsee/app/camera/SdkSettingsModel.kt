@@ -17,6 +17,9 @@ internal enum class SdkSection(val key: String, val title: Int, val global: Bool
     TRACK(JsonConfig.CFG_DETECT_TRACK, R.string.smart_field_tracking),
     PERSON(JsonConfig.DETECT_HUMAN_DETECTION, R.string.sdk24_rules),
     MOTION(JsonConfig.DETECT_MOTIONDETECT, R.string.sdk24_motion),
+    BLIND(JsonConfig.DETECT_BLINDDETECT, R.string.camera26_blind),
+    LOSS(JsonConfig.DETECT_LOSSDETECT, R.string.camera26_loss),
+    OVERLAYS(JsonConfig.CFG_WIDEOWIDGET, R.string.camera26_overlay),
     NIGHT(JsonConfig.CAMERA_PARAMEX, R.string.smart_field_day_night),
     IMAGE("AVEnc.VideoColor", R.string.diag_image),
     ORIENTATION(JsonConfig.CAMERA_PARAM, R.string.sdk25_orientation),
@@ -103,6 +106,22 @@ internal class SdkSnapshot private constructor(
     fun fields(abilities: DvripAlarmAbilities?): List<SdkField> = buildList {
         val value = obj
         if (section.global) return@buildList
+        if (value != null && (section == SdkSection.BLIND || section == SdkSection.LOSS)) {
+            // Reject ambiguous integer flags and retain all schedules, masks and alarm actions.
+            val enabled = value.opt("Enable") as? Boolean
+            if (enabled != null) add(SdkField(section.title, if (enabled) 1 else 0, 0..1, writable = scoped) {
+                JSONObject(value.toString()).put("Enable", it == 1)
+            })
+        }
+        if (section == SdkSection.OVERLAYS && value != null) {
+            for ((owner, field, title) in overlayFlags) {
+                val row = value.optJSONObject(owner) ?: continue
+                val enabled = row.opt(field) as? Boolean ?: continue
+                add(SdkField(title, if (enabled) 1 else 0, 0..1, writable = scoped) { target ->
+                    JSONObject(value.toString()).apply { getJSONObject(owner).put(field, target == 1) }
+                })
+            }
+        }
         if (section == SdkSection.ORIENTATION && value != null) {
             for ((key, title) in orientationFlags) {
                 val current = when (value.opt(key)) {
@@ -259,6 +278,13 @@ internal class SdkSnapshot private constructor(
         else -> null
     }
 }
+
+private val overlayFlags = listOf(
+    Triple("TimeTitleAttribute", "EncodeBlend", R.string.camera26_clock_stream),
+    Triple("TimeTitleAttribute", "PreviewBlend", R.string.camera26_clock_preview),
+    Triple("ChannelTitleAttribute", "EncodeBlend", R.string.camera26_name_stream),
+    Triple("ChannelTitleAttribute", "PreviewBlend", R.string.camera26_name_preview),
+)
 
 private val orientationFlags = mapOf(
     "PictureMirror" to R.string.sdk25_mirror,

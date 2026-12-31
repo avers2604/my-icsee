@@ -3,6 +3,7 @@ package myicsee.app.camera
 import android.app.Activity
 import android.app.AlertDialog
 import android.net.Network
+import android.os.PowerManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -26,6 +27,8 @@ internal class VisionTarget(
 ) {
     private val single = lens == 0 && !frame.region.split && !camera.hasSecondLens()
 
+    fun supportsLight() = single
+
     fun supportsPan() = single && camera.hasOnvif()
 
     fun current(): Boolean =
@@ -41,6 +44,7 @@ internal class VisionOptions(
     val zone: PtzZoneRequest? = null,
     val photo: Boolean = false,
     val economy: Boolean = false,
+    val light: Boolean = false,
 ) {
     init {
         require(!follow || zone == null)
@@ -80,7 +84,12 @@ internal class PhoneVision(
         val target = VisionTarget(camera, lens, frame, clock, network)
         val alerts = check(R.string.vision22_notify)
         val photo = check(R.string.vision22_crop)
-        val economy = check(R.string.vision22_eco)
+        val economy = check(R.string.vision22_eco).apply {
+            isChecked = host.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+        }
+        val light = check(R.string.vision26_light)
+        val lightHint = text(R.string.vision26_light_hint).apply { visible(false) }
+        light.setOnCheckedChangeListener { _, on -> lightHint.visible(on) }
         val follow = check(R.string.vision_follow)
         val offer = check(R.string.ptz20_hint_enable)
         val once = check(R.string.ptz20_auto_enable)
@@ -116,6 +125,10 @@ internal class PhoneVision(
                 setPadding(pad, 0, pad, 0)
                 addView(text(R.string.vision_info))
                 addNotificationChoice(this, alerts, photo)
+                if (target.supportsLight()) {
+                    addView(light)
+                    addView(lightHint)
+                }
                 addView(economy)
                 addView(text(R.string.vision22_eco_hint))
                 if (target.supportsPan()) addView(follow) else addView(text(R.string.vision_no_motor))
@@ -147,6 +160,7 @@ internal class PhoneVision(
                             zone,
                             photo = alerts.isChecked && photo.isChecked,
                             economy = economy.isChecked,
+                            light = light.isChecked && target.supportsLight(),
                         ),
                     )
                 }.show()

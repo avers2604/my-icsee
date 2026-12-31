@@ -45,6 +45,18 @@ class Access23AndroidTest {
     }
 
     @Test
+    fun videoShortcutCannotInheritPermissionToReplaceAnOperatorLogin() {
+        val camera = makeCamera()
+        val fields = ControlFields(context, camera, "operator23", "separate23")
+        var accepted = true
+        fields.useSeparateConsent { accepted = false }
+        assertTrue(accepted)
+        assertTrue(fields.getChildAt(2).performClick())
+        assertFalse(accepted)
+        assertFalse(fields.remember())
+    }
+
+    @Test
     fun guestAndIdenticalVideoLoginsHaveNoShortcut() {
         for (camera in listOf(makeCamera(), makeCamera(true))) {
             val fields = ControlFields(context, camera, camera)

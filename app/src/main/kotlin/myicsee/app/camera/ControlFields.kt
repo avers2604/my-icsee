@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import myicsee.app.R
 
 private const val FIELD_LENGTH = 128
@@ -160,6 +161,14 @@ internal class ControlFields(
     fun password(): String = secret.text.toString()
 
     fun remember(): Boolean = remember.isChecked
+
+    /** The integrated sign-in screen has a single, more specific opt-in. */
+    fun useSeparateConsent(onEdit: () -> Unit) {
+        remember.isChecked = false
+        remember.visibility = View.GONE
+        login.doAfterTextChanged { onEdit() }
+        secret.doAfterTextChanged { onEdit() }
+    }
 
     fun clear() {
         login.setText("")

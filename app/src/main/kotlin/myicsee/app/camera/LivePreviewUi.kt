@@ -23,10 +23,8 @@ private const val SPACING_DIVISOR = 3
 private const val OUTER_DP = 12
 private const val SIDE_DP = 48
 private const val NAME_SP = 18f
-private const val DENSE_GRID = 4
 private const val REVEAL_MS = 150L
 private const val GRID_WEIGHT = 3f
-private val MODES = listOf(1, 2, DENSE_GRID)
 
 private fun Activity.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -82,6 +80,7 @@ internal class LivePreviewUi(
     val events = Button(host)
     val zones = Button(host)
     val settings = Button(host)
+    val configuration = Button(host)
     val pip =
         if (host.packageManager.hasSystemFeature(
                 PackageManager.FEATURE_PICTURE_IN_PICTURE,
@@ -93,7 +92,6 @@ internal class LivePreviewUi(
         }
     val prev = Button(host)
     val next = Button(host)
-    val modes = MODES.associateWith { Button(host) }
     private val grid = host.column()
     private val gridControls = host.column()
     val more = Button(host)
@@ -128,7 +126,7 @@ internal class LivePreviewUi(
         addRecovery()
         addLensControls()
         addActions()
-        addModes()
+        addNavigation()
         layout.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val extra = if (host.isInPictureInPictureMode || focused) 0 else pad
@@ -233,6 +231,10 @@ internal class LivePreviewUi(
         PlayerControls.tile(actions.replay, R.drawable.ic_player21_replay, R.string.replay_title)
         actions.replay.tooltipText = host.getString(R.string.player21_replay_hint)
         PlayerControls.tile(actions.zoom, R.drawable.ic_search, R.string.zoom_live)
+        if (SdkEntry.enabled && !CloudProvider.AVAILABLE) {
+            controlPanel.addView(configuration)
+            PlayerControls.tile(configuration, R.drawable.ic_settings, R.string.camera26_configure)
+        }
         controlPanel.addView(more)
         PlayerControls.tile(more, R.drawable.ic_more, R.string.player21_advanced)
         controlPanel.addView(moreHint)
@@ -260,7 +262,7 @@ internal class LivePreviewUi(
         advanced.addView(actions.options)
         PlayerControls.tile(actions.options, R.drawable.ic_events, R.string.view_options)
         advanced.addView(settings)
-        PlayerControls.tile(settings, R.drawable.ic_settings, R.string.player_settings)
+        PlayerControls.tile(settings, R.drawable.ic_settings, R.string.diag_title)
         actions.attachStats(advanced)
     }
 
@@ -288,16 +290,8 @@ internal class LivePreviewUi(
         return true
     }
 
-    private fun addModes() {
+    private fun addNavigation() {
         advanced.addView(gridControls)
-        PlayerControls.heading(gridControls, R.string.player_modes)
-        val row = LinearLayout(host)
-        gridControls.addView(row)
-        modes.forEach { (mode, b) ->
-            b.text = host.getString(R.string.camera_grid_mode, mode)
-            row.fillWidth(b)
-            PlayerControls.tile(b, 0, 0)
-        }
         gridControls.addPair(prev, next)
         PlayerControls.tile(prev, 0, R.string.camera_grid_prev)
         PlayerControls.tile(next, 0, R.string.camera_grid_next)
@@ -315,7 +309,6 @@ internal class LivePreviewUi(
 
     fun arrange(
         config: Configuration,
-        mode: Int,
         dual: Boolean,
     ) {
         val wide =
@@ -325,8 +318,8 @@ internal class LivePreviewUi(
             ) &&
                 !host.isInPictureInPictureMode
         body.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        body.single(mode == 1)
-        val weight = if (dual || mode == DENSE_GRID) GRID_WEIGHT else 2f
+        body.single(true)
+        val weight = if (dual) GRID_WEIGHT else 2f
         grid.layoutParams =
             if (wide) {
                 LayoutParams(
@@ -383,11 +376,9 @@ internal class LivePreviewUi(
     fun buildGrid(
         cameras: List<CameraProfile>,
         selected: Int,
-        mode: Int,
         dual: Boolean,
-        choose: (Int) -> Unit,
     ) {
-        arrange(host.resources.configuration, mode, dual)
+        arrange(host.resources.configuration, dual)
         expandActions(false)
         scroll.scrollTo(0, 0)
         gridControls.visible(cameras.size > 1)
@@ -395,16 +386,12 @@ internal class LivePreviewUi(
         second = null
         secondStatus = null
         val camera = cameras[selected]
-        lensToggle.visible(mode == 1)
+        lensToggle.visible(true)
         lensToggle.setText(if (dual) R.string.single_lens else R.string.dual_lens)
         name.text = camera.name
-        modes.forEach { (value, b) ->
-            b.isSelected = mode == value
-            b.isEnabled = mode != value
-        }
-        prev.isEnabled = CameraGridPolicy.pageTarget(cameras.size, selected, mode, -1) >= 0
-        next.isEnabled = CameraGridPolicy.pageTarget(cameras.size, selected, mode, 1) >= 0
-        pip?.visible(mode == 1 && !dual)
+        prev.isEnabled = selected > 0
+        next.isEnabled = selected < cameras.lastIndex
+        pip?.visible(!dual)
         pip?.isEnabled = false
         first = CameraVideoFrame(host)
         if (dual) {
@@ -416,50 +403,12 @@ internal class LivePreviewUi(
             }.also { grid.addView(it) }
             second = CameraVideoFrame(host).also { grid.fillHeight(it) }
         } else {
-            addTiles(cameras, selected, mode, choose)
+            grid.fillHeight(first)
         }
         first.visionStop = visionStop
         second?.visionStop = visionStop
         body.bindFrames(first, second)
         showRetry(false)
-    }
-
-    private fun addTiles(
-        cameras: List<CameraProfile>,
-        selected: Int,
-        mode: Int,
-        choose: (Int) -> Unit,
-    ) {
-        val cols = if (mode == 1) 1 else 2
-        val gap = if (mode == 1) 0 else (pad / SPACING_DIVISOR).coerceAtLeast(1)
-        repeat(mode / cols) { r ->
-            val row = LinearLayout(host)
-            grid.fillHeight(row)
-            repeat(cols) { c ->
-                val index = CameraGridPolicy.cell(cameras.size, selected, mode, r * cols + c)
-                val tile = host.column()
-                tile.setBackgroundColor(0xff131d2a.toInt())
-                row.addView(tile, LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(gap, gap, gap, gap) })
-                when {
-                    index == selected -> tile.fillHeight(first)
-                    index >= 0 -> {
-                        val button = Button(host)
-                        button.text = host.getString(R.string.camera_grid_inactive, cameras[index].name)
-                        tile.addView(button, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-                        PlayerControls.tile(button, 0, 0)
-                        button.setOnClickListener { choose(index) }
-                    }
-                    else ->
-                        tile.addView(
-                            TextView(host).apply {
-                                setText(R.string.camera_grid_empty)
-                                gravity = Gravity.CENTER
-                            },
-                            LayoutParams(MATCH_PARENT, MATCH_PARENT),
-                        )
-                }
-            }
-        }
     }
 }
 
@@ -515,6 +464,7 @@ internal fun LivePreviewUi.deviceControls(
     dual: Boolean,
 ) {
     lensHint.visible(!device)
+    configuration.isEnabled = device
     light.isEnabled = device
     ai.isEnabled = device
     talk.isEnabled = device

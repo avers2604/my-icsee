@@ -8,6 +8,42 @@ import android.net.Network
 internal object SdkEntry {
     const val enabled = true
     const val REMOTE = "sdk_remote"
+    const val COMMAND = "camera_command"
+
+    fun dispatch(host: Activity, camera: CameraProfile, lens: Int, command: CameraCommand, cue: ArchiveCue? = null): Boolean {
+        if (CloudProvider.AVAILABLE || HomeVpn.selected(host, camera.id)) return false
+        val recent = SdkRecent.read(host, camera.id)
+        if (cue != null && (command != CameraCommand.ARCHIVE || cue.channel != recent.channel)) return false
+        val route = direct(host, camera)
+        val allowed = SdkAccess.allowed(host, camera.id, recent, route)
+        if (!SdkAccess.route(command, lens, camera.hasSecondLens(), route != null, allowed)) return false
+        host.startActivity(
+            Intent(host, SdkCameraActivity::class.java)
+                .putExtra(CloudRouter.ID, camera.id)
+                .putExtra(COMMAND, command.name)
+                .apply {
+                    if (cue != null) {
+                        putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_CHANNEL, cue.channel)
+                        putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_DAY, cue.at.toLocalDate().toEpochDay())
+                        putExtra(EventArchiveLink.SECOND_OF_DAY, cue.at.toLocalTime().toSecondOfDay())
+                    }
+                },
+        )
+        return true
+    }
+
+    fun dispatch(host: Activity, id: String, lens: Int, command: CameraCommand): Boolean =
+        CameraVault(host).read(id)?.let { dispatch(host, it, lens, command) } ?: false
+
+    fun summary(host: Activity, camera: CameraProfile): String {
+        val route = direct(host, camera) ?: return host.getString(myicsee.app.R.string.camera26_vpn)
+        val recent = SdkRecent.read(host, camera.id)
+        return when {
+            !SdkAccess.allowed(host, camera.id, recent, route) -> host.getString(myicsee.app.R.string.camera26_setup)
+            camera.hasSecondLens() -> host.getString(myicsee.app.R.string.camera26_dual)
+            else -> host.getString(myicsee.app.R.string.camera26_verified, recent.channel + 1, recent.port)
+        }
+    }
 
     fun open(host: Activity, id: String, remote: Boolean = false) {
         if (remote && !CloudProvider.AVAILABLE) return

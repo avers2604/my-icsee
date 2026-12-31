@@ -47,8 +47,11 @@ internal class SdkSettings(
         if (!active || next != null) return
         box.removeAllViews()
         note(host.getString(R.string.sdk24_cfg_note, channel + 1))
-        SdkSection.entries.forEach { section ->
-            button(host.getString(section.title)) { read(section) }
+        settingsGroups.forEach { (title, items) ->
+            PlayerControls.heading(box, title)
+            items.forEach { section ->
+                button(host.getString(section.title)) { read(section) }
+            }
         }
     }
 
@@ -63,10 +66,16 @@ internal class SdkSettings(
 
     private fun button(label: String, click: () -> Unit) {
         box.addView(Button(host).apply {
-            isAllCaps = false
+            PlayerControls.tile(this, 0, 0)
             text = label
             setOnClickListener { if (active && next == null && prompt?.isShowing != true) click() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = LiveLayout.dp(host, 5)
+        })
+    }
+
+    fun openLight() {
+        if (active && connected() && !busy) read(SdkSection.LIGHT)
     }
 
     private fun read(section: SdkSection) {
@@ -174,7 +183,11 @@ internal class SdkSettings(
 
     private fun confirm(section: SdkSection, field: SdkField, target: Int) {
         if (!active) return
-        val warning = if (section == SdkSection.ORIENTATION) {
+        val warning = if (section == SdkSection.BLIND || section == SdkSection.LOSS) {
+            "\n" + host.getString(R.string.camera26_sensor_notice)
+        } else if (section == SdkSection.OVERLAYS) {
+            "\n" + host.getString(R.string.camera26_overlay_notice)
+        } else if (section == SdkSection.ORIENTATION) {
             "\n" + host.getString(R.string.sdk25_orientation_warning)
         } else if (field.timed()) {
             "\n" + host.getString(R.string.sdk24_schedule_warning)
@@ -323,3 +336,10 @@ internal class SdkSettings(
             bytes?.takeIf { it.size in 2..SdkSnapshot.MAX_BYTES }?.toString(Charsets.UTF_8)?.trimEnd('\u0000', '\n', '\r')
     }
 }
+
+internal val settingsGroups = listOf(
+    R.string.camera26_image to listOf(SdkSection.LIGHT, SdkSection.NIGHT, SdkSection.IMAGE, SdkSection.ORIENTATION, SdkSection.OVERLAYS),
+    R.string.camera26_activity to listOf(SdkSection.PERSON, SdkSection.TRACK, SdkSection.MOTION, SdkSection.BLIND, SdkSection.LOSS),
+    R.string.camera26_media to listOf(SdkSection.RECORD, SdkSection.STORAGE, SdkSection.STREAMS, SdkSection.SPEAKER, SdkSection.MIC, SdkSection.MIC_ALT),
+    R.string.camera26_device to listOf(SdkSection.SYSTEM, SdkSection.CAPABILITIES, SdkSection.CHANNEL, SdkSection.ROUTE, SdkSection.NETWORK),
+)

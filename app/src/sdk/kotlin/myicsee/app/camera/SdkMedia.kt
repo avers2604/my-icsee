@@ -55,6 +55,18 @@ internal class SdkMedia(
     private var lastSeek = 0
     private var speed = 0
     private var lastSearch: LocalDateTime? = null
+    val archiveCursor get() = playing?.from ?: lastSearch
+    private var pending: SdkMediaRange? = null
+    private var preview = false
+    private var timeline: SdkArchiveTimeline? = null
+    private val selector = FrameLayout(host)
+    private val previewLimit = Runnable {
+        if (!closed && preview && playing != null) {
+            reset()
+            status.text = archiveEndLabel()
+            render()
+        }
+    }
     val busy get() = files.recording || files.downloading || files.finishing || files.takingPhoto || talking
     private lateinit var position: Button
     private lateinit var playbackSpeed: Button
@@ -89,19 +101,24 @@ internal class SdkMedia(
         }
     }
 
-    fun show() {
+    fun show(archiveOnly: Boolean = false, cursor: LocalDateTime? = null) {
         check(!closed && !::quality.isInitialized)
         val gap = LiveLayout.dp(host, 8)
         status.setPadding(gap, gap, gap, gap)
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         box.addView(status, MATCH_PARENT, WRAP_CONTENT)
         row {
+            previous = action(R.string.sdk25_prev_hour) { shift(-1) }
+            following = action(R.string.sdk25_next_hour) { shift(1) }
+        }
+        row {
             quality = action(R.string.sdk24m_main) {
                 if (player is MonitorManager) extra = !extra
                 startLive()
             }
-            lens = action(R.string.sdk24m_frame) { chooseLayout() }
+            history = action(R.string.sdk24m_history) { openArchive() }
         }
+        box.addView(selector, MATCH_PARENT, WRAP_CONTENT)
         row {
             sound = action(R.string.quick_listen) {
                 val current = player ?: return@action
@@ -121,7 +138,7 @@ internal class SdkMedia(
             }
         }
         row {
-            history = action(R.string.sdk24m_history) { date() }
+            lens = action(R.string.sdk24m_frame) { chooseLayout() }
             toggle = action(R.string.sdk24m_pause) {
                 val current = player ?: return@action
                 if (paused) current.rePlay() else current.pausePlay()
@@ -134,15 +151,15 @@ internal class SdkMedia(
             playbackSpeed = action(R.string.sdk25_speed) { chooseSpeed() }
         }
         row {
-            previous = action(R.string.sdk25_prev_hour) { shift(-1) }
-            following = action(R.string.sdk25_next_hour) { shift(1) }
-        }
-        row {
             download = action(R.string.sdk24m_download) {
                 if (files.downloading) files.cancelDownload() else confirmDownload()
             }
         }
-        startLive()
+        when {
+            archiveOnly && cursor != null -> find(cursor)
+            archiveOnly -> openArchive()
+            else -> startLive()
+        }
     }
 
     private fun row(build: LinearLayout.() -> Unit) {
@@ -171,9 +188,9 @@ internal class SdkMedia(
         if (closed) return
         val live = player is MonitorManager
         val idle = !files.recording && !talking && !files.downloading
-        quality.isEnabled = idle
+        quality.isEnabled = !busy
         quality.setText(when {
-            player == null -> R.string.sdk25_retry_video
+            player == null && lastSearch == null -> R.string.sdk25_retry_video
             !live -> R.string.sdk24m_live
             extra -> R.string.sdk24m_main
             else -> R.string.sdk24m_extra
@@ -185,8 +202,8 @@ internal class SdkMedia(
         talk.isEnabled = talking || (live && ready && !files.recording)
         talk.setText(if (talking) R.string.sdk24m_stop_talk else R.string.quick_talk)
         talk.isSelected = talking
-        photo.isEnabled = ready && !files.takingPhoto
-        record.isEnabled = files.recording || (ready && !paused && !files.finishing && idle)
+        photo.isEnabled = !preview && ready && !files.takingPhoto
+        record.isEnabled = files.recording || (!preview && ready && !paused && !files.finishing && idle)
         record.isSelected = files.recording
         record.setText(when {
             files.recording -> R.string.capture_stop
@@ -194,12 +211,14 @@ internal class SdkMedia(
             live -> R.string.capture_video
             else -> R.string.sdk24m_clip
         })
-        history.isEnabled = idle && search == null
-        toggle.visibility = if (live || !ready) View.GONE else View.VISIBLE
+        history.isEnabled = !busy && search == null
+        history.setText(if (lastSearch == null) R.string.sdk24m_history else R.string.sdk26a_clock)
+        timeline?.allow(!busy && search == null && (playing == null || ready))
+        toggle.visibility = if (live || !ready || preview) View.GONE else View.VISIBLE
         toggle.isEnabled = ready && idle
         toggle.setText(if (paused) R.string.sdk24m_resume else R.string.sdk24m_pause)
         val archive = playing
-        val showTools = archive != null && ready && !live
+        val showTools = archive != null && ready && !live && !preview
         listOf(position, playbackSpeed).forEach {
             it.visibility = if (showTools) View.VISIBLE else View.GONE
             it.isEnabled = SdkPlayback.canMove(ready, paused, busy, showTools)
@@ -209,7 +228,7 @@ internal class SdkMedia(
             it.visibility = if (lastSearch != null && !live) View.VISIBLE else View.GONE
             it.isEnabled = !busy && search == null
         }
-        download.visibility = if (playing == null || !ready) View.GONE else View.VISIBLE
+        download.visibility = if (playing == null || !ready || preview) View.GONE else View.VISIBLE
         download.isEnabled = files.downloading || (ready && idle && !files.finishing)
         download.setText(if (files.downloading) R.string.sdk24m_cancel_download else R.string.sdk24m_download)
         if (ready) status.text = when {
@@ -217,7 +236,11 @@ internal class SdkMedia(
             talking -> host.getString(R.string.sdk24m_mic)
             files.recording -> host.getString(R.string.sdk24m_recording)
             live -> host.getString(if (extra) R.string.sdk24m_running_extra else R.string.sdk24m_running_main)
-            else -> playing?.label()
+            preview -> host.getString(R.string.sdk26a_previewing, playing?.label())
+            else -> playing?.let { clip ->
+                val date = clip.from.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.ROOT))
+                "$date · ${clip.label()}"
+            }
         }
     }
 
@@ -235,7 +258,20 @@ internal class SdkMedia(
         manager.saveImageToSysAlbum(false)
     }
 
+    private fun archiveEndLabel(): String {
+        val label = host.getString(R.string.sdk24m_end)
+        val day = lastSearch?.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.ROOT))
+        return if (day == null) label else "$day · $label"
+    }
+
+    private fun clearTimeline() {
+        timeline?.close()
+        timeline = null
+        selector.removeAllViews()
+    }
+
     private fun startLive() {
+        clearTimeline()
         lastSearch = null
         begin(R.string.sdk24m_loading)
         runCatching {
@@ -425,9 +461,16 @@ internal class SdkMedia(
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    fun openArchive() {
+        if (!active() || !::history.isInitialized || busy || search != null) return notice(R.string.sdk25_wait)
+        if (lastSearch == null) {
+            find(LocalDateTime.now().withMinute(0).withSecond(0).withNano(0))
+        } else date()
+    }
+
     fun searchEvent(at: LocalDateTime) {
         if (!active() || !::history.isInitialized || busy) return notice(R.string.sdk25_wait)
-        find(at.withSecond(0).withNano(0))
+        find(at.withNano(0))
     }
 
     private fun shift(amount: Long) {
@@ -449,8 +492,12 @@ internal class SdkMedia(
         }, today.year, today.monthValue - 1, today.dayOfMonth).apply { show() }
     }
 
-    private fun find(at: LocalDateTime) {
+    private fun find(at: LocalDateTime, resume: SdkMediaRange? = null, short: Boolean = false) {
+        if (!active() || busy || search != null) return
+        clearTimeline()
         begin(R.string.sdk24m_search)
+        pending = resume
+        preview = short
         lastSearch = at
         search = at
         runCatching {
@@ -473,26 +520,52 @@ internal class SdkMedia(
         val at = search ?: return
         search = null
         main.removeCallbacks(deadline)
+        val first = at.withMinute(0).withSecond(0).withNano(0)
         val clips = snapshots.ifEmpty {
-            SdkMediaRange.withinHour(archive.fileDataList.orEmpty(), channel, at)
+            SdkMediaRange.withinHour(archive.fileDataList.orEmpty(), channel, first)
         }
+        val model = SdkArchiveHour(at, clips)
         val hour = at.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:00", java.util.Locale.ROOT))
         val title = host.getString(R.string.sdk25_arch_title, hour)
-        status.text = title + " · " + host.getString(if (clips.isEmpty()) R.string.sdk24m_empty else R.string.sdk24m_pick)
-        render()
-        if (!active() || clips.isEmpty()) return
-        dialog = AlertDialog.Builder(host).setTitle(title)
-            .setItems(clips.map { it.label() }.toTypedArray()) { _, index ->
-                if (active() && player === archive) {
-                    val clip = clips[index]
-                    status.setText(R.string.sdk24m_loading)
-                    playing = clip
-                    main.postDelayed(deadline, 25_000)
-                    runCatching {
-                        check(archive.startPlay(SdkMediaRange.at(clip.from), SdkMediaRange.at(clip.to)) >= 0)
-                    }.onFailure { fail() }
+        status.text = if (clips.isEmpty()) title + " · " + host.getString(R.string.sdk24m_empty) else title
+        val requested = pending
+        pending = null
+        val short = preview
+        preview = false
+        if (!active()) return
+        // Keep the entire hour, including material before the search minute, available for scrubbing.
+        val controls = SdkArchiveTimeline(host, channel, model) { target, quick ->
+            if (active() && !busy && search == null) {
+                if (player === archive && playing == null) play(archive, target, quick)
+                else find(target.from, target, quick)
+            }
+        }
+        timeline = controls
+        selector.addView(controls.panel, MATCH_PARENT, WRAP_CONTENT)
+        selector.post {
+            if (timeline === controls && active()) {
+                (box.parent as? View)?.let { parent ->
+                    (parent.parent as? android.widget.ScrollView)?.scrollTo(0, 0)
                 }
-            }.setNegativeButton(R.string.cancel, null).show()
+            }
+        }
+        render()
+        if (requested != null) {
+            if (model.stillAvailable(requested)) play(archive, requested, short)
+            else notice(R.string.sdk26a_missing)
+        }
+    }
+
+    private fun play(archive: DevRecordManager, clip: SdkMediaRange, short: Boolean) {
+        if (!active() || player !== archive || playing != null || busy) return
+        status.setText(R.string.sdk24m_loading)
+        preview = short
+        playing = clip
+        main.postDelayed(deadline, 25_000)
+        render()
+        runCatching {
+            check(archive.startPlay(SdkMediaRange.at(clip.from), SdkMediaRange.at(clip.to)) >= 0)
+        }.onFailure { fail() }
     }
 
     private inner class Listener(private val id: Int) : MediaManager.OnRecordManagerListener {
@@ -505,14 +578,18 @@ internal class SdkMedia(
             // The SDK may recycle response objects. Copy only channel-checked timestamps.
             val at = search ?: return
             val ranges = runCatching {
-                SdkMediaRange.withinHour(data as? List<*> ?: emptyList<Any>(), channel, at)
+                val first = at.withMinute(0).withSecond(0).withNano(0)
+                SdkMediaRange.withinHour(data as? List<*> ?: emptyList<Any>(), channel, first)
             }.getOrDefault(emptyList())
             dispatch { results(ranges) }
         }
         override fun deleteVideoResult(deviceId: String?, success: Boolean, code: Int) = Unit
         override fun onVideoBufferEnd(attribute: PlayerAttribute<*>?, details: MsgContent?) = dispatch {
             if (search == null && (player is MonitorManager || playing != null)) {
-                if (!ready) mute()
+                if (!ready) {
+                    mute()
+                    if (preview) main.postDelayed(previewLimit, 10_000)
+                }
                 ready = true
                 if (!verified && hasLiveVideo) {
                     verified = true
@@ -547,7 +624,7 @@ internal class SdkMedia(
                 PlayerAttribute.EE_STATE_FORBID_4G_REMOTE_VIDEO -> fail()
                 PlayerAttribute.E_STATE_PLAY_COMPLETED -> {
                     reset()
-                    status.setText(R.string.sdk24m_end)
+                    status.text = archiveEndLabel()
                     render()
                 }
             }
@@ -569,13 +646,14 @@ internal class SdkMedia(
 
     fun leavePanel() {
         if (closed || !::quality.isInitialized) return
+        timeline?.dismiss()
         stopTalk()
         runCatching { dialog?.dismiss() }
         dialog = null
         files.stop()
         files.cancelDownload()
         if (!muted) mute()
-        if (search != null) {
+        if (search != null || preview) {
             reset()
             status.setText(R.string.sdk24m_cancelled)
         }
@@ -585,6 +663,10 @@ internal class SdkMedia(
     private fun reset() {
         if (hasLiveVideo) liveLost()
         session++
+        pending = null
+        preview = false
+        main.removeCallbacks(previewLimit)
+        timeline?.dismiss()
         main.removeCallbacks(deadline)
         stopTalk()
         runCatching { dialog?.dismiss() }
@@ -614,6 +696,7 @@ internal class SdkMedia(
     override fun close() {
         if (closed) return
         closed = true
+        clearTimeline()
         reset()
         main.removeCallbacksAndMessages(null)
     }

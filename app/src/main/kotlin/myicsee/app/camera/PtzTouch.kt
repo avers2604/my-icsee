@@ -31,6 +31,17 @@ internal class PtzTouch(
         fun step(direction: Direction) = Unit
     }
 
+    interface VariableMotor : Motor {
+        val speedLimit: Int
+        fun start(direction: Direction, rate: Int): Boolean
+    }
+
+    interface SwipeSurface {
+        fun accepts(x: Float, y: Float): Boolean
+        fun cue(x: Float, y: Float, endX: Float, endY: Float)
+        fun resetCue()
+    }
+
     private val arrows = mutableMapOf<Direction, Button>()
     private val main = Handler(Looper.getMainLooper())
     private val end = Runnable { release() }
@@ -43,6 +54,7 @@ internal class PtzTouch(
     private var originY = 0f
     private var selected: Button? = null
     private var switchingTo: Direction? = null
+    private var rate = 0
     private var changeAt = 0L
     private var expires = 0L
 
@@ -129,7 +141,12 @@ internal class PtzTouch(
         limit: Long = if (shortHold) duration.ms.toLong() else HOLD_MS,
     ) {
         val button = arrows[direction]
-        if (button == null || !button.isEnabled || !motor.start(direction)) {
+        if (button == null || !button.isEnabled) {
+            clear()
+            return
+        }
+        val started = if (rate > 0 && motor is VariableMotor) motor.start(direction, rate) else motor.start(direction)
+        if (!started) {
             clear()
             return
         }
@@ -153,6 +170,7 @@ internal class PtzTouch(
             return false
         }
         when {
+            event.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> release()
             event.actionMasked == MotionEvent.ACTION_DOWN && owner == null -> begin(v, event)
             event.actionMasked != MotionEvent.ACTION_MOVE || owner !== v -> release()
             event.pointerCount != 1 || event.getPointerId(0) != pointer -> release()
@@ -165,7 +183,11 @@ internal class PtzTouch(
     private fun inFrame(
         frame: View,
         event: MotionEvent,
-    ): Boolean = event.x in 0f..<frame.width.toFloat() && event.y in 0f..<frame.height.toFloat()
+    ): Boolean = if (frame is SwipeSurface) {
+        frame.accepts(event.x, event.y)
+    } else {
+        event.x in 0f..<frame.width.toFloat() && event.y in 0f..<frame.height.toFloat()
+    }
 
     private fun begin(
         v: View,
@@ -179,6 +201,7 @@ internal class PtzTouch(
         originY = event.y
         v.parent?.requestDisallowInterceptTouchEvent(true)
         if (v !== video) move(v.tag as Direction)
+        else (v as? SwipeSurface)?.cue(originX, originY, originX, originY)
     }
 
     private fun drag(
@@ -192,8 +215,14 @@ internal class PtzTouch(
             } else {
                 PtzSectors.dial(v, event.x, event.y, old)
             }
+        (v as? SwipeSurface)?.cue(originX, originY, event.x, event.y)
+        val requested = if (v === video && motor is VariableMotor && !shortHold && next != null) {
+            val distance = maxOf(kotlin.math.abs(event.x - originX), kotlin.math.abs(event.y - originY))
+            PtzDrag.rate(distance / v.resources.displayMetrics.density, motor.speedLimit, rate)
+        } else 0
+        if (next == old && requested == rate) return
+        rate = requested
         when {
-            next == old -> Unit
             next == null || arrows[next]?.isEnabled != true -> release()
             old == null -> move(next)
             shortHold -> release()
@@ -237,6 +266,8 @@ internal class PtzTouch(
         main.removeCallbacks(end)
         unselect()
         owner?.parent?.requestDisallowInterceptTouchEvent(false)
+        (owner as? SwipeSurface)?.resetCue()
+        rate = 0
         owner = null
         pointer = -1
         switchingTo = null

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sdk26a_clock">Date and time</string>
+    <string name="sdk26a_time">Selected %1$s</string>
+    <string name="sdk26a_gap">%1$s · No recording</string>
+    <string name="sdk26a_preview">Preview · 10 s</string>
+    <string name="sdk26a_play">Play from here</string>
+    <string name="sdk26a_segments">Recordings · %1$d</string>
+    <string name="sdk26a_events">Events · %1$d</string>
+    <string name="sdk26a_desc">One hour of recordings in camera time</string>
+    <string name="sdk26a_legend">Bars show SD recordings. Markers use the time your phone received each event. Camera time may differ.</string>
+    <string name="sdk26a_missing">Recording changed. Select a time again.</string>
+    <string name="sdk26a_marker">%1$s · %2$s · %3$s</string>
+    <string name="sdk26a_hint">Move the slider or select a recording.</string>
+    <string name="sdk26a_previewing">Preview · %1$s</string>
+</resources>

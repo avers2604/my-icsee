@@ -1,5 +1,4 @@
 <resources>
-    <string name="xm25_controls">XM camera controls</string>
     <string name="xm25_serial">XM serial number</string>
     <string name="xm25_vpn">Home VPN is selected for this camera. XM controls require a direct local connection. You can continue watching over VPN.</string>
 </resources>

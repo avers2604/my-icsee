@@ -87,6 +87,25 @@ internal class CameraVault private constructor(
 
     val cloud by lazy { CloudStore() }
 
+    // Only the random Android Keystore record revisions. No password hashes or credential copies.
+    fun controlRevision(id: String): String? {
+        if (controls || !CameraProfile.idValid(id)) return null
+        val video = prefs.getString(id, null)?.substringBefore('.') ?: return null
+        val other = CameraVault(context, true).prefs.getString(id, null)?.substringBefore('.')
+        if (video.length != 16 || (other != null && other.length != 16)) return null
+        return video + "/" + (other ?: "-")
+    }
+
+    /** A damaged control record must never fall back to another login in the SDK. */
+    fun verifiedControlLogin(camera: CameraProfile): CameraProfile? {
+        val vault = CameraVault(context, true)
+        if (!vault.prefs.contains(camera.id)) return camera
+        val record = vault.read(camera.id) ?: return null
+        val access = ControlAccess.restore(camera, record)
+        if (access.profile === camera && !access.compatible) return null
+        return access.profile
+    }
+
     inner class CloudStore {
         fun find(camera: CameraProfile): CloudLink? {
             val encrypted = links.getString(camera.id, null)?.takeIf { it.length <= VAULT_RECORD_LIMIT } ?: return null
@@ -248,6 +267,7 @@ internal class CameraVault private constructor(
         ): Boolean =
             synchronized(CameraVault::class.java) {
                 CameraProfile.idValid(id) &&
+                    context.getSharedPreferences("viewer17", Context.MODE_PRIVATE).edit().remove("$id.localAccess26").commit() &&
                     CameraVault(context, true)
                         .prefs
                         .edit()

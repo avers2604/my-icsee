@@ -51,6 +51,7 @@ internal class CameraDiagnosticsDialog(
     fun show() {
         val groups = DvripLightingClient.DiagnosticGroup.values()
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        connection(form)
         failure?.let { code ->
             form.addView(
                 TextView(activity).apply {
@@ -82,6 +83,64 @@ internal class CameraDiagnosticsDialog(
                 .setNegativeButton(android.R.string.cancel, null)
                 .create(),
         )
+    }
+
+    private fun connection(form: LinearLayout) {
+        val result = TextView(activity).apply {
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        if (SdkEntry.enabled && !CloudProvider.AVAILABLE) {
+            val label = TextView(activity).apply { text = SdkEntry.summary(activity, camera) }
+            form.addView(label)
+            form.addView(Button(activity).apply {
+                isAllCaps = false
+                setText(R.string.camera26_connection)
+                setOnClickListener {
+                    val host = activity as? CameraPreviewActivity
+                    if (host != null && !host.cameraCommand(CameraCommand.CONNECTION)) {
+                        label.setText(R.string.camera26_vpn)
+                    }
+                }
+            })
+            val prefs = activity.getSharedPreferences("viewer17", 0)
+            val key = camera.id + ".localAccess26"
+            if (prefs.contains(key)) form.addView(Button(activity).apply {
+                isAllCaps = false
+                setText(R.string.camera26_forget)
+                setOnClickListener {
+                    prefs.edit().remove(key).apply()
+                    label.text = SdkEntry.summary(activity, camera)
+                    visible(false)
+                }
+            })
+        }
+        form.addView(result)
+        form.addView(Button(activity).apply {
+            isAllCaps = false
+            setText(R.string.camera26_probe)
+            setOnClickListener {
+                if (closed || !isEnabled) return@setOnClickListener
+                isEnabled = false
+                result.setText(R.string.camera26_wait)
+                Thread({
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    val network = CameraReachability.network(activity, camera)
+                    val reached = network != null && CameraReachability.test(activity, camera)
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                    activity.runOnUiThread {
+                        if (!closed && !activity.isFinishing && isAttachedToWindow) {
+                            isEnabled = true
+                            result.text = when {
+                                network == null || CameraReachability.network(activity, camera) != network ->
+                                    activity.getString(R.string.camera26_offline)
+                                reached -> activity.getString(R.string.camera26_pass, elapsed)
+                                else -> activity.getString(R.string.camera26_failed)
+                            }
+                        }
+                    }
+                }, "MyICSee-video-check").start()
+            }
+        })
     }
 
     private fun query(group: DvripLightingClient.DiagnosticGroup) {

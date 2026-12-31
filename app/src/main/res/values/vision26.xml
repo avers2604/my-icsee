@@ -1,0 +1,8 @@
+<resources>
+    <string name="vision26_light">Turn on white light when a person appears</string>
+    <string name="vision26_light_hint">One attempt in the first minute. After confirmation across several frames the phone uses the saved XM control login. Use only on a trusted network with a single-channel camera. Switch the light off manually even if you leave live view.</string>
+    <string name="vision26_light_verified">The camera reported the light is on. Switch it off manually in Light.</string>
+    <string name="vision26_light_skip">No command sent. Check the light, quick switch support and whether the person is still in view.</string>
+    <string name="vision26_light_failed">Light check failed. Check the connection and control login. No automatic retry.</string>
+    <string name="vision26_hot">Phone is hot. On-device analysis stopped. Video remains available.</string>
+</resources>

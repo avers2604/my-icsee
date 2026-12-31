@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sdk26a_clock">Дата и время</string>
+    <string name="sdk26a_time">Выбрано %1$s</string>
+    <string name="sdk26a_gap">%1$s · Нет записи</string>
+    <string name="sdk26a_preview">Предпросмотр · 10 с</string>
+    <string name="sdk26a_play">Смотреть отсюда</string>
+    <string name="sdk26a_segments">Записи · %1$d</string>
+    <string name="sdk26a_events">События · %1$d</string>
+    <string name="sdk26a_desc">Шкала архива за час по времени камеры</string>
+    <string name="sdk26a_legend">Полосы — записи на SD. Метки — время получения событий на телефоне. Часы могут различаться.</string>
+    <string name="sdk26a_missing">Запись изменилась. Выберите время заново.</string>
+    <string name="sdk26a_marker">%1$s · %2$s · %3$s</string>
+    <string name="sdk26a_hint">Переместите ползунок или выберите запись.</string>
+    <string name="sdk26a_previewing">Предпросмотр · %1$s</string>
+</resources>

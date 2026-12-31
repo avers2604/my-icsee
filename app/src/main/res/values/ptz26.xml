@@ -1,0 +1,14 @@
+<resources>
+    <string name="ptz26_area">Drag area · %1$s</string>
+    <string name="ptz26_hint">Drag the video to move channel %1$d. For a continuous move, drag farther for more speed. Release to stop.</string>
+    <string name="ptz26_regions">Gesture area for channel %1$d</string>
+    <string name="ptz26_region_help">For a split picture, choose the moving half. This limits touches only. To change the motor, select the correct camera channel.</string>
+    <string-array name="ptz26_region_choices">
+        <item>Entire image</item>
+        <item>Top half</item>
+        <item>Bottom half</item>
+        <item>Left half</item>
+        <item>Right half</item>
+        <item>Buttons only</item>
+    </string-array>
+</resources>

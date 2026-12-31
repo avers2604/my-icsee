@@ -67,11 +67,8 @@
     <string name="camera_pip">Картинка в картинке</string>
     <string name="camera_pip_unavailable">Не удалось открыть PiP на этом устройстве.</string>
 
-    <string name="camera_grid_mode">Ячеек: %1$d</string>
     <string name="camera_grid_prev">Назад</string>
     <string name="camera_grid_next">Далее</string>
-    <string name="camera_grid_inactive">%1$s\nНеактивна · нажмите для просмотра</string>
-    <string name="camera_grid_empty">Пусто</string>
 
     <string name="camera_user">Логин камеры</string>
     <string name="camera_password">Пароль камеры</string>
@@ -154,7 +151,7 @@
     <string name="second_lens_optional">Второй видеоисточник (необязательно)</string>
 
     <string name="second_lens_live">Второй объектив · прямой эфир</string>
-    <string name="second_lens_failed">Второй объектив: %1$s. Для повтора переключите режим просмотра.</string>
+    <string name="second_lens_failed">Второй объектив: %1$s. Чтобы повторить, откройте второй объектив снова.</string>
     <string name="lens_select_first">Объектив 1</string>
     <string name="lens_select_second">Объектив 2</string>
     <string name="lens_first_active">Объектив 1 · выбран</string>

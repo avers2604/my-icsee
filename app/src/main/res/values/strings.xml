@@ -67,11 +67,8 @@
     <string name="camera_pip">Picture-in-picture</string>
     <string name="camera_pip_unavailable">Picture-in-picture could not start on this device.</string>
 
-    <string name="camera_grid_mode">Cells: %1$d</string>
     <string name="camera_grid_prev">Previous</string>
     <string name="camera_grid_next">Next</string>
-    <string name="camera_grid_inactive">%1$s\nInactive · select to watch</string>
-    <string name="camera_grid_empty">Empty</string>
 
     <string name="camera_user">Camera username</string>
     <string name="camera_password">Camera password</string>
@@ -154,7 +151,7 @@
     <string name="second_lens_optional">Second video source (optional)</string>
 
     <string name="second_lens_live">Second source · live</string>
-    <string name="second_lens_failed">Second source: %1$s. Toggle the two-source view to retry.</string>
+    <string name="second_lens_failed">Second source: %1$s. Reopen the second lens to retry.</string>
     <string name="lens_select_first">Source 1</string>
     <string name="lens_select_second">Source 2</string>
     <string name="lens_first_active">Source 1 · selected</string>

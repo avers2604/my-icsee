@@ -163,6 +163,7 @@ internal class DvripLightingClient
             val ptz: XmPtzSession? = null,
             val use: Use = Use.CONTROL,
             val decision: Boolean = false,
+            val expected: Network? = null,
         )
 
         private fun connect(
@@ -170,6 +171,7 @@ internal class DvripLightingClient
             deadline: Runnable,
         ): Connection {
             val network = CameraReachability.network(context, camera) ?: throw IOException("No LAN")
+            if (mode.expected != null && network != mode.expected) throw IOException("LAN changed")
             val peer = ConnectLan.parsePrivateV4(camera.host()) ?: throw IOException("Invalid DVRIP address")
             val current = CameraReachability.socket(context, network, peer, camera.id)
             own(current)
@@ -268,6 +270,16 @@ internal class DvripLightingClient
                     checkNetwork()
                     choose(status, checkNetwork)
                 }
+            }
+
+        fun personLight(
+            user: String,
+            password: String,
+            expected: Network,
+            allowed: () -> Boolean,
+        ): Change =
+            session(user, password, Mode(use = Use.LIGHT, expected = expected)) {
+                VisionLightCommand.enable(LightPort(this), allowed)
             }
 
         @Throws(Exception::class)

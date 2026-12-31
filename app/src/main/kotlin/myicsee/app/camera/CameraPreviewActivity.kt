@@ -26,7 +26,6 @@ internal class CameraPreviewActivity :
     companion object {
         const val EXTRA_ID = "camera_id"
         const val EXTRA_LENS = "camera_lens"
-        private const val GRID_MODE = "camera_grid_mode"
         private const val SHOW_BOTH = "show_both"
         const val EXTRA_QUICK_TOOL = "quick_tool"
         const val EXTRA_QUICK_ARCHIVE = "quick_archive"
@@ -59,7 +58,6 @@ internal class CameraPreviewActivity :
     private var initialSecond: Int? = null
     private var switching: android.app.AlertDialog? = null
     private var selected = -1
-    private var mode = 1
     private var dual = false
     private var audioOn = false
     private val recovery = PreviewRecovery(this, route)
@@ -72,6 +70,7 @@ internal class CameraPreviewActivity :
     private var resumeStreams: Set<Int>? = null
     private var started = false
     private var resumed = false
+    private var handingOff = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,9 +103,7 @@ internal class CameraPreviewActivity :
         }
         // A recreated activity has no verified route. Keep its selection and wait for an explicit retry.
         returning = savedInstanceState != null
-        val requestedMode = savedInstanceState?.getInt(GRID_MODE) ?: intent.getIntExtra(GRID_MODE, 1)
-        mode = requestedMode.takeIf(CameraGridPolicy::validMode) ?: 1
-        dual = mode == 1 && camera.hasSecondLens() && savedInstanceState?.getBoolean(SHOW_BOTH, true) != false
+        dual = camera.hasSecondLens() && savedInstanceState?.getBoolean(SHOW_BOTH, true) != false
         val initialLens = savedInstanceState?.getInt(EXTRA_LENS) ?: intent.getIntExtra(EXTRA_LENS, 0)
         lens.select(initialLens, camera.hasSecondLens())
         ui = LivePreviewUi(this)
@@ -132,7 +129,6 @@ internal class CameraPreviewActivity :
         if (!::camera.isInitialized) return
         outState.putString(EXTRA_ID, camera.id)
         outState.putInt(EXTRA_LENS, lens.index)
-        outState.putInt(GRID_MODE, mode)
         outState.putBoolean(SHOW_BOTH, dual)
     }
 
@@ -166,11 +162,10 @@ internal class CameraPreviewActivity :
                 applyFocus(!focusMode)
             }
         }
-        ui.modes.forEach { (value, b) -> b.setOnClickListener { select(selected, value) } }
         ui.prev.setOnClickListener { page(-1) }
         ui.next.setOnClickListener { page(1) }
         ui.lensToggle.setOnClickListener {
-            if (!interactive || mode != 1) return@setOnClickListener
+            if (!interactive) return@setOnClickListener
             if (camera.hasSecondLens()) {
                 if (confirmChange { ui.lensToggle.performClick() }) return@setOnClickListener
                 closeControls()
@@ -214,11 +209,38 @@ internal class CameraPreviewActivity :
 
     private fun bindControls() {
         ui.control.setOnClickListener { openPan() }
+        ui.configuration.setOnClickListener {
+            if (device && !cameraCommand(CameraCommand.CONFIGURE)) {
+                if (interactive && !talk.active) ui.settings.performClick()
+            }
+        }
         ui.overlay.toggle.setOnClickListener { togglePan() }
         recovery.bind(ui, { active }, ::failedStream)
         tools.bindFeatures(ui, { device }, ::failedStream, ::openArchive)
         ui.audio.setOnClickListener { if (interactive && active.playing && !talk.active) setAudio(!audioOn) }
-        ui.talk.setOnClickListener { if (talk.active) talk.close() else talk.request(camera) }
+        ui.talk.setOnClickListener {
+            if (talk.active) talk.close()
+            else if (!cameraCommand(CameraCommand.TALK)) talk.request(camera)
+        }
+    }
+
+    /** Stop the previous decoder before the camera hands off to its native player. */
+    fun cameraCommand(command: CameraCommand, cue: ArchiveCue? = null): Boolean {
+        if (handingOff || !interactive) return true
+        if (!SdkEntry.enabled || CloudProvider.AVAILABLE || !device || focusMode) return false
+        if (talk.active || recording) {
+            if (command == CameraCommand.CONFIGURE || command == CameraCommand.CONNECTION) {
+                message(R.string.sdk25_wait)
+                return true
+            }
+            return false
+        }
+        if (!SdkEntry.dispatch(this, camera, lens.index, command, cue)) return false
+        handingOff = true
+        closeControls()
+        rememberRendered()
+        release()
+        return true
     }
 
     fun present(
@@ -248,7 +270,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun openPan() {
-        if (!ui.control.isEnabled) return
+        if (!ui.control.isEnabled || cameraCommand(CameraCommand.PAN)) return
         val target = activeProfile() ?: return
         tools.clearGestures()
         present {
@@ -276,6 +298,8 @@ internal class CameraPreviewActivity :
         second: Int?,
     ) {
         if (confirmChange { openArchive(day, channel, second) }) return
+        val cue = day?.let { ArchiveCue.from(it.toEpochDay(), second, channel) }
+        if ((day == null || cue != null) && cameraCommand(CameraCommand.ARCHIVE, cue)) return
         present {
             // Neither lens may start another RTSP session while the archive owns the device.
             automatic.cancel()
@@ -308,22 +332,17 @@ internal class CameraPreviewActivity :
     }
 
     private fun page(delta: Int) {
-        val target = CameraGridPolicy.pageTarget(cameras.size, selected, mode, delta)
-        if (target >= 0) select(target, mode)
+        val target = selected + delta
+        if (target in cameras.indices) select(target)
     }
 
-    private fun select(
-        index: Int,
-        nextMode: Int,
-    ) {
-        if (!interactive || CameraGridPolicy.pageStart(cameras.size, index, nextMode) < 0) return
-        if (index == selected && mode == nextMode) return
-        if (confirmChange { select(index, nextMode) }) return
+    private fun select(index: Int) {
+        if (!interactive || index !in cameras.indices || index == selected) return
+        if (confirmChange { select(index) }) return
         closeControls()
         release()
         lensSelection[camera.id] = lens.index
         selected = index
-        mode = nextMode
         camera = cameras[index]
         lens.select(lensSelection[camera.id] ?: 0, camera.hasSecondLens())
         for (stream in listOf(primary, secondary)) {
@@ -331,14 +350,14 @@ internal class CameraPreviewActivity :
             stream.compatible = false
             stream.clearFailure()
         }
-        dual = mode == 1 && camera.hasSecondLens()
+        dual = camera.hasSecondLens()
         buildGrid()
         open()
     }
 
     private fun buildGrid() {
         automatic.cancel()
-        ui.buildGrid(cameras, selected, mode, dual) { select(it, mode) }
+        ui.buildGrid(cameras, selected, dual)
         if (!camera.hasSecondLens()) {
             ui.first.selectRegion(FrameRegionPicker.load(this, camera.id))
         }
@@ -359,7 +378,7 @@ internal class CameraPreviewActivity :
     }
 
     private fun updateLensSelection() {
-        val full = !focusMode && !isInPictureInPictureMode && mode == 1
+        val full = !focusMode && !isInPictureInPictureMode
         if (!camera.hasSecondLens()) {
             ui.presentRegion(ui.first.region, full)
             return
@@ -373,11 +392,11 @@ internal class CameraPreviewActivity :
         ui.quality.isEnabled = target?.hasOnvif() == true && !talk.active && !tools.recording
         ui.panControls(target != null && (target.hasOnvif() || device), active.ready)
         ui.audio.isEnabled = !talk.active && active.playing
-        ui.pip?.isEnabled = active.rendered && !dual && mode == 1
+        ui.pip?.isEnabled = active.rendered && !dual
     }
 
     private fun selectRegion(next: FrameRegion) {
-        if (!interactive || mode != 1 || camera.hasSecondLens()) return
+        if (!interactive || camera.hasSecondLens()) return
         if (next == ui.first.region) return
         if (confirmChange { selectRegion(next) }) return
         closeControls()
@@ -456,12 +475,18 @@ internal class CameraPreviewActivity :
         super.onStart()
         started = true
         if (!::ui.isInitialized || isFinishing || quickArchive || initialArchive != null) return
+        resumePlayback()
+    }
+
+    private fun resumePlayback() {
         val expected = resumeNetwork
         val allowed = resumeStreams
+        val needVerifiedStream = returning || handingOff
+        handingOff = false
         resumeNetwork = null
         resumeStreams = null
         // Retry only previously rendered streams on their original network, never a failed login.
-        if (returning && expected == null) {
+        if (needVerifiedStream && expected == null) {
             if (!ui.retry.isEnabled) ui.status.setText(R.string.camera_preview_paused)
             ui.showRetry(true)
         } else {
@@ -554,7 +579,7 @@ internal class CameraPreviewActivity :
         val pending = pendingTool ?: return
         if (!interactive || !active.ready) return
         pendingTool = null
-        if (mode != 1 || focusMode || dialog != null || talk.active || recording) return
+        if (focusMode || dialog != null || talk.active || recording) return
         val chosen = pending.take(camera.id, lens.index, active.index, android.os.SystemClock.elapsedRealtime())
         when (chosen) {
             CameraShortcut.PAN -> if (ui.control.isEnabled) openPan()
@@ -638,7 +663,7 @@ internal class CameraPreviewActivity :
     private fun enterPip() {
         if (confirmChange { enterPip() }) return
         if (!PreviewLayoutPolicy.canEnterPip(
-                mode,
+                1,
                 dual,
                 interactive,
                 active.rendered,
@@ -664,7 +689,7 @@ internal class CameraPreviewActivity :
         super.onPictureInPictureModeChanged(inPip, newConfig)
         pipRequested = false
         if (!::ui.isInitialized) return
-        ui.arrange(newConfig, mode, dual)
+        ui.arrange(newConfig, dual)
         applyFocus(false)
         closeControls()
         setAudio(false)
@@ -674,7 +699,7 @@ internal class CameraPreviewActivity :
         super.onConfigurationChanged(newConfig)
         if (::ui.isInitialized) {
             (dialog as? CameraPtzDialog)?.focusLost()
-            ui.arrange(newConfig, mode, dual)
+            ui.arrange(newConfig, dual)
             updateSystemBars()
         }
     }
@@ -732,6 +757,8 @@ internal class CameraPreviewActivity :
         super.onResume()
         resumed = true
         if (!::ui.isInitialized) return
+        // Multi-window may skip onStop/onStart, even when the SDK opened before the first frame.
+        if (handingOff && !isFinishing) resumePlayback()
         updateSystemBars()
         if (quickArchive) {
             // The archive must own the first session, without a speculative live connection.
@@ -770,11 +797,15 @@ internal class CameraPreviewActivity :
         super.onPause()
     }
 
-    override fun onStop() {
-        returning = true
+    private fun rememberRendered() {
         val streams = listOf(primary, secondary).filter { it.rendered }.map { it.index }.toSet()
         resumeNetwork = route.network.takeIf { streams.isNotEmpty() }
         resumeStreams = streams
+    }
+
+    override fun onStop() {
+        returning = true
+        if (!handingOff) rememberRendered()
         started = false
         if (::ui.isInitialized) {
             talk.clearPending()

@@ -212,15 +212,16 @@ internal class SdkEvents(
 
     private fun proposed(event: AlarmEvent): LocalDateTime? {
         if (!active || !box.isShown || event !in records) return null
-        return sdkArchiveMinute(event, channel, System.currentTimeMillis(), ZoneId.systemDefault())
-            ?: run { render(); null }
+        val zone = ZoneId.systemDefault()
+        val minute = sdkArchiveMinute(event, channel, System.currentTimeMillis(), zone) ?: run { render(); return null }
+        return minute.withSecond(Instant.ofEpochMilli(event.receivedAtMs).atZone(zone).second)
     }
 
     private fun confirm(event: AlarmEvent, minute: LocalDateTime) {
         if (proposed(event) == null) return
         val received = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
             .format(Date(event.receivedAtMs))
-        val whenOnCamera = minute.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+        val whenOnCamera = minute.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.MEDIUM))
         prompt = AlertDialog.Builder(host)
             .setTitle(R.string.events_archive)
             .setMessage(host.getString(R.string.sdk25e_confirm, received, channel + 1, whenOnCamera))

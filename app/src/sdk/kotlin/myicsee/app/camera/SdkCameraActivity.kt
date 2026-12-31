@@ -13,6 +13,7 @@ import android.os.Looper
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -26,6 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import myicsee.app.R
@@ -49,6 +51,12 @@ internal class SdkCameraActivity : ComponentActivity() {
     private var credentials: ControlFields? = null
     private var network: Network? = null
     private var selection = 0
+    private var command = CameraCommand.CONFIGURE
+    private var quickLogin = false
+    private var verifiedRevision: String? = null
+    private var interrupted = false
+    private var pausedArchive: ArchiveCue? = null
+    private var playingChannel = -1
     private var switchPrompt: AlertDialog? = null
     private var switcher: Button? = null
     private var observed = false
@@ -83,7 +91,7 @@ internal class SdkCameraActivity : ComponentActivity() {
     private fun button(label: Int, click: () -> Unit) = Button(this).apply {
         isAllCaps = false
         filterTouchesWhenObscured = true
-        setText(label)
+        PlayerControls.style(this, 0, label, label == R.string.sdk24_start || label == R.string.camera26_resume)
         minHeight = dp(48)
         setOnClickListener { if (this@SdkCameraActivity.foreground && !isFinishing) click() }
     }
@@ -113,7 +121,10 @@ internal class SdkCameraActivity : ComponentActivity() {
         }
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(button(R.string.cloud_close) { finish() })
+            setPadding(dp(8), dp(6), dp(8), 0)
+            addView(button(R.string.cloud_close) { finish() }.apply {
+                PlayerControls.iconButton(this, R.drawable.ic_back, R.string.nav_back)
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(note(camera.name).apply { textSize = 18f; maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         if (!remote) {
@@ -123,22 +134,65 @@ internal class SdkCameraActivity : ComponentActivity() {
             }
         }
         root.addView(header)
-        root.addView(status.apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
+        LiveLayout.status(status)
+        root.addView(status)
         root.addView(surface, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         surface.addView(video)
         surface.addView(scroll)
         controls.setPadding(dp(10), 0, dp(10), dp(14))
         fit()
         setContentView(root)
+        val requested = intent.getStringExtra(SdkEntry.COMMAND)
+        command = if (remote) CameraCommand.VIDEO else CameraCommand.entries.firstOrNull { it.name == requested }
+            ?: CameraCommand.CONNECTION
+        if (command == CameraCommand.ARCHIVE && intent.hasExtra(CameraPreviewActivity.EXTRA_ARCHIVE_DAY)) {
+            pausedArchive = ArchiveCue.from(
+                intent.getLongExtra(CameraPreviewActivity.EXTRA_ARCHIVE_DAY, -1L),
+                intent.getIntExtra(EventArchiveLink.SECOND_OF_DAY, -1),
+                intent.getIntExtra(CameraPreviewActivity.EXTRA_ARCHIVE_CHANNEL, -1),
+            ) ?: return finish()
+        }
         if (remote) {
             status.setText(R.string.cloud_connecting)
         } else {
-            showForm()
+            prepareAction()
         }
     }
 
+    private fun prepareAction() {
+        controls.removeAllViews()
+        scroll.scrollTo(0, 0)
+        val recent = SdkRecent.read(this, camera.id)
+        quickLogin = command != CameraCommand.CONNECTION &&
+            SdkAccess.allowed(this, camera.id, recent, route()) && route() != null &&
+            DvripFeedback.status(this, camera.host()) == null &&
+            (command != CameraCommand.TALK || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        if (quickLogin) status.setText(R.string.sdk24_connecting) else showForm()
+    }
+
+    private fun useSaved() {
+        quickLogin = false
+        val recent = SdkRecent.read(this, camera.id)
+        val vault = CameraVault(this)
+        val current = vault.read(camera.id)
+        val revision = vault.controlRevision(camera.id)
+        if (current == null || current.host() != camera.host()) {
+            finish()
+            return
+        }
+        camera = current
+        val login = vault.verifiedControlLogin(current) ?: return showForm()
+        val endpoint = SdkEntry.device(current.host(), recent.port.toString())
+        if (endpoint == null || revision == null || !SdkAccess.allowed(this, camera.id, recent, route()) ||
+            !ControlFields.valid(login.user, login.password) || route() == null ||
+            DvripFeedback.status(this, camera.host()) != null || revision != vault.controlRevision(camera.id)
+        ) return showForm()
+        verifiedRevision = revision
+        connect(endpoint, recent.channel, login.user, login.password, false, false)
+    }
+
     private fun showForm() {
-        status.text = getString(R.string.sdk24_local)
+        status.text = getString(if (route() != null) R.string.camera26_configure else R.string.sdk24_route)
         controls.addView(note(getString(R.string.sdk24_disclosure)))
         val access = CameraVault.controlAccess(this, camera)
         val fields = ControlFields(this, camera, access.profile)
@@ -159,6 +213,21 @@ internal class SdkCameraActivity : ComponentActivity() {
         val port = input(R.string.sdk24_port, last.port.toString(), 5)
         val source = input(R.string.cloud_channel, (last.channel + 1).toString(), 2)
         controls.addView(note(getString(R.string.sdk25_pick_hint)))
+        val reuse = android.widget.CheckBox(this).apply {
+            isSaveEnabled = false
+            isChecked = SdkAccess.allowed(this@SdkCameraActivity, camera.id, last, route())
+            setText(R.string.camera26_reuse)
+            minHeight = dp(48)
+            setOnClickListener {
+                if (!isChecked) SdkAccess.clear(this@SdkCameraActivity, camera.id)
+            }
+        }
+        fields.onReset { reuse.isChecked = false }
+        fields.useSeparateConsent { reuse.isChecked = false }
+        port.doAfterTextChanged { reuse.isChecked = false }
+        source.doAfterTextChanged { reuse.isChecked = false }
+        controls.addView(reuse)
+        controls.addView(note(getString(R.string.camera26_consent)))
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             mic = button(R.string.sdk24_mic) { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
             controls.addView(mic)
@@ -176,7 +245,9 @@ internal class SdkCameraActivity : ComponentActivity() {
                 return@button
             }
             DvripFeedback.status(this, camera.host())?.let { status.text = it; return@button }
-            connect(endpoint, channel, fields.user(), fields.password(), fields.remember(), access.compatible)
+            SdkAccess.clear(this, camera.id)
+            val save = reuse.isChecked
+            connect(endpoint, channel, fields.user(), fields.password(), save, access.compatible, reuse.isChecked)
         }
         controls.addView(start, MATCH_PARENT, WRAP_CONTENT)
         DvripFeedback.form(controls, camera.host(), start)
@@ -185,7 +256,21 @@ internal class SdkCameraActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
-        if (::camera.isInitialized && remote && session == null && !connected && !isFinishing) {
+        if (!::camera.isInitialized || isFinishing) return
+        if (interrupted) {
+            interrupted = false
+            status.setText(R.string.camera26_paused)
+            controls.removeAllViews()
+            controls.addView(button(R.string.camera26_resume) {
+                connected = false
+                camera = CameraVault(this).read(camera.id) ?: return@button finish()
+                prepareAction()
+                if (quickLogin) useSaved()
+            }, MATCH_PARENT, WRAP_CONTENT)
+            fit()
+        } else if (quickLogin && session == null && !connected) {
+            useSaved()
+        } else if (remote && session == null && !connected) {
             val target = CloudRouter.target(this, camera.id) ?: return failure(R.string.cloud_unavailable)
             if (XmSerial.normalize(target.serial) != target.serial || target.channel !in 0 until CloudLink.CHANNELS) {
                 return failure(R.string.cloud_invalid)
@@ -194,9 +279,26 @@ internal class SdkCameraActivity : ComponentActivity() {
         }
     }
 
-    private fun connect(device: String, channel: Int, user: String, password: String, remember: Boolean, compat: Boolean) {
+    private fun connect(device: String, channel: Int, user: String, password: String, remember: Boolean, compat: Boolean, reuse: Boolean = false) {
         if (session != null || connected) return
+        if (pausedArchive?.let { it.channel != channel } == true) {
+            quickLogin = false
+            if (credentials == null) showForm()
+            status.text = getString(R.string.camera26_archive_channel, checkNotNull(pausedArchive).channel + 1)
+            return
+        }
         network = route() ?: return failure(R.string.sdk24_route)
+        if (!remote && credentials == null) {
+            val recent = SdkRecent.read(this, camera.id)
+            if (channel != recent.channel || SdkEntry.device(camera.host(), recent.port.toString()) != device ||
+                verifiedRevision != CameraVault(this).controlRevision(camera.id) ||
+                !SdkAccess.allowed(this, camera.id, recent, network)
+            ) {
+                verifiedRevision = null
+                network = null
+                return showForm()
+            }
+        }
         connected = true
         credentials?.clear()
         credentials = null
@@ -208,10 +310,15 @@ internal class SdkCameraActivity : ComponentActivity() {
         } catch (_: RuntimeException) {
             return failure(R.string.sdk24_route)
         }
+        val inputRevision = if (remember) CameraVault(this).controlRevision(camera.id) else null
         var persist: (() -> Unit)? = if (remember) {
             {
-                if (!CameraVault.rememberControls(this, camera, user, password, compat)) {
+                if (inputRevision == null || CameraVault(this).controlRevision(camera.id) != inputRevision ||
+                    !CameraVault.rememberControls(this, camera, user, password, compat)
+                ) {
                     android.widget.Toast.makeText(this, R.string.save_error, android.widget.Toast.LENGTH_SHORT).show()
+                } else if (reuse) {
+                    verifiedRevision = CameraVault(this).controlRevision(camera.id)
                 }
             }
         } else null
@@ -232,6 +339,7 @@ internal class SdkCameraActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         status.text = getString(if (remote) R.string.sdk24_p2p_status else R.string.sdk24_lan_status, channel + 1)
         selection = 0
+        playingChannel = channel
         scroll.scrollTo(0, 0)
         switcher?.apply {
             visibility = View.VISIBLE
@@ -256,21 +364,32 @@ internal class SdkCameraActivity : ComponentActivity() {
                     row.getChildAt(n).isSelected = n == i
                     row.getChildAt(n).alpha = if (n == i) 1f else .72f
                 }
+                ptz?.video(if (selection == 1) video else null)
                 scroll.scrollTo(0, 0)
             }.apply {
                 isSelected = i == 0
                 alpha = if (i == 0) 1f else .72f
-                row.addView(this)
+                row.addView(this, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    setMargins(dp(2), dp(4), dp(2), dp(6))
+                })
             }
         }
         tabs.first().contentDescription = getString(labels.first())
         val tabBar = HorizontalScrollView(this).apply { addView(row) }
+        tabs.forEach { tab ->
+            tab.setOnFocusChangeListener { _, focused ->
+                if (focused) tabBar.smoothScrollTo(tab.left, 0)
+            }
+        }
         controls.addView(tabBar)
         panels.forEachIndexed { n, panel -> panel.visible(n == 0); controls.addView(panel) }
         val player = SdkMedia(this, id, device, channel, panels[0], video, {
             if (!remote && current()) {
                 device.substringAfterLast(':').toIntOrNull()?.let { port ->
-                    SdkRecent(port, channel).remember(this, camera.id)
+                    if (selection == 1) ptz?.video(video)
+                    val recent = SdkRecent(port, channel)
+                    recent.remember(this, camera.id)
+                    SdkAccess.verified(this, camera.id, recent, verifiedRevision, network)
                 }
             }
         }) { ptz?.halt() }
@@ -286,11 +405,29 @@ internal class SdkCameraActivity : ComponentActivity() {
         }
         fit()
         ptz?.show()
+        ptz?.video(if (selection == 1) video else null)
         settings?.show()
         events?.show()
         video.post {
             if (current() && media === player) {
-                runCatching { player.show() }.onFailure { failure(R.string.sdk24_unavailable) }
+                runCatching {
+                    val action = command
+                    player.show(action == CameraCommand.ARCHIVE, pausedArchive?.at)
+                    pausedArchive = null
+                    command = CameraCommand.VIDEO
+                    when (action) {
+                        CameraCommand.ARCHIVE -> Unit
+                        CameraCommand.PAN -> tabs[1].performClick()
+                        CameraCommand.EVENTS -> tabs[3].performClick()
+                        CameraCommand.CONFIGURE, CameraCommand.CONNECTION, CameraCommand.LIGHT -> {
+                            tabs[2].performClick()
+                            if (action == CameraCommand.LIGHT) settings?.openLight()
+                        }
+                        CameraCommand.TALK -> status.setText(R.string.camera26_talk)
+                        CameraCommand.VIDEO -> Unit
+                    }
+                    tabBar.post { if (media === player) tabBar.scrollTo(tabs[selection].left, 0) }
+                }.onFailure { failure(R.string.sdk24_unavailable) }
             }
         }
     }
@@ -349,10 +486,27 @@ internal class SdkCameraActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        ptz?.halt()
         if (::camera.isInitialized) fit()
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Android can split the video and the directional pad into separate one-pointer streams.
+        if (selection == 1 && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            ptz?.halt()
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) ptz?.halt()
+    }
+
     private fun failure(reason: Int) {
+        if (!remote && reason != R.string.sdk24_route) SdkAccess.clear(this, camera.id)
+        verifiedRevision = null
         stop()
         status.setText(reason)
         controls.removeAllViews()
@@ -394,9 +548,21 @@ internal class SdkCameraActivity : ComponentActivity() {
 
     override fun onPause() {
         foreground = false
-        if (connected) {
+        if (session != null) {
+            interrupted = !remote && !isFinishing
+            if (interrupted && media != null) {
+                pausedArchive = media?.archiveCursor?.takeIf { selection == 0 }?.let { ArchiveCue(it, playingChannel) }
+                command = when {
+                    selection == 1 -> CameraCommand.PAN
+                    selection == 2 -> CameraCommand.CONFIGURE
+                    selection == 3 -> CameraCommand.EVENTS
+                    pausedArchive != null -> CameraCommand.ARCHIVE
+                    else -> CameraCommand.VIDEO
+                }
+            }
+            verifiedRevision = null
             stop()
-            finish()
+            if (remote) finish()
         }
         super.onPause()
     }

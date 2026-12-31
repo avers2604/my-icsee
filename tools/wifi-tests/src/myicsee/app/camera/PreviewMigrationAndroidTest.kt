@@ -31,7 +31,7 @@ class PreviewMigrationAndroidTest {
         try {
             val host = controller.get()
             val ui = LivePreviewUi(host)
-            ui.buildGrid(listOf(camera), 0, 1, true) { error("Unexpected selection") }
+            ui.buildGrid(listOf(camera), 0, true)
             host.setContentView(ui.layout)
             val first = ui.first.surface
             val second = checkNotNull(ui.second).surface
@@ -42,7 +42,7 @@ class PreviewMigrationAndroidTest {
             assertEquals(View.VISIBLE, ui.scroll.visibility)
             assertSame(first, ui.first.surface)
             assertSame(second, ui.second?.surface)
-            ui.buildGrid(listOf(camera), 0, 1, false) { error("Unexpected selection") }
+            ui.buildGrid(listOf(camera), 0, false)
             assertNull(ui.second)
             assertNull(ui.secondStatus)
             assertNull((second.parent as CameraVideoFrame).parent)

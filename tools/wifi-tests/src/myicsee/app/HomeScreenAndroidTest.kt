@@ -153,7 +153,7 @@ class HomeScreenAndroidTest {
         awaitBoth()
         rule.onNodeWithContentDescription("Действия с камерой «Гараж»").performClick()
         val local = SdkEntry.enabled && !CloudProvider.AVAILABLE
-        val sdk = "Управление камерой XM"
+        val sdk = "Настройки камеры"
         val editor = "Камера Xiongmai"
         rule.onNodeWithText(if (local) editor else sdk).assertDoesNotExist()
         rule.onNodeWithText(if (local) sdk else editor).performClick()
@@ -164,7 +164,7 @@ class HomeScreenAndroidTest {
             assertEquals(target, next.component?.className)
             assertEquals("a", next.getStringExtra(CloudRouter.ID))
             assertFalse(next.getBooleanExtra("sdk_remote", false))
-            assertFalse(next.extras?.keySet().orEmpty().any { it !in setOf(CloudRouter.ID, "sdk_remote") })
+            assertFalse(next.extras?.keySet().orEmpty().any { it !in setOf(CloudRouter.ID, "sdk_remote", "camera_command") })
             host.openCardScreen { fail("A second tap must not open another player") }
             assertNull(shadowOf(host).nextStartedActivity)
         }
@@ -187,7 +187,7 @@ class HomeScreenAndroidTest {
             HomeVpn.settings(rule.activity).edit().putBoolean("b", true).apply()
         }
         rule.onNodeWithContentDescription("Действия с камерой «Балкон»").performClick()
-        rule.onNodeWithText("Управление камерой XM").performClick()
+        rule.onNodeWithText("Настройки камеры").performClick()
         rule.onNodeWithText(rule.activity.getString(R.string.xm25_vpn)).assertIsDisplayed()
         rule.runOnIdle {
             assertTrue(HomeVpn.selected(rule.activity, "b"))

@@ -49,7 +49,6 @@
     <string name="player_settings">Диагностика</string>
     <string name="player_zones">Зоны обнаружения</string>
     <string name="player_archive">Архив</string>
-    <string name="player_modes">Расположение камер</string>
     <string name="player_actions">Управление</string>
     <string name="player_lens_light">Подсветка · кан. 0</string>
     <string name="player_lens_ai">ИИ · кан. 0 · β</string>

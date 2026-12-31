@@ -1,0 +1,33 @@
+<resources>
+    <string name="camera26_configure">Настройки камеры</string>
+    <string name="camera26_reuse">Запомнить доступ на этом телефоне</string>
+    <string name="camera26_consent">Сохранить логин и пароль для этой камеры. После получения видео команды в прямой сети смогут использовать их без повторного ввода. Отключить можно в параметрах подключения.</string>
+    <string name="camera26_resume">Вернуться к камере</string>
+    <string name="camera26_paused">Просмотр приостановлен. Микрофон отключён, сеанс завершён.</string>
+    <string name="camera26_talk">Для включения микрофона нажмите «Говорить» и подтвердите передачу звука.</string>
+    <string name="camera26_connection">Подключение и вход</string>
+    <string name="camera26_forget">Запрашивать подтверждение при входе</string>
+    <string name="camera26_verified">Прямое управление · подтверждён канал %1$d · порт %2$d</string>
+    <string name="camera26_setup">Для прямого управления подтвердите доступ к камере.</string>
+    <string name="camera26_dual">У камеры два видеопотока. Проверьте канал поворота в настройках камеры.</string>
+    <string name="camera26_vpn">Прямое управление на этом маршруте недоступно. Выбранная сеть сохранена.</string>
+    <string name="camera26_probe">Проверить связь с камерой</string>
+    <string name="camera26_wait">Проверяем видеопорт без входа в камеру…</string>
+    <string name="camera26_pass">Видеопорт ответил за %1$d мс. Вход и декодирование не проверялись.</string>
+    <string name="camera26_failed">Видеопорт не ответил. Проверьте адрес камеры и сеть.</string>
+    <string name="camera26_offline">Нет маршрута до камеры. Проверьте Wi-Fi или выбранное VPN-подключение.</string>
+    <string name="camera26_blind">Закрытие объектива</string>
+    <string name="camera26_loss">Потеря видеосигнала</string>
+    <string name="camera26_overlay">Надписи на видео</string>
+    <string name="camera26_clock_stream">Часы в записи</string>
+    <string name="camera26_clock_preview">Часы в предпросмотре</string>
+    <string name="camera26_name_stream">Название канала в записи</string>
+    <string name="camera26_name_preview">Название канала в предпросмотре</string>
+    <string name="camera26_sensor_notice">Изменение повлияет на тревоги камеры. Действия и расписания останутся прежними.</string>
+    <string name="camera26_overlay_notice">Изменится отображение надписей камеры. Проверьте результат на видео и в новой записи.</string>
+    <string name="camera26_image">Изображение и свет</string>
+    <string name="camera26_activity">Обнаружение и тревоги</string>
+    <string name="camera26_media">Запись и звук</string>
+    <string name="camera26_device">Устройство и сеть</string>
+    <string name="camera26_archive_channel">Событие относится к каналу %1$d. Для поиска записи укажите этот канал.</string>
+</resources>

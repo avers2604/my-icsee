@@ -64,6 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import myicsee.app.camera.CameraAccessDenied
+import myicsee.app.camera.CameraCommand
 import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraProfile
 import myicsee.app.camera.CameraShortcut
@@ -563,6 +564,10 @@ private fun CameraPage.actions(
 
     fun launch(activity: Class<*>, archive: Boolean = false, shortcut: CameraShortcut? = null) {
         host.openCardScreen {
+            val command = CameraCommand.quick(archive, shortcut)
+            if (command != null && SdkEntry.enabled &&
+                SdkEntry.dispatch(host, record.id, lens, command)
+            ) return@openCardScreen
             context.startActivity(
                 Intent(context, activity)
                     .putExtra(CameraPreviewActivity.EXTRA_ID, record.id)
@@ -576,7 +581,14 @@ private fun CameraPage.actions(
     }
     return CardActions(
         tracking = { host.tracking(record.id, dark) },
-        xmControls = { host.openCardScreen { SdkEntry.open(host, record.id) } },
+        xmControls = {
+            host.openCardScreen {
+                if (lens == 0 && !SdkEntry.dispatch(host, record.id, lens, CameraCommand.CONFIGURE)) {
+                    // Show network diagnostics without trying another route.
+                    SdkEntry.open(host, record.id)
+                }
+            }
+        },
         xmLink = {
             host.openCardScreen {
                 host.startActivity(Intent(host, CloudSettingsActivity::class.java).putExtra(CloudRouter.ID, record.id))

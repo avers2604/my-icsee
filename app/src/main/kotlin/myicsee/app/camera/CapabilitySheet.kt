@@ -95,10 +95,11 @@ internal class CapabilitySheet(
         info(text(R.string.access23_help))
         DvripFeedback.status(host, camera.host())?.let(::info)
         if (CameraObservationService.blocksArchive(camera.id, camera.host())) info(text(R.string.cap_obs))
-        if (SdkEntry.enabled) {
-            button(text(R.string.sdk24_local), true) {
+        if (SdkEntry.enabled && !CloudProvider.AVAILABLE) {
+            info(SdkEntry.summary(host, camera))
+            button(text(R.string.camera26_configure), ui.configuration.isEnabled) {
                 close()
-                SdkEntry.open(host, camera.id)
+                ui.configuration.performClick()
             }
         }
         info(text(R.string.cap_status))
@@ -110,7 +111,7 @@ internal class CapabilitySheet(
             }
         }
         if (camera.hasOnvif()) {
-            button(text(R.string.player_ptz) + " · ONVIF", ui.control.isEnabled) { close(); ui.control.performClick() }
+            button(text(R.string.player_ptz), ui.control.isEnabled) { close(); ui.control.performClick() }
         } else row(R.string.player_ptz, "TURN", ui.control)
         info(text(R.string.quick_talk) + " · XM · " + text(XmEvidence.get(camera.id, "VOICE")))
         row(R.string.quick_light, "LIGHT", ui.light)

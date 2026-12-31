@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.ViewTreeObserver
@@ -38,6 +39,7 @@ internal class VisionSession(
     private val alerts = if (options.alerts) VisionAlerts(app, options.photo) else null
     private val follower = if (options.follow) VisionFollower(target) else null
     private val zone = options.zone?.let { PtzZoneSession(target, it) }
+    private val power = app.getSystemService(PowerManager::class.java)
     private val worker = VisionRuntime(target, overlay, alerts, follower, zone, options)
     private val tick = Runnable { sample() }
     private val lifecycle = (frame.context as? LifecycleOwner)?.lifecycle
@@ -55,6 +57,10 @@ internal class VisionSession(
     @Volatile private var closed = false
 
     fun start() {
+        if (overheated()) {
+            fail(R.string.vision26_hot)
+            return
+        }
         val surface = frame.surface
         if (surface.width == 0 || surface.height == 0 || !surface.holder.surface.isValid) {
             fail(R.string.vision_need_frame)
@@ -100,12 +106,16 @@ internal class VisionSession(
         main.post(tick)
     }
 
+    private fun overheated() =
+        (power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_SEVERE
+
     private fun sample() {
         if (closed) return
         val now = SystemClock.elapsedRealtime()
         val captured = target.clock.get()
         when {
             !frame.hasWindowFocus() || !target.current() -> close()
+            overheated() -> fail(R.string.vision26_hot)
             now - lastCopy > MAX_IDLE_MS -> fail(R.string.vision_stalled)
             captured <= lastFrame || now - captured !in 0L..CAPTURE_MAX_AGE -> main.postDelayed(tick, POLL_MS)
             else -> {
@@ -151,6 +161,7 @@ internal class VisionSession(
     override fun close() {
         if (closed) return
         closed = true
+        worker.stopLight()
         zone?.close()
         follower?.close()
         lifecycle?.removeObserver(pause)
@@ -184,6 +195,7 @@ private class VisionRuntime(
     @Volatile var sampleInterval = options.sampleInterval(PersonState.UNAVAILABLE)
         private set
 
+    private val light = if (options.light && target.supportsLight()) VisionLight(target) else null
     private val gate = LocalPersonGate()
     private lateinit var zones: DetectionZones
     private lateinit var model: PhoneDetector
@@ -222,18 +234,23 @@ private class VisionRuntime(
         val delivered = overlay.submit(EPOCH, captured, observation)
         if (!delivered) return 0
         alerts?.observe(input, presence, captured)
+        val unique = if (people.size == 1) observation else PersonObservation(PersonState.AMBIGUOUS)
+        light?.observe(unique, captured)
         zone?.let { route ->
-            val unique = if (people.size > 1) PersonObservation(PersonState.AMBIGUOUS) else observation
-            return runCatching { route.observe(unique, captured) }.getOrDefault(R.string.camera_ptz_uncertain)
+            val zoneState = if (people.isEmpty()) observation else unique
+            return runCatching { route.observe(zoneState, captured) }.getOrDefault(R.string.camera_ptz_uncertain)
         }
         val motor = follower
         return if (motor == null) {
             0
         } else {
-            val unique = if (people.size == 1) observation else PersonObservation(PersonState.AMBIGUOUS)
             runCatching { motor.accept(unique, captured) }
                 .fold({ if (it) 0 else R.string.vision_motion_ended }, { R.string.vision_motion_failed })
         }
+    }
+
+    fun stopLight() {
+        light?.close()
     }
 
     override fun close() {

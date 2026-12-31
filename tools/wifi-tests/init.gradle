@@ -2,6 +2,9 @@
 allprojects { project ->
     project.plugins.withId('com.android.application') {
         project.android.sourceSets.test.java.srcDir(project.rootProject.file("tools/wifi-tests/src"))
+        if (project.findProperty("enableLanSdk") == "true" || project.findProperty("enableXm") == "true") {
+            project.android.sourceSets.test.java.srcDir(project.rootProject.file("tools/wifi-tests/sdk"))
+        }
         project.android.testOptions.unitTests.includeAndroidResources = true
         project.dependencies.add("testImplementation", "org.robolectric:robolectric:4.14.1")
         project.dependencies.add("testImplementation", "androidx.compose.ui:ui-test-junit4:1.7.6")

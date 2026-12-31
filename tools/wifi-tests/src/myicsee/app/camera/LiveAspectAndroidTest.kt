@@ -32,7 +32,7 @@ class LiveAspectAndroidTest {
         try {
             val host = controller.get()
             val ui = LivePreviewUi(host)
-            ui.buildGrid(listOf(camera), 0, 1, dual) { error("Unexpected camera selection") }
+            ui.buildGrid(listOf(camera), 0, dual)
             host.setContentView(ui.layout)
             block(ui)
         } finally {

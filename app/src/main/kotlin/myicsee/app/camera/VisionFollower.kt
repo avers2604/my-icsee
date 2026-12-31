@@ -7,6 +7,7 @@ import myicsee.core.PersonObservation
 import myicsee.core.PersonState
 
 private const val PAN_INTERVAL_MS = 1800L
+private const val REVERSE_INTERVAL_MS = 3500L
 private const val MAX_MOVES = 6
 private const val PAN_LEFT = .28f
 private const val PAN_RIGHT = .72f
@@ -19,6 +20,7 @@ internal class VisionMotion(
 ) {
     private var moved = 0
     private var lastMove = -1L
+    private var lastDirection: Direction? = null
     private var lastSample = -1L
     private var pending: Direction? = null
 
@@ -30,14 +32,17 @@ internal class VisionMotion(
         now: Long,
     ): Direction? {
         if (expired(now)) return null
-        val fresh = now - captured in 0L..MAX_FRAME_AGE_MS && captured > lastSample
+        val fresh = captured >= armedAt && now - captured in 0L..MAX_FRAME_AGE_MS && captured > lastSample
         if (!fresh || lastSample < 0 || captured - lastSample > MAX_FRAME_AGE_MS) pending = null
-        val allowed = lastMove < 0 || captured - lastMove >= PAN_INTERVAL_MS
-        val direction = if (fresh && allowed) direction(result) else null
+        // A delayed video frame immediately after a step can appear to require an opposite step.
+        val requested = if (fresh) direction(result) else null
+        val interval = if (requested == lastDirection) PAN_INTERVAL_MS else REVERSE_INTERVAL_MS
+        val direction = requested.takeIf { lastMove < 0 || captured - lastMove >= interval }
         if (fresh) lastSample = captured
         val ready = direction != null && pending == direction
         pending = if (ready) null else direction
         if (ready) {
+            lastDirection = direction
             lastMove = now
             moved++
         }
