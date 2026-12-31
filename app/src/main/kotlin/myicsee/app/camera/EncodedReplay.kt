@@ -99,6 +99,7 @@ internal class EncodedReplay {
         video = null
         audio = null
     }
+    @OptIn(markerClass = [UnstableApi::class])
     @Synchronized fun accept(format: Format, data: ByteArray, us: Long, sound: Boolean) {
         if (seconds == 0 || sound && !withAudio) return
         if (sound) {
@@ -172,6 +173,7 @@ internal class ReplayClip(
     private val samples: List<ReplayUnit>,
 ) {
     val hasAudio = audio != null && samples.any { it.sound }
+    @OptIn(markerClass = [UnstableApi::class])
     private fun track(f: Format, sound: Boolean): MediaFormat {
         val mime = requireNotNull(f.sampleMimeType)
         val output = if (sound) MediaFormat.createAudioFormat(mime, f.sampleRate, f.channelCount)

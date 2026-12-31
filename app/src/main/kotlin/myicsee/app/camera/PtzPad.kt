@@ -182,7 +182,9 @@ internal object PtzPad {
         button.contentDescription = button.context.getString(label)
     }
 
-    @SuppressLint("ViewConstructor")
+    // CameraTheme uses the platform Material theme. This code-only arrow draws and tints
+    // its own chevron on API 30+ and is also used in builds without the vendor's AppCompat.
+    @SuppressLint("ViewConstructor", "AppCompatCustomView")
     private class Arrow(
         c: Context,
         dir: Direction,
