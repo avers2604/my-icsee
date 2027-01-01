@@ -169,6 +169,7 @@ internal class SdkCameraActivity : ComponentActivity() {
     private fun requestedChannel() = lensLink?.target ?: SdkRecent.read(this, camera.id)
 
     private fun authorized(recent: SdkRecent, network: Network?): Boolean {
+        if (DvripLightingClient.needsReview(this, camera.host())) return false
         val link = lensLink ?: return SdkAccess.allowed(this, camera.id, recent, network)
         val check = if (command == CameraCommand.PAN) CameraCommand.PAN else CameraCommand.ARCHIVE
         return link.target == recent && SdkLensLinks.resolve(this, camera, network, link.lens, check) == link
@@ -211,6 +212,7 @@ internal class SdkCameraActivity : ComponentActivity() {
         controls.addView(note(getString(R.string.sdk24_disclosure)))
         val access = CameraVault.controlAccess(this, camera)
         val fields = ControlFields(this, camera, access.profile)
+        fields.protectControl(access.unreadable, confirmGuest = true)
         credentials = fields
         controls.addView(fields)
         fun input(label: Int, initial: String, digits: Int): EditText {
@@ -333,8 +335,8 @@ internal class SdkCameraActivity : ComponentActivity() {
             return failure(R.string.sdk24_route)
         }
         val inputRevision = if (remember) CameraVault(this).controlRevision(camera.id) else null
-        var persist: (() -> Unit)? = if (remember) {
-            {
+        var persist: (() -> Unit)? = {
+            if (remember) {
                 if (inputRevision == null || CameraVault(this).controlRevision(camera.id) != inputRevision ||
                     !CameraVault.rememberControls(this, camera, user, password, compat)
                 ) {
@@ -343,7 +345,8 @@ internal class SdkCameraActivity : ComponentActivity() {
                     verifiedRevision = CameraVault(this).controlRevision(camera.id)
                 }
             }
-        } else null
+            if (!remote) DvripLightingClient.confirmSaved(this, camera, user, password)
+        }
         val owner = SdkSession(application, camera.host(), device, remote, ::current, { id ->
             persist?.invoke()
             persist = null

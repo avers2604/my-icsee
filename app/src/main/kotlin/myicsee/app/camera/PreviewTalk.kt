@@ -169,6 +169,7 @@ internal class PreviewTalk(
         camera: CameraProfile,
         lease: TalkAdmission.Lease,
     ) {
+        var failure = R.string.talk_failed
         val sent =
             try {
                 lease.use {
@@ -179,6 +180,9 @@ internal class PreviewTalk(
                         }
                     }
                 }
+            } catch (review: ControlReviewRequired) {
+                failure = cameraError(review, R.string.talk_failed)
+                null
             } catch (_: Exception) {
                 null
             }
@@ -188,7 +192,7 @@ internal class PreviewTalk(
             resetPointer()
             render(false)
             if (sent == null && DvripFeedback.watch(ui.status, camera.host())) return@runOnUiThread
-            ui.status.setText(if (sent == null || sent == 0) R.string.talk_failed else R.string.talk_sent)
+            ui.status.setText(if (sent == null || sent == 0) failure else R.string.talk_sent)
         }
     }
 

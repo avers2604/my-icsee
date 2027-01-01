@@ -6,6 +6,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import myicsee.app.R
 import myicsee.app.camera.DvripLightSession.Action
 import java.io.IOException
@@ -28,11 +29,13 @@ internal abstract class DvripControlDialog(
         val password: String,
         val compatible: Boolean,
         val remember: Boolean = false,
+        val unreadable: Boolean = false,
     )
 
     @Volatile private var closed = false
     private var dialog: AlertDialog? = null
     private var fields: ControlFields? = null
+    private var editLogin: (() -> Unit)? = null
     private var client: DvripLightingClient? = null
     private val pending = AtomicReference<DvripDecision<*>?>()
     protected val active get() = !closed && !activity.isFinishing && !activity.isDestroyed
@@ -59,6 +62,7 @@ internal abstract class DvripControlDialog(
     ): CheckBox {
         fields?.clear()
         val input = ControlFields(activity, camera, login.user, login.password)
+        input.protectControl(login.unreadable, confirmGuest = true, forLight = title == R.string.control30_light)
         fields = input
         form.addView(input)
         return CheckBox(activity).apply {
@@ -79,7 +83,7 @@ internal abstract class DvripControlDialog(
 
     protected val savedLogin: Login get() {
         val access = CameraVault.controlAccess(activity, camera)
-        return Login(access.profile.user, access.profile.password, access.compatible)
+        return Login(access.profile.user, access.profile.password, access.compatible, unreadable = access.unreadable)
     }
 
     protected fun askForLogin(
@@ -87,19 +91,38 @@ internal abstract class DvripControlDialog(
         onRead: (Login) -> Unit,
     ) {
         if (!active) return
-        val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val mode = loginFields(form, savedLogin)
+        editLogin = { askForLogin(action, onRead) }
+        val initial = savedLogin
+        val form = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            val inset = (20 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset / 2, inset, inset / 2)
+            addView(TextView(activity).apply { text = activity.getString(R.string.camera_dvrip_consent, camera.host()) })
+        }
+        val mode = loginFields(form, initial)
         form.addView(mode)
         val prompt =
             builder()
-                .setMessage(activity.getString(R.string.camera_dvrip_consent, camera.host()))
                 .setView(ScrollView(activity).apply { addView(form) })
                 .setPositiveButton(action, null)
                 .setNegativeButton(android.R.string.cancel, null)
                 .create()
         val read = replace(prompt) ?: return
         DvripFeedback.form(form, camera.host(), read)
-        read.setOnClickListener { takeLogin(mode.isChecked)?.let(onRead) }
+        read.setOnClickListener {
+            if (read.isEnabled && dialog === prompt) takeLogin(mode.isChecked)?.let(onRead)
+        }
+    }
+
+    /** Always reopen the editor, never replay a failed command or carry a failed secret over. */
+    private fun denied(id: Int) {
+        val edit = editLogin ?: return message(activity.getString(id))
+        val prompt = builder().setTitle(R.string.control30_title)
+            .setMessage(id)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.control30_edit, null)
+            .create()
+        replace(prompt)?.setOnClickListener { if (active && dialog === prompt) edit() }
     }
 
     /** Called only by the authenticated worker. The UI returns a typed choice or closes the session. */
@@ -151,7 +174,7 @@ internal abstract class DvripControlDialog(
             } catch (error: IOException) {
                 val id = cameraError(error, fallback)
                 complete(current) {
-                    message(activity.getString(id))
+                    if (error is DvripLightingClient.LoginDenied) denied(id) else message(activity.getString(id))
                     if (id != R.string.channels_changed) DvripFeedback.failure(dialog, camera.host())
                 }
             } finally {
@@ -174,6 +197,7 @@ internal abstract class DvripControlDialog(
 
     override fun close() {
         closed = true
+        editLogin = null
         pending.getAndSet(null)?.close()
         fields?.clear()
         fields = null
@@ -189,9 +213,9 @@ internal abstract class DvripControlDialog(
 internal class DvripLightingDialog(
     activity: Activity,
     camera: CameraProfile,
-) : DvripControlDialog(activity, camera, R.string.camera_dvrip) {
+) : DvripControlDialog(activity, camera, R.string.control30_light) {
     fun show() {
-        askForLogin(R.string.camera_dvrip_read) { login ->
+        askForLogin(R.string.control30_read) { login ->
             execute("dvrip-lighting", login, request = { client ->
                 client.lighting(login.user, login.password) { status, check ->
                     decide(check, R.string.camera_white_changing) { showOptions(status, it) }

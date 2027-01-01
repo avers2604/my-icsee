@@ -62,6 +62,7 @@ internal class XmPtzPanel(
         }
         val access = CameraVault.controlAccess(host, camera)
         val fields = ControlFields(host, camera, access.profile)
+        fields.protectControl(access.unreadable)
         val compatible =
             CheckBox(host).apply {
                 setText(R.string.dvrip_compat_mode)

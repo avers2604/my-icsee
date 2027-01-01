@@ -22,7 +22,6 @@ import myicsee.core.AlarmWire
 import myicsee.core.ArchiveNavigation
 import myicsee.core.ArchivePlaybackWire
 import myicsee.core.ChannelPolicy
-import myicsee.core.DvripAttemptGuard
 import myicsee.core.ObservationPolicy
 import myicsee.core.TalkDrain
 import org.json.JSONObject
@@ -67,21 +66,37 @@ internal class DvripLightingClient
         private var remember = false
 
         companion object {
-            private val guard = DvripAttemptGuard(SystemClock::elapsedRealtime)
+            private val guard = ControlAttemptGuard()
 
             private val owners = ConcurrentHashMap<String, Use>()
 
             fun busyMessage(host: String) = owners[host]?.label
 
-            @JvmStatic fun loginStatus(host: String) = guard.status(host)
+            @JvmStatic fun loginStatus(context: Context, host: String) = guard.status(context, host)
+
+            fun needsReview(context: Context, host: String) = guard.needsReview(context, host)
+
+            // Called by the authenticated owner after any requested save. Never clear a warning
+            // when a one-off login succeeded but the phone still holds another set of credentials.
+            fun confirmSaved(context: Context, camera: CameraProfile, user: String, password: String) {
+                val host = camera.host()
+                if (!guard.needsReview(context, host)) return
+                val vault = CameraVault(context)
+                val revision = vault.controlRevision(camera.id) ?: return
+                val stored = vault.read(camera.id)?.takeIf { it.host() == host } ?: return
+                val login = vault.verifiedControlLogin(stored) ?: return
+                if (login.user == user && login.password == password && revision == vault.controlRevision(camera.id)) {
+                    guard.confirmSaved(context, host)
+                }
+            }
 
             // Both device transports share one budget. No silent retries after a refused SDK login.
-            fun beginSdk(host: String): Boolean = guard.begin(host).also {
+            fun beginSdk(context: Context, host: String): Boolean = guard.begin(context, host).also {
                 if (it) VisionLightOwner.cancel(host)
             }
 
-            fun finishSdk(host: String, accepted: Boolean, denied: Boolean) {
-                guard.finish(host, if (denied) -1 else if (accepted) ACK else null)
+            fun finishSdk(context: Context, host: String, accepted: Boolean, denied: Boolean) {
+                guard.finish(context, host, if (denied) -1 else if (accepted) ACK else null)
             }
         }
 
@@ -222,7 +237,7 @@ internal class DvripLightingClient
             task: Connection.() -> T,
         ): T {
             val host = camera.host()
-            if (!guard.begin(host)) throw Cooldown()
+            if (!guard.begin(context, host)) throw Cooldown()
             var outcome: Int? = null
             val deadline = Runnable(::close)
             try {
@@ -244,6 +259,7 @@ internal class DvripLightingClient
                         main.post { Toast.makeText(context, R.string.save_error, Toast.LENGTH_SHORT).show() }
                     }
                 }
+                confirmSaved(context, camera, username, password)
                 extendDeadline(deadline, mode)
                 val history = CapabilityHistory.begin(context, camera, false, PORT)
                 return current.task().also { response ->
@@ -262,7 +278,7 @@ internal class DvripLightingClient
                     close()
                 } finally {
                     owners.remove(host)
-                    guard.finish(host, outcome)
+                    guard.finish(context, host, outcome)
                 }
             }
         }

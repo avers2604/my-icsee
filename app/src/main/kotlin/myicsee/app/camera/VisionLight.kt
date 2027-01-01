@@ -174,7 +174,8 @@ internal class VisionLight(
 
     private fun send(turnOff: Boolean) {
         Thread({
-            val result = runCatching { transact(turnOff) }.getOrNull()
+            val attempt = runCatching { transact(turnOff) }
+            val result = attempt.getOrNull()
             main.post {
                 if (turnOff) {
                     VisionLightOwner.retire(host, token)
@@ -187,6 +188,7 @@ internal class VisionLight(
                 } else {
                     VisionLightOwner.retire(host, token)
                     when {
+                        !closed && attempt.exceptionOrNull() is ControlReviewRequired -> notice(R.string.control30_review)
                         result == Change.UNCERTAIN -> notice(R.string.light29_manual)
                         result == Change.VERIFIED -> notice(R.string.vision26_light_verified)
                         !closed -> notice(if (result == Change.NOT_SENT) R.string.vision26_light_skip else R.string.vision26_light_failed)
@@ -211,7 +213,7 @@ internal class VisionLight(
     private fun transact(turnOff: Boolean): Change {
         if (closed) return Change.NOT_SENT
         val camera = target.camera
-        val access = CameraVault.controlAccess(app, camera)
+        val access = CameraVault.reusableAccess(app, camera)
         val session = DvripLightingClient(app, camera, access.compatible)
         client = session
         return try {

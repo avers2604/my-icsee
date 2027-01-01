@@ -113,7 +113,7 @@ internal class SdkSession(
         if (remote) {
             remoteSlot = CloudLogin.shared.begin(device) ?: return fail(R.string.cloud_locked)
         }
-        reserved = DvripLightingClient.beginSdk(host)
+        reserved = DvripLightingClient.beginSdk(app, host)
         if (!reserved) return fail(R.string.cloud_locked)
         safely {
             SdkRuntime.initialize(app)
@@ -230,7 +230,7 @@ internal class SdkSession(
             runCatching { FunSDK.UnRegUser(id) }
         }
         receiver = null
-        if (reserved) DvripLightingClient.finishSdk(host, accepted, denied)
+        if (reserved) DvripLightingClient.finishSdk(app, host, accepted, denied)
         remoteSlot?.end(denied)
         remoteSlot = null
         SdkRuntime.release(this)

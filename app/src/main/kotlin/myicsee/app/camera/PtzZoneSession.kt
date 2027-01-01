@@ -67,7 +67,7 @@ internal class PtzZoneSession(
     /** Read-only firmware check just before the sole automatic recall. No fallback login or writes. */
     private fun firmwareIdle(): Boolean {
         if (!target.supportsPan() || !networkValid()) return false
-        val access = CameraVault.controlAccess(context, owner)
+        val access = CameraVault.reusableAccess(context, owner)
         val check = DvripLightingClient(context, owner, access.compatible)
         trackingCheck = check
         return try {

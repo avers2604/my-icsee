@@ -264,6 +264,7 @@ private fun CameraLogin(
     val fields =
         remember(camera) {
             ControlFields(context, camera, access.profile).apply {
+                protectControl(access.unreadable, confirmGuest = true)
                 onReset { compatible = false }
             }
         }

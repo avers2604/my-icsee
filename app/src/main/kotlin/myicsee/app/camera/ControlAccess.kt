@@ -11,9 +11,11 @@ import myicsee.app.R
 internal class ControlAccess private constructor(
     val profile: CameraProfile,
     val compatible: Boolean,
+    val unreadable: Boolean = false,
 ) {
     /** Local configuration only. A selected login is not evidence that the camera accepted it. */
     fun description(context: Context, camera: CameraProfile, classicOnly: Boolean = false): String {
+        if (unreadable) return context.getString(R.string.control30_unreadable)
         val label = when {
             profile.user.isEmpty() -> R.string.access23_guest
             profile === camera -> R.string.access23_video
@@ -27,6 +29,15 @@ internal class ControlAccess private constructor(
         private const val CLASSIC = "Control"
         private const val COMPATIBLE = "Control.XM"
         private const val FOLLOW_VIDEO = "Control.XM.Video"
+
+        /** A missing login may follow video. A broken or mismatched one requires an explicit edit. */
+        fun stored(camera: CameraProfile, present: Boolean, entry: CameraProfile?): ControlAccess {
+            if (!present) return restore(camera, null)
+            val access = restore(camera, entry)
+            if (access.profile !== camera || access.compatible) return access
+            val empty = checkNotNull(record(camera, "", "", false))
+            return ControlAccess(empty, false, unreadable = true)
+        }
 
         fun record(
             camera: CameraProfile,

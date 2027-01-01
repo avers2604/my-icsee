@@ -25,7 +25,7 @@ internal object OpticalDelay {
     // Only numeric metrics and enum-like labels. No exception text, URLs, names, device or connection IDs.
     fun report(api: Int, sdk: Boolean, ready: Boolean, pair: Boolean, stats: LivePlaybackReport?, delay: Long?): String =
         buildString {
-            appendLine("My iCSee 0.2.0-beta.29")
+            appendLine("My iCSee 0.2.0-beta.30")
             appendLine("Android API=$api SDK=$sdk RTSP=$ready dual=$pair")
             stats?.let {
                 val dec = it.decoder

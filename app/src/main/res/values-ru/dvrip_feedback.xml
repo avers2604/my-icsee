@@ -3,6 +3,19 @@
     <string name="dvrip_session_capacity">Все подключения к камерам заняты. Завершите один из сеансов и повторите попытку.</string>
     <string name="dvrip_login_incomplete">Не удалось установить соединение DVRIP. Проверьте доступ к камере по Wi-Fi. Повторить можно через %1$d с.</string>
     <string name="dvrip_login_refused">Камера отклонила вход для управления (Ret %1$d). Проверьте логин, пароль и права на камере. Повторить можно через %2$d с.</string>
-    <string name="dvrip_login_locked">Камера заблокировала вход (Ret %1$d). Проверьте данные для управления. Приложение разрешит новую попытку через %2$d с.</string>
-    <string name="dvrip_login_ready">Теперь можно повторить попытку вручную.</string>
+    <string name="dvrip_login_locked">Камера заблокировала учётную запись для управления (Ret %1$d). Пауза приложения — ещё %2$d с. Камера может снять блокировку позже.</string>
+    <string name="dvrip_login_ready">Пауза приложения закончилась. Автоматического входа не будет.</string>
+    <string name="dvrip_sdk_pause">Камера отклонила вход через SDK. Пауза приложения — ещё %1$d с.</string>
+    <string name="control30_title">Вход для управления</string>
+    <string name="control30_help">Прямой эфир может работать отдельно. Проверьте логин и пароль самой камеры. Пароль аккаунта iCSee для этого не нужен.</string>
+    <string name="control30_edit">Изменить вход</string>
+    <string name="control30_check">Я проверил данные управления на камере</string>
+    <string name="control30_guest">Камера разрешает управление без логина</string>
+    <string name="control30_required">Сначала подтвердите данные управления. Запрос не отправлен.</string>
+    <string name="control30_review">Камера уже отклоняла вход. Проверьте данные управления в разделе «Подсветка» или «ИИ камеры».</string>
+    <string name="control30_unreadable">Не удалось прочитать сохранённый вход для управления. Введите данные камеры заново. Данные эфира сохранены.</string>
+    <string name="control30_locked_end">Пауза приложения закончилась. Камера всё ещё может блокировать вход. Проверьте данные перед новой попыткой.</string>
+    <string name="control30_video">Для управления выбраны данные эфира. Проверьте, что камера разрешает с ними управлять подсветкой.</string>
+    <string name="control30_read">Прочитать</string>
+    <string name="control30_light">Подсветка камеры</string>
 </resources>

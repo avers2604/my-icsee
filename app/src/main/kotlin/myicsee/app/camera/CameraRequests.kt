@@ -5,6 +5,8 @@ import java.io.IOException
 
 private const val LOCKED_CODE = 205
 
+internal class ControlReviewRequired(val unreadable: Boolean = false) : IOException("Review camera control login")
+
 /** Normalize the Java camera stack's checked exceptions at its boundary.
  * Preserve cancellation and fatal errors. Never expose raw transport messages in the UI.
  */
@@ -24,6 +26,7 @@ internal fun cameraError(
     fallback: Int,
 ): Int =
     when (error) {
+        is ControlReviewRequired -> if (error.unreadable) R.string.control30_unreadable else R.string.control30_review
         is DvripLightingClient.Cooldown -> R.string.dvrip_cooldown
         is DvripLightingClient.LoginDenied ->
             if (error.code ==

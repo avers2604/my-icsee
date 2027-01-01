@@ -19,7 +19,7 @@ internal object DvripFeedback {
         context: Context,
         host: String,
     ): String? {
-        val result = DvripLightingClient.loginStatus(host)
+        val result = DvripLightingClient.loginStatus(context, host)
         if (result.state == DvripAttemptGuard.State.ACTIVE) {
             val label =
                 if (ObservationAdmission.shared.observing(null, host)) {
@@ -53,6 +53,7 @@ internal object DvripFeedback {
                 val code = result.code
                 when (code) {
                     null -> strings.getString(R.string.dvrip_denied)
+                    -1 -> strings.getString(R.string.dvrip_sdk_pause, result.remainingSeconds)
                     LOCKED -> strings.getString(R.string.dvrip_login_locked, code, result.remainingSeconds)
                     else -> strings.getString(R.string.dvrip_login_refused, code, result.remainingSeconds)
                 }
@@ -95,7 +96,8 @@ internal object DvripFeedback {
         if (actions.isEmpty() && text.contentEquals(label.text)) return true
         label.text = text
         for (action in actions) action.isEnabled = false
-        val countdown = Countdown(label, host, actions, text)
+        val locked = DvripLightingClient.loginStatus(label.context, host).code == LOCKED
+        val countdown = Countdown(label, host, actions, text, locked)
         label.addOnAttachStateChangeListener(countdown)
         if (label.isAttachedToWindow) countdown.onViewAttachedToWindow(label)
         return true
@@ -106,6 +108,7 @@ internal object DvripFeedback {
         private val host: String,
         private val actions: Array<out View>,
         private var last: String,
+        private val locked: Boolean,
     ) : Runnable,
         View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) {
@@ -125,7 +128,7 @@ internal object DvripFeedback {
             }
             val text = status(label.context, host)
             if (text == null) {
-                label.setText(R.string.dvrip_login_ready)
+                label.setText(if (locked) R.string.control30_locked_end else R.string.dvrip_login_ready)
                 for (action in actions) action.isEnabled = true
                 label.removeOnAttachStateChangeListener(this)
                 return

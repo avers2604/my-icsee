@@ -30,6 +30,10 @@ internal class ControlFields(
         this(context, camera, initial.user, initial.password)
 
     private var reset: (() -> Unit)? = null
+    private var review: CheckBox? = null
+    private var checkGuest = false
+    private var mustReview = false
+    private var videoHint: TextView? = null
     private val toggle = Button(context).apply { setAllCaps(false) }
     private val details = LinearLayout(context).apply { orientation = VERTICAL }
     private val login = field(R.string.camera_user, false, user)
@@ -74,6 +78,40 @@ internal class ControlFields(
 
     fun onReset(action: () -> Unit) {
         reset = action
+    }
+
+    /** This confirmation is local to the form. It cannot change a lockout or start a request. */
+    fun protectControl(unreadable: Boolean, confirmGuest: Boolean = false, forLight: Boolean = false) {
+        check(review == null)
+        checkGuest = confirmGuest
+        mustReview = unreadable || DvripLightingClient.needsReview(context, camera.host())
+        if (unreadable) addView(TextView(context).apply { setText(R.string.control30_unreadable) }, 0)
+        else if (mustReview) addView(TextView(context).apply { setText(R.string.control30_help) }, 0)
+        else if (forLight) {
+            videoHint = TextView(context).apply { setText(R.string.control30_video) }
+            addView(videoHint, 0)
+        }
+        review = CheckBox(context).apply {
+            isSaveEnabled = false
+            setOnCheckedChangeListener { _, _ -> error = null }
+            this@ControlFields.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        login.doAfterTextChanged { refreshReview() }
+        secret.doAfterTextChanged { refreshReview() }
+        refreshReview()
+        if (mustReview || (checkGuest && user().isEmpty())) expanded(true)
+    }
+
+    private fun refreshReview() {
+        val guest = user().isEmpty()
+        videoHint?.visibility =
+            if (!mustReview && !guest && user() == camera.user && password() == camera.password) View.VISIBLE else View.GONE
+        review?.apply {
+            isChecked = false
+            error = null
+            setText(if (guest) R.string.control30_guest else R.string.control30_check)
+            visibility = if (mustReview || (checkGuest && guest)) View.VISIBLE else View.GONE
+        }
     }
 
     private fun restoreLogin() {
@@ -150,10 +188,25 @@ internal class ControlFields(
     }
 
     fun ready(): Boolean {
-        if (valid(user(), password())) return true
-        expanded(true)
-        login.error = context.getString(R.string.control_invalid)
-        return false
+        if (!valid(user(), password())) {
+            expanded(true)
+            login.error = context.getString(R.string.control_invalid)
+            return false
+        }
+        review?.let { confirmation ->
+            if (!mustReview && DvripLightingClient.needsReview(context, camera.host())) {
+                mustReview = true
+                refreshReview()
+            }
+            if (confirmation.visibility == View.VISIBLE && !confirmation.isChecked) {
+                expanded(true)
+                confirmation.error = context.getString(R.string.control30_required)
+                confirmation.requestRectangleOnScreen(android.graphics.Rect(0, 0, confirmation.width, confirmation.height))
+                Toast.makeText(context, R.string.control30_required, Toast.LENGTH_SHORT).show()
+                return false
+            }
+        }
+        return true
     }
 
     fun user(): String = login.text.toString()

@@ -98,12 +98,8 @@ internal class CameraVault private constructor(
 
     /** A damaged control record must never fall back to another login in the SDK. */
     fun verifiedControlLogin(camera: CameraProfile): CameraProfile? {
-        val vault = CameraVault(context, true)
-        if (!vault.prefs.contains(camera.id)) return camera
-        val record = vault.read(camera.id) ?: return null
-        val access = ControlAccess.restore(camera, record)
-        if (access.profile === camera && !access.compatible) return null
-        return access.profile
+        val access = controlAccess(context, camera)
+        return if (access.unreadable) null else access.profile
     }
 
     inner class CloudStore {
@@ -230,13 +226,24 @@ internal class CameraVault private constructor(
         fun controlAccess(
             context: Context,
             camera: CameraProfile,
-        ): ControlAccess = ControlAccess.restore(camera, CameraVault(context, true).read(camera.id))
+        ): ControlAccess = synchronized(CameraVault::class.java) {
+            val controls = CameraVault(context, true)
+            ControlAccess.stored(camera, controls.prefs.contains(camera.id), controls.read(camera.id))
+        }
+
+        /** Commands without a login form must wait for a reviewed, usable saved login. */
+        fun reusableAccess(context: Context, camera: CameraProfile): ControlAccess {
+            if (DvripLightingClient.needsReview(context, camera.host())) throw ControlReviewRequired()
+            val access = controlAccess(context, camera)
+            if (access.unreadable) throw ControlReviewRequired(unreadable = true)
+            return access
+        }
 
         @JvmStatic
         fun controlLogin(
             context: Context,
             camera: CameraProfile,
-        ): CameraProfile = controlAccess(context, camera).profile
+        ): CameraProfile = reusableAccess(context, camera).profile
 
         @JvmStatic
         fun rememberControls(

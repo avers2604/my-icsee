@@ -57,7 +57,11 @@ internal object CloudRouter {
                 !HomeVpn.selected(context, camera.id) &&
                 CameraReachability.network(context, camera) == null
             ) {
-                val login = CameraVault.controlLogin(context, camera)
+                val login = try {
+                    CameraVault.controlLogin(context, camera)
+                } catch (_: ControlReviewRequired) {
+                    return null
+                }
                 CloudTarget(link.serial, login.user, login.password, link.channel)
             } else {
                 null

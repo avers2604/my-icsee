@@ -3,6 +3,19 @@
     <string name="dvrip_session_capacity">All camera connections are busy. End a session and try again.</string>
     <string name="dvrip_login_incomplete">Could not establish a DVRIP connection. Check that the camera is reachable over Wi-Fi. Try again in %1$d s.</string>
     <string name="dvrip_login_refused">The camera denied control access (Ret %1$d). Check the camera username, password and permissions. Try again in %2$d s.</string>
-    <string name="dvrip_login_locked">The camera locked the account (Ret %1$d). Check your control credentials. The app will allow another attempt in %2$d s.</string>
-    <string name="dvrip_login_ready">You can now try again manually.</string>
+    <string name="dvrip_login_locked">The camera locked the control account (Ret %1$d). The app will wait %2$d s. The camera may stay locked longer.</string>
+    <string name="dvrip_login_ready">The app’s pause has ended. Sign-in will not restart automatically.</string>
+    <string name="dvrip_sdk_pause">The camera declined SDK sign-in. The app will wait %1$d s.</string>
+    <string name="control30_title">Camera control sign-in</string>
+    <string name="control30_help">Video can work independently. Check the local camera username and password. Your iCSee account password is not required.</string>
+    <string name="control30_edit">Edit sign-in</string>
+    <string name="control30_check">I checked the control login on the camera</string>
+    <string name="control30_guest">This camera allows control without a username</string>
+    <string name="control30_required">Confirm the control login first. No request was sent.</string>
+    <string name="control30_review">The camera previously declined sign-in. Review your control login under Light or Camera AI.</string>
+    <string name="control30_unreadable">The saved control login could not be read. Enter the camera login again. Your live video login is unchanged.</string>
+    <string name="control30_locked_end">The app’s pause has ended. The camera may still be locked. Check the login before trying again.</string>
+    <string name="control30_video">The live video login is selected. Check that the camera allows it to control the light.</string>
+    <string name="control30_read">Read settings</string>
+    <string name="control30_light">Camera light</string>
 </resources>
