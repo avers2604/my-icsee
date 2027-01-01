@@ -104,6 +104,8 @@ internal class LivePreviewUi(
     private val name = TextView(host)
     private val pad = LiveLayout.dp(host, OUTER_DP)
     private var focused = false
+    var controlsHidden = false
+        private set
     lateinit var first: CameraVideoFrame
         private set
     var second: CameraVideoFrame? = null
@@ -347,13 +349,23 @@ internal class LivePreviewUi(
         scroll.alpha = 1f
     }
 
+    /** Occupied action slots always win, even when a delayed callback was already queued. */
+    val canHideHeader: Boolean
+        get() = overlayAvailable && !overlay.toggle.isSelected && overlay.badge.visibility != View.VISIBLE &&
+            actions.stop.visibility != View.VISIBLE && visionStop.visibility != View.VISIBLE && retry.visibility != View.VISIBLE
+
+    fun idleHeader(idle: Boolean) {
+        controlsHidden = idle && canHideHeader
+        header.visible(!host.isInPictureInPictureMode && !controlsHidden)
+    }
+
     fun showFocus(
         focus: Boolean,
         resumed: Boolean,
     ) {
         focused = focus
         val inPip = host.isInPictureInPictureMode
-        header.visible(!inPip)
+        idleHeader(false)
         status.visible(!inPip)
         overlay.focus(focus && !inPip)
         val show = PreviewLayoutPolicy.controls(focus, inPip)

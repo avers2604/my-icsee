@@ -17,6 +17,7 @@ internal class VisionEventChoices(private val host: Activity, private val replay
     private val journal = check(R.string.vision28_journal)
     private val animals = check(R.string.vision28_animals)
     private val vehicles = check(R.string.vision28_vehicles)
+    private val unattended = check(R.string.conditions29_bag)
     private val crossing = check(R.string.vision28_crossing)
     private val dwell = check(R.string.vision28_dwell)
     private val clips = check(R.string.vision28_clips)
@@ -34,6 +35,7 @@ internal class VisionEventChoices(private val host: Activity, private val replay
             addView(TextView(host).apply { setText(R.string.vision28_note) })
             addView(animals)
             addView(vehicles)
+            addView(unattended)
             addView(dwell)
             addView(crossing)
             val label = TextView(host)
@@ -58,7 +60,7 @@ internal class VisionEventChoices(private val host: Activity, private val replay
         }
         journal.setOnCheckedChangeListener { _, enabled ->
             if (!enabled) {
-                for (check in listOf(animals, vehicles, crossing, dwell, clips)) check.isChecked = false
+                for (check in listOf(animals, vehicles, unattended, crossing, dwell, clips)) check.isChecked = false
             }
             detail.visible(enabled)
         }
@@ -69,6 +71,7 @@ internal class VisionEventChoices(private val host: Activity, private val replay
     fun options(): VisionEventOptions? = if (!journal.isChecked) null else VisionEventOptions(
         animals = animals.isChecked,
         vehicles = vehicles.isChecked,
+        unattended = unattended.isChecked,
         crossingAt = divider.progress.takeIf { crossing.isChecked },
         dwell = dwell.isChecked,
         clips = clips.isChecked && replay?.seconds == 0,

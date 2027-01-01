@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -65,6 +66,17 @@ internal class CameraPreviewActivity :
     private val automatic = AutoPlayback(this, prefs, recovery::rememberStream)
     private lateinit var tools: ViewerTools
     private var focusMode = false
+    private var touching = false
+    private var idleTimerPending = false
+    private val accessibility by lazy { getSystemService(AccessibilityManager::class.java) }
+    private val accessibilityChanged = AccessibilityManager.AccessibilityStateChangeListener { refreshIdle(true) }
+    private val idleTimer = Runnable {
+        idleTimerPending = false
+        if (!touching && idleAllowed()) {
+            ui.idleHeader(true)
+            updateNavigation()
+        }
+    }
     private var pipRequested = false
     private var returning = false
     private var resumeNetwork: Network? = null
@@ -228,7 +240,8 @@ internal class CameraPreviewActivity :
     /** Stop the previous decoder before the camera hands off to its native player. */
     fun cameraCommand(command: CameraCommand, cue: ArchiveCue? = null): Boolean {
         if (handingOff || !interactive) return true
-        if (!SdkEntry.enabled || CloudProvider.AVAILABLE || !device || focusMode) return false
+        if (!SdkEntry.enabled || CloudProvider.AVAILABLE || focusMode ||
+            (!device && command != CameraCommand.PAN && command != CameraCommand.ARCHIVE)) return false
         if (talk.active || recording) {
             if (command == CameraCommand.CONFIGURE || command == CameraCommand.CONNECTION) {
                 message(R.string.sdk25_wait)
@@ -380,11 +393,38 @@ internal class CameraPreviewActivity :
         updateDeviceActions()
         recovery.update(ui, active, failedStream(), talk.active)
         tools.refresh(dialog is CameraPtzDialog)
+        refreshIdle()
         updateNavigation()
     }
 
+    private fun idleAllowed(): Boolean =
+        focusMode && interactive && hasWindowFocus() && ui.layout.isInTouchMode &&
+            accessibility?.isEnabled == false && ui.canHideHeader && active.ready &&
+            (!dual || (primary.ready && secondary.ready)) && dialog == null && switching == null &&
+            !talk.active && !recording && !tools.analysisActive
+
+    private fun cancelIdleTimer() {
+        if (idleTimerPending) ui.layout.removeCallbacks(idleTimer)
+        idleTimerPending = false
+    }
+
+    private fun refreshIdle(reveal: Boolean = false) {
+        if (!::ui.isInitialized) return
+        val allowed = idleAllowed()
+        if (reveal || !allowed) {
+            cancelIdleTimer()
+            if (ui.controlsHidden) {
+                ui.idleHeader(false)
+                updateNavigation()
+            }
+        }
+        if (allowed && !touching && !ui.controlsHidden && !idleTimerPending) {
+            idleTimerPending = ui.layout.postDelayed(idleTimer, 4_000L)
+        }
+    }
+
     private fun updateNavigation() {
-        navigation.display(selected, cameras.size, focusMode && interactive && dialog == null &&
+        navigation.display(selected, cameras.size, focusMode && !ui.controlsHidden && interactive && dialog == null &&
             !ui.overlay.toggle.isSelected && !talk.active && !recording && active.ready)
     }
 
@@ -724,6 +764,7 @@ internal class CameraPreviewActivity :
         if (::ui.isInitialized) {
             (dialog as? CameraPtzDialog)?.focusLost()
             ui.arrange(newConfig, dual)
+            refreshIdle(true)
             updateSystemBars()
         }
     }
@@ -749,19 +790,43 @@ internal class CameraPreviewActivity :
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) refreshIdle(true)
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            refreshIdle(true)
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touching = true
+            cancelIdleTimer()
+        }
         // Android can split pointers across the video and the floating keypad.
         if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && dialog is CameraPtzDialog) {
             (dialog as CameraPtzDialog).focusLost()
             return true
         }
-        return super.dispatchTouchEvent(event)
+        val handled = super.dispatchTouchEvent(event)
+        // Restore after dispatch. The revealing touch must never press a newly visible button.
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            touching = false
+            refreshIdle(true)
+        }
+        return handled
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus && ::talk.isInitialized) talk.focusLost()
         if (!hasFocus) (dialog as? CameraPtzDialog)?.focusLost()
+        if (!hasFocus) touching = false
+        refreshIdle(true)
         if (hasFocus && ::ui.isInitialized) updateSystemBars()
     }
 
@@ -781,6 +846,8 @@ internal class CameraPreviewActivity :
         super.onResume()
         resumed = true
         if (!::ui.isInitialized) return
+        accessibility?.addAccessibilityStateChangeListener(accessibilityChanged)
+        refreshIdle(true)
         // Multi-window may skip onStop/onStart, even when the SDK opened before the first frame.
         if (handingOff && !isFinishing) resumePlayback()
         updateSystemBars()
@@ -812,6 +879,9 @@ internal class CameraPreviewActivity :
         switching?.dismiss()
         automatic.cancel()
         if (::ui.isInitialized) {
+            accessibility?.removeAccessibilityStateChangeListener(accessibilityChanged)
+            touching = false
+            refreshIdle(true)
             clearOverlays()
             closeControls()
             setAudio(false)

@@ -1,0 +1,9 @@
+<resources>
+    <string name="light29_auto">Turn off after 5 seconds without people while live view is open</string>
+    <string name="light29_wait">Light confirmed on. Keep live view and on-device detection open for automatic switch-off.</string>
+    <string name="light29_off">Camera confirmed the light is off.</string>
+    <string name="light29_manual">Switch-off was not confirmed. Check the light and switch it off manually in Light if needed.</string>
+    <string name="widget29_auto">Refresh every 15 seconds while this lens is open on screen</string>
+    <string name="widget29_active">Auto-refresh is on for this view. Clear stops it and removes the snapshot.</string>
+    <string name="widget29_failed">Auto-refresh stopped. Check live view and set the widget again.</string>
+</resources>

@@ -9,7 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 
 "$JAVA_HOME/bin/javac" -J-XX:ActiveProcessorCount=1 -J-Xmx96m -J-XX:+UseSerialGC \
-    -proc:none -cp "$MEDIA_CP" -d "$work" -h "$work" "$src/MediaLab.java"
+    -proc:none -cp "$MEDIA_CP" -d "$work" -h "$work" "$src/MediaLab.java" "$src/CpuClock.java"
 rustc --edition 2021 --crate-name media_kernels --crate-type cdylib \
     -C opt-level=3 -C codegen-units=1 -C panic=abort -C strip=symbols \
     -o "$work/libmedia_kernels.so" "$src/media.rs"

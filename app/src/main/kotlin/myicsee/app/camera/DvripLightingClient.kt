@@ -76,7 +76,9 @@ internal class DvripLightingClient
             @JvmStatic fun loginStatus(host: String) = guard.status(host)
 
             // Both device transports share one budget. No silent retries after a refused SDK login.
-            fun beginSdk(host: String): Boolean = guard.begin(host)
+            fun beginSdk(host: String): Boolean = guard.begin(host).also {
+                if (it) VisionLightOwner.cancel(host)
+            }
 
             fun finishSdk(host: String, accepted: Boolean, denied: Boolean) {
                 guard.finish(host, if (denied) -1 else if (accepted) ACK else null)
@@ -164,6 +166,7 @@ internal class DvripLightingClient
             val use: Use = Use.CONTROL,
             val decision: Boolean = false,
             val expected: Network? = null,
+            val archiveChannel: Int? = null,
         )
 
         private fun connect(
@@ -242,7 +245,11 @@ internal class DvripLightingClient
                     }
                 }
                 extendDeadline(deadline, mode)
-                return current.task().also { XmEvidence.note(camera.id, mode.use.name, R.string.cap_read) }
+                val history = CapabilityHistory.begin(context, camera, false, PORT)
+                return current.task().also { response ->
+                    XmEvidence.note(camera.id, mode.use.name, R.string.cap_read)
+                    if (history != null) rememberResponse(history, mode, response)
+                }
             } catch (failure: IOException) {
                 if (!closed || failure is LoginDenied) {
                     XmEvidence.note(camera.id, mode.use.name,
@@ -260,12 +267,43 @@ internal class DvripLightingClient
             }
         }
 
+        private fun rememberResponse(history: CapabilityHistory, mode: Mode, response: Any?) {
+            when (response) {
+                is SelectedArchive -> if (response.entries.entries().isNotEmpty()) {
+                    history.note(ObservedFeature.RECORDINGS, response.channel)
+                }
+                is DvripArchiveCatalog -> if (response.entries().isNotEmpty() && mode.archiveChannel != null) {
+                    history.note(ObservedFeature.RECORDINGS, mode.archiveChannel)
+                }
+                is DvripLightSession.Result -> if (!response.ambiguous &&
+                    (response.status.white != null || response.status.quickWhite != null)
+                ) history.note(ObservedFeature.LIGHT)
+                is PersonTracking.State -> {
+                    if (response.tracking != null) history.note(ObservedFeature.TRACK)
+                    if (response.human != null) history.note(ObservedFeature.PERSON)
+                }
+                is DvripSmartStatus -> {
+                    if (response.tracking != null) history.note(ObservedFeature.TRACK)
+                    if (response.human != null) history.note(ObservedFeature.PERSON)
+                    if (response.motion != null) history.note(ObservedFeature.MOTION)
+                    if (response.dayNight != null) history.note(ObservedFeature.NIGHT)
+                }
+                Change.VERIFIED -> if (mode.use == Use.LIGHT) history.note(ObservedFeature.LIGHT, 0)
+                else -> when (mode.use) {
+                    Use.VOICE -> if (response is Int && response > 0) history.note(ObservedFeature.TALK)
+                    Use.EVENTS -> history.note(ObservedFeature.EVENTS)
+                    else -> Unit
+                }
+            }
+        }
+
         fun lighting(
             user: String,
             password: String,
             choose: (DvripLightingStatus, () -> Unit) -> DvripLightSession.Action,
         ): DvripLightSession.Result =
             session(user, password, Mode(use = Use.LIGHT, decision = true)) {
+                VisionLightOwner.cancel(camera.host())
                 DvripLightSession.run(LightPort(this)) { status ->
                     checkNetwork()
                     choose(status, checkNetwork)
@@ -276,10 +314,12 @@ internal class DvripLightingClient
             user: String,
             password: String,
             expected: Network,
+            turnOff: Boolean,
             allowed: () -> Boolean,
         ): Change =
             session(user, password, Mode(use = Use.LIGHT, expected = expected)) {
-                VisionLightCommand.enable(LightPort(this), allowed)
+                if (turnOff) VisionLightCommand.disable(LightPort(this), allowed)
+                else VisionLightCommand.enable(LightPort(this), allowed)
             }
 
         @Throws(Exception::class)
@@ -363,7 +403,7 @@ internal class DvripLightingClient
             channel: Int = 0,
         ): DvripArchiveCatalog {
             if (day == null || channel !in 0..LAST_CHANNEL) throw IOException("Invalid archive selection")
-            return session(username, password, Mode(use = Use.ARCHIVE)) { catalog(day, channel) }
+            return session(username, password, Mode(use = Use.ARCHIVE, archiveChannel = channel)) { catalog(day, channel) }
         }
 
         /** Selected catalog entry only. No file writes or automatic retries. */
@@ -451,6 +491,10 @@ internal class DvripLightingClient
                             if (controller.closed) throw IOException("PTZ cancelled")
                             ptzRead(sequence, query)
                         }
+                    val memory = CapabilityHistory.begin(context, camera, false, PORT)
+                    plan.motors.filter { it.source != XmPtzMotor.Source.LEGACY }.forEach {
+                        memory?.note(ObservedFeature.PTZ, it.channel)
+                    }
                     controller.connected(MotorLink(this, main, deadline, controller), plan)
                 } finally {
                     main.removeCallbacks(deadline)

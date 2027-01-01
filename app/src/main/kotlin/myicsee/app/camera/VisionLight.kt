@@ -8,6 +8,7 @@ import myicsee.app.R
 import myicsee.app.camera.DvripLightingClient.Change
 import myicsee.core.PersonObservation
 import myicsee.core.PersonState
+import java.util.concurrent.ConcurrentHashMap
 
 private const val LIGHT_ARM_MS = 60_000L
 private const val LIGHT_FRESH_MS = 500L
@@ -59,14 +60,21 @@ internal class VisionLightPolicy(
         started && !retired && now - armedAt in 0L until LIGHT_ARM_MS && now - last in 0L..LIGHT_FRESH_MS
 }
 
-/** Read-only on a multi-channel recorder, unknown switch, or already lit camera. */
+/** Read-only on a multi-channel recorder, unknown switch, or a switch that no longer matches its expected state. */
 internal object VisionLightCommand {
     private class Skip : Exception()
 
     fun enable(
         port: DvripLightSession.Port,
         allowed: () -> Boolean,
-    ): Change {
+    ): Change = change(port, false, allowed)
+
+    fun disable(
+        port: DvripLightSession.Port,
+        allowed: () -> Boolean,
+    ): Change = change(port, true, allowed)
+
+    private fun change(port: DvripLightSession.Port, expected: Boolean, allowed: () -> Boolean): Change {
         if (!allowed()) return Change.NOT_SENT
         // The regular session rechecks the input count, support and switch.
         // Recheck the live detection after those reads, just before writing.
@@ -80,7 +88,7 @@ internal object VisionLightCommand {
         }
         return try {
             DvripLightSession.run(guarded) { status ->
-                if (status.quickWhite != false || !allowed()) throw Skip()
+                if (status.quickWhite != expected || !allowed()) throw Skip()
                 DvripLightSession.Action.QUICK
             }.outcome ?: Change.NOT_SENT
         } catch (_: Skip) {
@@ -89,48 +97,127 @@ internal object VisionLightCommand {
     }
 }
 
+/** Lease exists only in memory. Explicit control or a replacement session invalidates it. */
+internal object VisionLightOwner {
+    private val tokens = ConcurrentHashMap<String, Any>()
+    fun take(host: String, token: Any) { tokens[host] = token }
+    fun holds(host: String, token: Any) = tokens[host] === token
+    fun retire(host: String, token: Any) { tokens.remove(host, token) }
+    fun cancel(host: String) { tokens.remove(host) }
+}
+
+/** Require a continuous empty view after our own verified write. Stale video is not evidence of absence. */
+internal class LightDeparture {
+    private var armed = false
+    private var attempted = false
+    private var first = -1L
+    private var last = -1L
+
+    @Synchronized
+    fun enabled(result: Change) {
+        armed = result == Change.VERIFIED && !attempted
+    }
+
+    @Synchronized
+    fun observe(state: PersonState, captured: Long, now: Long): Boolean {
+        if (!armed) return false
+        if (state != PersonState.ABSENT || captured <= last || now - captured !in 0L..LIGHT_FRESH_MS) {
+            first = -1L
+            if (attempted) armed = false
+            last = maxOf(captured, last)
+            return false
+        }
+        if (first < 0 || captured - last > MAX_GAP) {
+            first = captured
+            if (attempted) armed = false
+        }
+        last = captured
+        if (attempted || captured - first < WAIT) return false
+        attempted = true
+        return true
+    }
+
+    @Synchronized
+    fun current(now: Long) = armed && attempted && now - last in 0L..LIGHT_FRESH_MS
+
+    companion object {
+        private const val MAX_GAP = 750L
+        private const val WAIT = 5_000L
+    }
+}
+
 /** Network I/O never blocks frame analysis. Stopping the view retires the socket. */
 internal class VisionLight(
     private val target: VisionTarget,
+    private val autoOff: Boolean = false,
 ) : AutoCloseable {
     private val app = target.frame.context.applicationContext
+    private val host = target.camera.host()
+    private val token = Any()
     private val main = Handler(Looper.getMainLooper())
     private val policy = VisionLightPolicy(SystemClock.elapsedRealtime())
+    private val departure = LightDeparture()
+    private val vault = CameraVault(app)
+    private val revision = vault.controlRevision(target.camera.id)
+    private var needsCheck = false
     @Volatile private var closed = false
     @Volatile private var client: DvripLightingClient? = null
 
-    fun observe(
-        result: PersonObservation,
-        captured: Long,
-    ) {
-        if (!closed && policy.observe(result, captured, SystemClock.elapsedRealtime())) {
-            Thread({
-                val message = runCatching { enable() }.getOrDefault(R.string.vision26_light_failed)
-                main.post {
-                    if (!closed) Toast.makeText(app, message, Toast.LENGTH_LONG).show()
-                }
-            }, "MyICSee-person-light").start()
+    fun observe(result: PersonObservation, captured: Long) {
+        if (closed) return
+        val now = SystemClock.elapsedRealtime()
+        when {
+            policy.observe(result, captured, now) -> send(false)
+            autoOff && departure.observe(result.state, captured, now) -> send(true)
         }
     }
 
-    private fun allowed(): Boolean {
-        if (closed || CameraReachability.network(app, target.camera) != target.network) return false
-        val now = SystemClock.elapsedRealtime()
-        return !closed && now - target.clock.get() in 0L..LIGHT_FRESH_MS && policy.current(now)
+    private fun send(turnOff: Boolean) {
+        Thread({
+            val result = runCatching { transact(turnOff) }.getOrNull()
+            main.post {
+                if (turnOff) {
+                    VisionLightOwner.retire(host, token)
+                    needsCheck = false
+                    if (!closed) notice(if (result == Change.VERIFIED) R.string.light29_off else R.string.light29_manual)
+                } else if (result == Change.VERIFIED && autoOff && !closed && VisionLightOwner.holds(host, token)) {
+                    needsCheck = true
+                    departure.enabled(result)
+                    notice(R.string.light29_wait)
+                } else {
+                    VisionLightOwner.retire(host, token)
+                    when {
+                        result == Change.UNCERTAIN -> notice(R.string.light29_manual)
+                        result == Change.VERIFIED -> notice(R.string.vision26_light_verified)
+                        !closed -> notice(if (result == Change.NOT_SENT) R.string.vision26_light_skip else R.string.vision26_light_failed)
+                        else -> Unit
+                    }
+                }
+            }
+        }, "MyICSee-person-light").start()
     }
 
-    private fun enable(): Int {
+    private fun notice(message: Int) = Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+
+    private fun allowed(turnOff: Boolean): Boolean {
+        if (closed || CameraReachability.network(app, target.camera) != target.network) return false
+        if (autoOff && (revision == null || revision != vault.controlRevision(target.camera.id) ||
+            !VisionLightOwner.holds(host, token))) return false
+        val now = SystemClock.elapsedRealtime()
+        val valid = if (turnOff) departure.current(now) else policy.current(now)
+        return !closed && now - target.clock.get() in 0L..LIGHT_FRESH_MS && valid
+    }
+
+    private fun transact(turnOff: Boolean): Change {
+        if (closed) return Change.NOT_SENT
         val camera = target.camera
         val access = CameraVault.controlAccess(app, camera)
         val session = DvripLightingClient(app, camera, access.compatible)
         client = session
         return try {
-            if (!allowed()) return R.string.vision26_light_skip
-            when (session.personLight(access.profile.user, access.profile.password, target.network, ::allowed)) {
-                Change.VERIFIED -> R.string.vision26_light_verified
-                Change.UNCERTAIN -> R.string.camera_white_uncertain
-                Change.NOT_SENT -> R.string.vision26_light_skip
-            }
+            if (!turnOff && autoOff) VisionLightOwner.take(host, token)
+            if (!allowed(turnOff)) return Change.NOT_SENT
+            session.personLight(access.profile.user, access.profile.password, target.network, turnOff) { allowed(turnOff) }
         } finally {
             session.close()
             client = null
@@ -138,7 +225,10 @@ internal class VisionLight(
     }
 
     override fun close() {
+        if (closed) return
         closed = true
+        VisionLightOwner.retire(host, token)
         client?.close()
+        if (needsCheck) notice(R.string.light29_manual)
     }
 }

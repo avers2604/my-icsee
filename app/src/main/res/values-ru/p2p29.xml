@@ -1,0 +1,8 @@
+<resources>
+    <string name="p2p29_open">Открыть сохранённую камеру через P2P</string>
+    <string name="p2p29_local">Есть локальный маршрут. Чтобы проверить P2P, откройте камеру вне домашней сети.</string>
+    <string name="p2p29_offline">Нет подтверждённого доступа к интернету. Подключение не начато.</string>
+    <string name="p2p29_saved">Сначала сохраните изменения номера, канала и разрешения P2P.</string>
+    <string name="p2p29_consent">Для этой камеры нет сохранённого разрешения P2P.</string>
+    <string name="p2p29_ready">Маршрут допускает попытку подключения через P2P.</string>
+</resources>

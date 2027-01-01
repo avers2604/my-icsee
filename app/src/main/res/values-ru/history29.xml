@@ -1,0 +1,14 @@
+<resources>
+    <string name="history29_title">История проверок · %1$d</string>
+    <string name="history29_note">Последний успешный ответ по каждой функции для этого профиля. До 64 отметок. История не даёт доступа к камере и не гарантирует выполнение команд.</string>
+    <string name="history29_empty">Сохранённых ответов пока нет. Они появятся после использования функций камеры.</string>
+    <string name="history29_clear">Очистить историю проверок</string>
+    <string name="history29_channel">Канал %1$d</string>
+    <string name="history29_device">Устройство</string>
+    <string name="history29_live">Прямой эфир</string>
+    <string name="history29_records">Получен список записей</string>
+    <string name="history29_play">Воспроизведение с карты</string>
+    <string name="history29_motor">Камера сообщила о приводе</string>
+    <string name="history29_voice">Камера приняла запрос на разговор</string>
+    <string name="history29_events">Подписка на события</string>
+</resources>

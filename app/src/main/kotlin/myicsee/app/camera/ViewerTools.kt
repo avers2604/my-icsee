@@ -21,6 +21,7 @@ internal class ViewerTools(
     private val capture = LiveCapture(host, { active().videoClock.get() }) { host.refresh() }
     val recording get() = capture.recording
     fun stopRecording() = capture.close()
+    private val widget = CameraWidget.Stream(host, active, target)
     private val replayControl = ReplayControl(host)
     private val timer = object : Runnable {
         override fun run() {
@@ -41,6 +42,7 @@ internal class ViewerTools(
     private lateinit var actions: ViewerActions
     private var frame: CameraVideoFrame? = null
     private var analysing = false
+    val analysisActive get() = analysing
     private val tick =
         object : Runnable {
             override fun run() {
@@ -59,10 +61,10 @@ internal class ViewerTools(
             }
         }
         actions.widget.setOnClickListener {
-            host.present { CameraWidget.show(host, active(), target()) }
+            host.present { widget.show() }
         }
         actions.capabilities.setOnClickListener {
-            host.present { CapabilitySheet(host, ui, active()).also { it.show() } }
+            host.present { CapabilitySheet(host, ui, active(), target()).also { it.show() } }
         }
         actions.photo.setOnClickListener {
             if (host.interactive && active().ready) capture.photo(target())
@@ -160,6 +162,7 @@ internal class ViewerTools(
     }
 
     fun halt() {
+        widget.stop()
         capture.close()
         active().replay?.enable(0, false)
         clearGestures()

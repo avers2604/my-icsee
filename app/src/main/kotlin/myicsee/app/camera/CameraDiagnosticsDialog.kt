@@ -114,6 +114,9 @@ internal class CameraDiagnosticsDialog(
                 }
             })
         }
+        if (SdkEntry.enabled && !CloudProvider.AVAILABLE) {
+            form.addView(TextView(activity).apply { setText(R.string.cloud_disabled) })
+        }
         form.addView(result)
         form.addView(Button(activity).apply {
             isAllCaps = false

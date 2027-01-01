@@ -32,6 +32,7 @@ internal class SdkSettings(
     private val box: LinearLayout,
     private val connected: () -> Boolean = { true },
 ) : AutoCloseable {
+    var onRead: ((SdkSection) -> Unit)? = null
     private val ui = Handler(Looper.getMainLooper())
     private var next: Pending? = null
     private var closed = false
@@ -96,6 +97,7 @@ internal class SdkSettings(
         if (result != null) note(host.getString(result))
         val fields = state?.fields(abilities).orEmpty()
         val info = state?.observations().orEmpty()
+        if (active && connected() && (info.isNotEmpty() || fields.isNotEmpty())) onRead?.invoke(section)
         if (result == null && info.isEmpty() && fields.isEmpty()) note(host.getString(R.string.sdk24_cfg_unavailable))
         info.forEach { (title, value) ->
             val display = if (section == SdkSection.STREAMS) when (value) {

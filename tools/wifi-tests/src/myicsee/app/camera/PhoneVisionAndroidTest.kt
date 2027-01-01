@@ -62,13 +62,17 @@ class PhoneVisionAndroidTest {
             val boxes = choices(form)
             val journal = boxes.single { it.text == host.get().getString(R.string.vision28_journal) }
             val clip = boxes.single { it.text == host.get().getString(R.string.vision28_clips) }
+            val unattended = boxes.single { it.text == host.get().getString(R.string.conditions29_bag) }
             assertTrue(prefs.options() == null)
             journal.isChecked = true
             assertEquals(VisionEventOptions(), prefs.options())
             clip.isChecked = true
+            unattended.isChecked = true
             assertTrue(checkNotNull(prefs.options()).clips)
+            assertTrue(checkNotNull(prefs.options()).unattended)
             journal.isChecked = false
             assertFalse(clip.isChecked)
+            assertFalse(unattended.isChecked)
             assertTrue(prefs.options() == null)
         } finally {
             host.destroy()
@@ -113,10 +117,22 @@ class PhoneVisionAndroidTest {
                 economy.isChecked = true
                 if (offersPan) {
                     val follow = boxes.single { it.text == host.getString(R.string.vision_follow) }
+                    val choose = boxes.single { it.text == host.getString(R.string.vision29_choose) }
+                    val home = boxes.single { it.text == host.getString(R.string.vision29_home) }
+                    assertEquals(View.GONE, choose.visibility)
+                    assertEquals(View.GONE, home.visibility)
                     follow.isChecked = true
+                    assertEquals(View.VISIBLE, choose.visibility)
+                    assertEquals(View.VISIBLE, home.visibility)
+                    choose.isChecked = true
+                    home.isChecked = true
                     assertFalse(economy.isChecked)
                     assertFalse(economy.isEnabled)
                     follow.isChecked = false
+                    assertFalse(choose.isChecked)
+                    assertFalse(home.isChecked)
+                    assertEquals(View.GONE, choose.visibility)
+                    assertEquals(View.GONE, home.visibility)
                     assertTrue(economy.isEnabled)
                 }
                 vision.close()

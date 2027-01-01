@@ -8,20 +8,28 @@ import android.net.Network
 internal object SdkEntry {
     const val enabled = true
     const val REMOTE = "sdk_remote"
+    const val LENS = "sdk_verified_lens"
+    const val STAMP = "sdk_verified_link"
     const val COMMAND = "camera_command"
 
     fun dispatch(host: Activity, camera: CameraProfile, lens: Int, command: CameraCommand, cue: ArchiveCue? = null): Boolean {
         if (CloudProvider.AVAILABLE || HomeVpn.selected(host, camera.id)) return false
         val recent = SdkRecent.read(host, camera.id)
-        if (cue != null && (command != CameraCommand.ARCHIVE || cue.channel != recent.channel)) return false
         val route = direct(host, camera)
         val allowed = SdkAccess.allowed(host, camera.id, recent, route)
-        if (!SdkAccess.route(command, lens, camera.hasSecondLens(), route != null, allowed)) return false
+        val link = if (camera.hasSecondLens()) SdkLensLinks.resolve(host, camera, route, lens, command) else null
+        if (link != null && !matchingLiveProfile(camera, CameraVault(host).read(camera.id) ?: return false)) return false
+        if (cue != null && (command != CameraCommand.ARCHIVE || cue.channel != (link?.target ?: recent).channel)) return false
+        if (link == null && !SdkAccess.route(command, lens, camera.hasSecondLens(), route != null, allowed)) return false
         host.startActivity(
             Intent(host, SdkCameraActivity::class.java)
                 .putExtra(CloudRouter.ID, camera.id)
                 .putExtra(COMMAND, command.name)
                 .apply {
+                    if (link != null) {
+                        putExtra(LENS, link.lens)
+                        putExtra(STAMP, link.stamp)
+                    }
                     if (cue != null) {
                         putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_CHANNEL, cue.channel)
                         putExtra(CameraPreviewActivity.EXTRA_ARCHIVE_DAY, cue.at.toLocalDate().toEpochDay())
@@ -40,7 +48,7 @@ internal object SdkEntry {
         val recent = SdkRecent.read(host, camera.id)
         return when {
             !SdkAccess.allowed(host, camera.id, recent, route) -> host.getString(myicsee.app.R.string.camera26_setup)
-            camera.hasSecondLens() -> host.getString(myicsee.app.R.string.camera26_dual)
+            camera.hasSecondLens() -> SdkLensLinks.summary(host, camera, route)
             else -> host.getString(myicsee.app.R.string.camera26_verified, recent.channel + 1, recent.port)
         }
     }

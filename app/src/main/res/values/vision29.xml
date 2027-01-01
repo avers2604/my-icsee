@@ -1,0 +1,9 @@
+<resources>
+    <string name="vision29_choose">Choose a person in the frame. Tap their number to start following. Select again if the target is lost or people overlap.</string>
+    <string name="vision29_tap">Tap a number on the person to follow.</string>
+    <string name="vision29_target">Person %1$d · %2$d%% from the left of the frame</string>
+    <string name="vision29_home">Return to a chosen preset once after a pan and 10 seconds with nobody in the frame. Up to 5 steps and one return in a minute. Check the path and keep live video open.</string>
+    <string name="vision29_select">Confirm the return preset</string>
+    <string name="vision29_no_home">No verified presets for this motor. Save a preset in ONVIF controls or disable return.</string>
+    <string name="vision29_recalled">The camera accepted the return command. Check the position on video. Following ended.</string>
+</resources>

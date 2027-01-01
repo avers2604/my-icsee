@@ -3,6 +3,9 @@ package myicsee.app.camera
 import android.os.SystemClock
 import myicsee.app.camera.OnvifMediaCodec.Direction
 import myicsee.app.camera.OnvifMediaCodec.Step
+import myicsee.app.camera.OnvifMediaCodec.Preset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import myicsee.core.PersonObservation
 import myicsee.core.PersonState
 
@@ -67,7 +70,52 @@ internal class VisionFollower(
     @Volatile private var client: OnvifMediaClient? = null
 
     @Volatile private var closed = false
-    private val motion = VisionMotion(SystemClock.elapsedRealtime())
+    private var motion = VisionMotion(SystemClock.elapsedRealtime())
+    private val clear = VisionDeparture()
+    @Volatile private var home: Preset? = null
+    private val cancelled = CountDownLatch(1)
+    private var steps = 0
+    val armed get() = home != null
+
+    fun positions(): List<Preset> {
+        val session = client ?: return emptyList()
+        if (closed || !session.timedRecallAvailable ||
+            !(session.singleMotorSource || session.dedicatedPairMotor && pairedReady())
+        ) return emptyList()
+        val presets = session.presets()
+        return presets.filter { it.name.isNotBlank() && PtzRoute.samePreset(it, presets) }
+    }
+
+    fun arm(preset: Preset) {
+        if (!closed && preset in positions()) {
+            motion = VisionMotion(SystemClock.elapsedRealtime())
+            home = preset
+        }
+    }
+
+    /** Foreground only. Re-read the profile, endpoint, motor and preset before dispatch. */
+    fun returnIfClear(empty: Boolean, captured: Long): Boolean {
+        val selected = home ?: return false
+        if (closed || !clear.take(empty, captured, SystemClock.elapsedRealtime())) return false
+        val session = checkNotNull(client)
+        fun fresh(): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            return !closed && !motion.expired(now) && pairedReady() &&
+                now - captured in 0L..MAX_FRAME_AGE_MS && target.clock.get() >= captured &&
+                CameraReachability.network(target.frame.context.applicationContext, target.camera) == target.network
+        }
+        val guard = PtzManualMove(valid = ::fresh, stop = session::stopPatrol)
+        session.manualMove = guard
+        try {
+            session.verifiedRecall(selected, ::fresh)
+            cancelled.await(PtzPulse.HOLD_SECONDS.toLong(), TimeUnit.SECONDS)
+            return true
+        } finally {
+            guard.finish()
+            session.manualMove = null
+        }
+    }
+
     private var pairedKey: String? = null
     private var axes = PtzAxes()
 
@@ -112,6 +160,8 @@ internal class VisionFollower(
         captured: Long,
     ): Boolean {
         val now = SystemClock.elapsedRealtime()
+        // Reserve one of the six commands for the explicitly selected return.
+        if (armed && steps >= 5) return !closed && !motion.expired(now)
         val step = motion.step(observation, captured, now)
         if (!closed && step != null && target.clock.get() >= captured) {
             val session = checkNotNull(client)
@@ -133,12 +183,16 @@ internal class VisionFollower(
                     guard.finish()
                 }
             }
+            steps++
+            clear.moved()
         }
         return !closed && !motion.expired(SystemClock.elapsedRealtime())
     }
 
     override fun close() {
         closed = true
+        client?.manualMove?.cancel()
+        cancelled.countDown()
         client?.close()
         client = null
     }

@@ -18,7 +18,7 @@ internal object SdkAccess {
     fun scoped(revision: String?, boot: Int, handle: Long?): String? =
         if (revision == null || boot < 0 || handle == null || handle == 0L) null else "$revision/$boot/$handle"
 
-    private fun scope(context: Context, revision: String?, network: Network?): String? = runCatching {
+    fun scope(context: Context, revision: String?, network: Network?): String? = runCatching {
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         scoped(revision, boot, network?.networkHandle)
     }.getOrNull()
@@ -29,6 +29,7 @@ internal object SdkAccess {
     }.getOrDefault(false)
 
     fun clear(context: Context, id: String) {
+        SdkLensLinks.clear(context, id)
         store(context).edit().remove(key(id)).apply()
     }
 

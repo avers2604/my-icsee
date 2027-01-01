@@ -5,7 +5,7 @@
     <string name="widget_label">My iCSee · Снимок камеры</string>
     <string name="widget_empty">Откройте эфир → Виджет → Показать кадр</string>
     <string name="widget_button">Виджет</string>
-    <string name="widget_permission">Один снимок будет виден на всех виджетах My iCSee этого телефона. Касание откроет камеру. Обновляйте кадр вручную. После перезагрузки виджет может очиститься.</string>
+    <string name="widget_permission">Снимок виден на всех виджетах My iCSee. Касание откроет камеру. После выхода из эфира обновление прекратится, но последний снимок останется до очистки или перезапуска.</string>
     <string name="widget_clear">Очистить</string>
     <string name="widget_set">Показать кадр</string>
     <string name="widget_time">Снимок · %1$s</string>

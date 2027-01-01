@@ -1,0 +1,11 @@
+<resources>
+    <string name="route29_pair">Объектив %1$d → канал SDK %2$d</string>
+    <string name="route29_link">Объективы и быстрые команды</string>
+    <string name="route29_title">Канал %1$d · Сверьте эфир с объективом в ленте. Подтвердите только отдельный вид.</string>
+    <string name="route29_confirm">Вижу объектив %1$d на канале %2$d. Использовать SDK для быстрых команд</string>
+    <string name="route29_clear">Снять все привязки объективов этой камеры</string>
+    <string name="route29_cleared">Привязки сняты</string>
+    <string name="route29_saved">Канал запомнен. Для поворота подтвердите отдельный привод на панели поворота.</string>
+    <string name="route29_need">Нужен прямой эфир в той же сети с сохранённым доступом. Завершите запись, разговор или загрузку.</string>
+    <string name="route29_composite">Общий кадр нельзя привязать как отдельный объектив.</string>
+</resources>

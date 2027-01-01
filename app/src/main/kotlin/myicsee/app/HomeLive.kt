@@ -1,7 +1,8 @@
 package myicsee.app
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -92,11 +93,13 @@ internal fun ArchiveButton(card: CardState, act: CardActions) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeLiveCard(
     card: CardState,
     act: CardActions,
     live: HomePicture,
+    openOptions: () -> Unit,
     options: @Composable () -> Unit,
 ) {
     val tile = live.tile
@@ -105,6 +108,16 @@ internal fun HomeLiveCard(
     val playing = frame != null && !tile.buffering && !tile.recovering && error == 0
     val name = card.record.name.orEmpty()
     val open = stringResource(R.string.home_open_camera, name)
+    val quick = stringResource(R.string.home29_quick_settings, name)
+    // A long press only reveals the same menu as More. Never start a second player or issue a command.
+    fun Modifier.openOrConfigure() = combinedClickable(
+        enabled = card.ready,
+        role = Role.Button,
+        onClickLabel = open,
+        onClick = act.open,
+        onLongClickLabel = quick,
+        onLongClick = openOptions,
+    )
     val scheme = MaterialTheme.colorScheme
     val color = when {
         error != 0 -> scheme.error
@@ -126,8 +139,7 @@ internal fun HomeLiveCard(
                 Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 14.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f).clickable(enabled = card.ready, role = Role.Button,
-                    onClickLabel = open, onClick = act.open).heightIn(min = 48.dp).padding(vertical = 5.dp),
+                Column(Modifier.weight(1f).openOrConfigure().heightIn(min = 48.dp).padding(vertical = 5.dp),
                     verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (card.pinned) Glyph(R.drawable.ic_pin21, stringResource(R.string.home21_pinned), 16, scheme.primary)
@@ -169,8 +181,7 @@ internal fun HomeLiveCard(
                     OfflinePanel(card, act, error, live.editRoute) { live.retry(tile) }
                 } else {
                     Box(
-                        Modifier.fillMaxSize().clickable(enabled = card.ready, role = Role.Button,
-                            onClickLabel = open, onClick = act.open),
+                        Modifier.fillMaxSize().openOrConfigure(),
                         contentAlignment = Alignment.Center,
                     ) {
                         when {

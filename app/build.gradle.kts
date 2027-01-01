@@ -42,8 +42,8 @@ android {
         }
         if (withSdk) ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         targetSdk = 35
-        versionCode = 29
-        versionName = "0.2.0-beta.28"
+        versionCode = 30
+        versionName = "0.2.0-beta.29"
     }
     androidResources.noCompress += "tflite"
     if (compactHome) {

@@ -36,7 +36,7 @@ internal class VisionJournal(target: VisionTarget, options: VisionEventOptions) 
     private var remaining = 5
     private val exporting = AtomicBoolean()
     @Volatile private var closed = false
-    val objects = if (options.animals || options.vehicles) ArrayList<VisionObject>() else null
+    val objects = if (options.animals || options.vehicles || options.unattended) ArrayList<VisionObject>() else null
 
     fun start() {
         if (replay != null && replay.seconds == 0) {
@@ -51,11 +51,11 @@ internal class VisionJournal(target: VisionTarget, options: VisionEventOptions) 
         }
     }
 
-    fun observe(person: PersonObservation, zones: DetectionZones, captured: Long) {
+    fun observe(person: PersonObservation, zones: DetectionZones, captured: Long, unoccupied: Boolean) {
         if (closed) return
         val now = SystemClock.elapsedRealtime()
         pending.clear()
-        policy.observe(person, objects.orEmpty(), zones, captured, now) { pending.add(it) }
+        policy.observe(person, objects.orEmpty(), zones, captured, now, unoccupied) { pending.add(it) }
         if (pending.isNotEmpty()) {
             val at = System.currentTimeMillis() - (now - captured)
             val batch = pending.map { AlarmEvent(null, it.kind, true, at, phone = PhoneOrigin(it, lens)) }

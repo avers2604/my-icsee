@@ -1,0 +1,8 @@
+<resources>
+    <string name="p2p29_open">Open the saved camera via P2P</string>
+    <string name="p2p29_local">A local route is available. Test P2P when away from the home network.</string>
+    <string name="p2p29_offline">No validated internet connection. Connection has not started.</string>
+    <string name="p2p29_saved">Save changes to the serial, channel and P2P consent first.</string>
+    <string name="p2p29_consent">No saved P2P consent for this camera.</string>
+    <string name="p2p29_ready">Network conditions allow a P2P attempt.</string>
+</resources>

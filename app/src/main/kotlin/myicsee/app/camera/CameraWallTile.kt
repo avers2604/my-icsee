@@ -368,7 +368,7 @@ internal class CameraWallTile(
         (home ?: HomeRefusals.session).note(source, message)
         error = message
         if (announce) StreamAlerts.lost(host, source.camera.id, source.lens, source.camera.dualLens)
-        if (wait && before != null && !host.isFinishing && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (wait && !host.isFinishing && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             val monitor = StreamReturn(host, source, before) { approved ->
                 stopWatching()
                 if (approved != null && home?.reason(source) == null &&

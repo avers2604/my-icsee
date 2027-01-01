@@ -1,0 +1,15 @@
+<resources>
+    <string name="lag29_title">Measure video delay</string>
+    <string name="lag29_aim">Face the screen toward this lens. Keep the phone close enough for the camera to read the digits. After 6 seconds the app will capture one frame of the stream to compare with its timer. The frame stays in memory only until this dialog closes.</string>
+    <string name="lag29_none">Camera to screen delay has not been measured</string>
+    <string name="lag29_start">Start measurement</string>
+    <string name="lag29_wait">Hold the screen toward the lens until a frame appears</string>
+    <string name="lag29_digits">Three digits shown in the captured image</string>
+    <string name="lag29_read">Calculate delay</string>
+    <string name="lag29_retry">No fresh frame. Check the stream and try again.</string>
+    <string name="lag29_invalid">Check the digits or try again</string>
+    <string name="lag29_estimate">Camera → screen · about %1$d ms. Frame rate and timer rendering affect accuracy.</string>
+    <string name="lag29_export">Report without camera details</string>
+    <string name="lag29_share">Share</string>
+    <string name="lag29_noshare">No app available for sharing</string>
+</resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="history29_title">Check history · %1$d</string>
+    <string name="history29_note">Latest successful response per feature for this profile. Up to 64 records. History cannot grant access or guarantee commands will work.</string>
+    <string name="history29_empty">No saved responses yet. Use camera features to collect them.</string>
+    <string name="history29_clear">Clear check history</string>
+    <string name="history29_channel">Channel %1$d</string>
+    <string name="history29_device">Device</string>
+    <string name="history29_live">Live video</string>
+    <string name="history29_records">Recording list received</string>
+    <string name="history29_play">SD playback</string>
+    <string name="history29_motor">Motor reported by camera</string>
+    <string name="history29_voice">Camera accepted talk request</string>
+    <string name="history29_events">Event subscription</string>
+</resources>

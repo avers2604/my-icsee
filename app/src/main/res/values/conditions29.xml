@@ -1,0 +1,7 @@
+<resources>
+    <string name="conditions29_bag">Flag a possibly unattended item. A person must appear near a backpack, handbag or suitcase, followed by one stationary item for 30 seconds with nobody in view. Keep the camera still.</string>
+    <string name="conditions29_title">Possibly unattended item · Phone AI</string>
+    <string name="conditions29_noise">Reduce false person alerts from rain, snow and branches. Check box size and stability for longer. Fast or distant people may be missed.</string>
+    <string name="conditions29_dark">Increase sensitivity to people in low light. Check more frames. Light and pan controls keep their usual requirements.</string>
+    <string name="conditions29_note">Filters affect person indicators, alerts and history in this session. Weather may still cause false detections.</string>
+</resources>

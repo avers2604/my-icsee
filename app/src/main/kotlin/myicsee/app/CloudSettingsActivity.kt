@@ -50,6 +50,8 @@ import myicsee.app.camera.CloudLink
 import myicsee.app.camera.CloudProvider
 import myicsee.app.camera.CloudQr
 import myicsee.app.camera.CloudRouter
+import myicsee.app.camera.RemoteReadiness
+import myicsee.app.camera.CameraReachability
 import myicsee.app.camera.HomeVpn
 import myicsee.core.AppearanceSettings
 
@@ -133,6 +135,30 @@ internal class CloudSettingsActivity : ComponentActivity() {
         busy = false
     }
 
+    private suspend fun Form.testSaved() {
+        if (busy || openingSdk || isFinishing || !CloudProvider.AVAILABLE) return
+        busy = true
+        try {
+            val profile = camera ?: return
+            val entered = CloudLink.create(serial, (channel.toIntOrNull() ?: 0) - 1, auto)
+            val check = withContext(Dispatchers.IO) {
+                val host = this@CloudSettingsActivity
+                RemoteReadiness.evaluate(CloudProvider.AVAILABLE, HomeVpn.selected(host, profile.id),
+                    vault.cloud.find(profile), entered, CameraReachability.network(host, profile) != null,
+                    CloudRouter.online(host))
+            }
+            if (isFinishing || isDestroyed || !hasWindowFocus()) return
+            error = check.text.takeUnless { check == RemoteReadiness.READY }
+            // The remote activity must independently recheck the binding, route and denied-login lock.
+            if (check == RemoteReadiness.READY) {
+                openingSdk = true
+                SdkEntry.open(this@CloudSettingsActivity, profile.id, remote = true)
+            }
+        } finally {
+            busy = false
+        }
+    }
+
     @Composable
     private fun EditLink() {
         val form = remember { Form() }
@@ -180,6 +206,11 @@ internal class CloudSettingsActivity : ComponentActivity() {
                 enabled = !form.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.cloud_save)) }
+            if (form.saved && CloudProvider.AVAILABLE) {
+                OutlinedButton(onClick = { scope.launch { form.testSaved() } },
+                    enabled = !form.busy && !form.vpn && form.auto,
+                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.p2p29_open)) }
+            }
             if (form.saved) {
                 TextButton(onClick = { scope.launch { form.applyChange(true) } }, enabled = !form.busy) {
                     Text(stringResource(R.string.cloud_remove), color = MaterialTheme.colorScheme.error)

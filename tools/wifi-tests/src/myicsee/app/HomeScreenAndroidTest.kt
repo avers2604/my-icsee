@@ -7,11 +7,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
+import myicsee.app.camera.CameraPreviewActivity
 import myicsee.app.camera.CameraSetupPort
 import myicsee.app.camera.CloudProvider
 import myicsee.app.camera.CloudRouter
@@ -145,6 +148,32 @@ class HomeScreenAndroidTest {
         }
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         awaitBoth()
+    }
+
+    @Test
+    fun aSingleTapOnTheTitleStillOpensOnlyTheRequestedLivePlayer() {
+        seedCameras()
+        awaitBoth()
+        rule.onNodeWithText("Балкон").performClick()
+        rule.runOnIdle {
+            val host = shadowOf(rule.activity)
+            val next = checkNotNull(host.nextStartedActivity)
+            assertEquals(CameraPreviewActivity::class.java.name, next.component?.className)
+            assertEquals("b", next.getStringExtra(CameraPreviewActivity.EXTRA_ID))
+            assertNull(host.nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun holdingTitleOpensTheMatchingMenuWithoutLaunchingAPlayer() {
+        seedCameras()
+        awaitBoth()
+        rule.onNodeWithText("Гараж").performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.onNodeWithText("Закрепить первой").assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            assertEquals("a", ViewModelProvider(rule.activity)[HomeViewModel::class.java].firstCamera)
+            assertNull(shadowOf(rule.activity).nextStartedActivity)
+        }
     }
 
     @Test

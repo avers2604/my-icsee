@@ -162,6 +162,9 @@ internal class PhoneDetector private constructor(
     private val count = FloatArray(1)
     private val outputs = mutableMapOf<Int, Any>(0 to boxes, 1 to classes, 2 to scores, COUNT_INDEX to count)
 
+    // Sample the already scaled frame, before letterbox padding. No second readback.
+    fun lightLevel() = frameLuma(rgb.pixels)
+
     fun detect(frame: Bitmap, objects: MutableList<VisionObject>? = null): List<LocalDetection> {
         objects?.clear()
         require(frame.width == shape.width && frame.height == shape.height)

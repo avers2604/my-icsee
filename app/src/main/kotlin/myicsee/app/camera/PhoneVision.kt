@@ -55,10 +55,17 @@ internal class VisionOptions(
     val economy: Boolean = false,
     val light: Boolean = false,
     val journal: VisionEventOptions? = null,
+    val choosePerson: Boolean = false,
+    val returnHome: Boolean = false,
+    val autoOff: Boolean = false,
+    val weatherFilter: Boolean = false,
+    val lowLight: Boolean = false,
 ) {
     init {
         require(!follow || zone == null)
         require(!photo || alerts)
+        require(follow || (!choosePerson && !returnHome))
+        require(light || !autoOff)
     }
 
     fun sampleInterval(state: PersonState): Long =
@@ -94,16 +101,25 @@ internal class PhoneVision(
         }
         val target = VisionTarget(camera, lens, frame, clock, network, replay)
         val alerts = check(R.string.vision22_notify)
+        val weather = check(R.string.conditions29_noise)
+        val lowLight = check(R.string.conditions29_dark)
         val photo = check(R.string.vision22_crop)
         val economy = check(R.string.vision22_eco).apply {
             isChecked = host.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
         }
         val light = check(R.string.vision26_light)
+        val autoOff = check(R.string.light29_auto).apply { visible(false) }
         val lightHint = text(R.string.vision26_light_hint).apply { visible(false) }
-        light.setOnCheckedChangeListener { _, on -> lightHint.visible(on) }
+        light.setOnCheckedChangeListener { _, on ->
+            lightHint.visible(on)
+            autoOff.visible(on)
+            if (!on) autoOff.isChecked = false
+        }
         val follow = check(R.string.vision_follow).apply {
             if (target.followPair != null) text = host.getString(R.string.ptz28_follow_dual, lens + 1)
         }
+        val choosePerson = check(R.string.vision29_choose).apply { visible(false) }
+        val returnHome = check(R.string.vision29_home).apply { visible(false) }
         val offer = check(R.string.ptz20_hint_enable)
         val once = check(R.string.ptz20_auto_enable)
         val other = CheckBox(host).apply {
@@ -113,6 +129,12 @@ internal class PhoneVision(
         once.visible(false)
         other.visible(false)
         follow.setOnCheckedChangeListener { _, on ->
+            choosePerson.visible(on)
+            returnHome.visible(on)
+            if (!on) {
+                choosePerson.isChecked = false
+                returnHome.isChecked = false
+            }
             offer.isEnabled = !on
             economy.isEnabled = !on
             if (on) economy.isChecked = false
@@ -140,14 +162,22 @@ internal class PhoneVision(
                 addView(text(R.string.vision_info))
                 addNotificationChoice(this, alerts, photo)
                 events.addTo(this)
+                addView(weather)
+                addView(lowLight)
+                addView(text(R.string.conditions29_note))
                 if (target.supportsLight()) {
                     addView(light)
+                    addView(autoOff)
                     addView(lightHint)
                 }
                 addView(economy)
                 addView(text(R.string.vision22_eco_hint))
                 when {
-                    target.supportsPan() || target.followPair != null -> addView(follow)
+                    target.supportsPan() || target.followPair != null -> {
+                        addView(follow)
+                        addView(choosePerson)
+                        addView(returnHome)
+                    }
                     camera.hasSecondLens() -> addView(text(R.string.ptz28_follow_hint))
                     else -> addView(text(R.string.vision_no_motor))
                 }
@@ -181,6 +211,11 @@ internal class PhoneVision(
                             economy = economy.isChecked,
                             light = light.isChecked && target.supportsLight(),
                             journal = events.options(),
+                            choosePerson = follow.isChecked && choosePerson.isChecked,
+                            returnHome = follow.isChecked && returnHome.isChecked,
+                            autoOff = target.supportsLight() && light.isChecked && autoOff.isChecked,
+                            weatherFilter = weather.isChecked,
+                            lowLight = lowLight.isChecked,
                         ),
                     )
                 }.show()

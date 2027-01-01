@@ -136,4 +136,44 @@ class VisionLightTest {
         assertEquals(Change.NOT_SENT, VisionLightCommand.enable(camera) { allowed })
         assertEquals(0, camera.lights)
     }
+    @Test
+    fun offRequiresVerifiedActivationAndFiveContinuousSecondsOfFreshEmptyFrames() {
+        for (result in Change.entries) {
+            val departure = LightDeparture()
+            departure.enabled(result)
+            val triggers = (0..24).filter { i -> departure.observe(PersonState.ABSENT, 250L * i, 250L * i) }
+            assertEquals(if (result == Change.VERIFIED) listOf(20) else emptyList<Int>(), triggers)
+            assertEquals(result == Change.VERIFIED, departure.current(6100))
+            assertFalse(departure.current(6501))
+            assertFalse(departure.observe(PersonState.PRESENT, 6500, 6500))
+            assertFalse(departure.current(6500))
+        }
+    }
+
+    @Test
+    fun interruptedEmptyFramesNeverSwitchOffAndTheFinalWriteRechecksOwnership() {
+        for (state in PersonState.entries.filter { it != PersonState.ABSENT }) {
+            val departure = LightDeparture()
+            departure.enabled(Change.VERIFIED)
+            for (i in 0..9) assertFalse(departure.observe(PersonState.ABSENT, i * 500L, i * 500L))
+            assertFalse(departure.observe(state, 5000, 5000))
+            assertFalse(departure.observe(PersonState.ABSENT, 5500, 5500))
+            assertFalse(departure.observe(PersonState.ABSENT, 6000, 7000))
+            assertFalse(departure.observe(PersonState.ABSENT, 13000, 13000))
+        }
+        val host = "owned-lamp"
+        val token = Any()
+        val camera = Camera()
+        assertEquals(Change.NOT_SENT, VisionLightCommand.disable(camera) { true })
+        assertEquals(Change.VERIFIED, VisionLightCommand.enable(camera) { true })
+        VisionLightOwner.take(host, token)
+        camera.updated = { VisionLightOwner.cancel(host) }
+        assertEquals(Change.NOT_SENT, VisionLightCommand.disable(camera) { VisionLightOwner.holds(host, token) })
+        assertEquals(1, camera.lights)
+        camera.updated = {}
+        assertEquals(Change.VERIFIED, VisionLightCommand.disable(camera) { true })
+        assertEquals(false, DvripQuickLight.value(camera.state))
+        assertEquals("Close", DvripWhiteLight.mode(camera.state))
+        assertEquals(7, camera.state.getInt("Extra"))
+    }
 }

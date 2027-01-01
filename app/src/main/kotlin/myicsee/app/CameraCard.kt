@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,8 +70,11 @@ internal fun CameraCard(
     act: CardActions,
     live: HomePicture,
 ) {
+    val menu = remember(card.record.id, card.lens, card.enabled, card.readable) { mutableStateOf(false) }
     if (card.readable) {
-        HomeLiveCard(card, act, live) { card.Options(act, live.editRoute) }
+        HomeLiveCard(card, act, live, openOptions = { if (card.ready) menu.value = true }) {
+            card.Options(act, live.editRoute, menu)
+        }
     } else {
         // Keep removal available for an unreadable vault entry, without starting a stream.
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -83,7 +87,7 @@ internal fun CameraCard(
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                card.Options(act, live.editRoute)
+                card.Options(act, live.editRoute, menu)
             }
         }
     }
@@ -93,10 +97,11 @@ internal fun CameraCard(
 private fun CardState.Options(
     act: CardActions,
     vpn: () -> Unit,
+    expanded: MutableState<Boolean>,
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var menu by remember(lens, enabled) { mutableStateOf(false) }
+    var menu by expanded
     var details by remember(record.id) { mutableStateOf(false) }
     var routeNotice by remember(record.id) { mutableStateOf(false) }
     if (routeNotice) {

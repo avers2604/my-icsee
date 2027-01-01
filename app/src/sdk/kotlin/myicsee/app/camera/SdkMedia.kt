@@ -44,6 +44,7 @@ internal class SdkMedia(
     private val firstVideo: () -> Unit,
     private val liveLost: () -> Unit,
 ) : AutoCloseable {
+    var onArchiveFrame: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaManager<*, *>? = null
     private var closed = false
@@ -600,6 +601,7 @@ internal class SdkMedia(
             if (search == null && (player is MonitorManager || playing != null)) {
                 if (!ready) {
                     mute()
+                    if (playing != null && player is DevRecordManager) onArchiveFrame?.invoke()
                     if (preview) {
                         main.postDelayed(previewLimit, 10_000)
                         playing?.let { clip ->

@@ -13,6 +13,7 @@ internal fun PhoneSignal.visionTitle(): Int = when (this) {
     PhoneSignal.DWELL -> R.string.vision28_stayed
     PhoneSignal.ANIMAL -> R.string.vision28_animal
     PhoneSignal.VEHICLE -> R.string.vision28_vehicle
+    PhoneSignal.UNATTENDED_BAG -> R.string.conditions29_title
 }
 
 internal data class VisionEventOptions(
@@ -21,6 +22,7 @@ internal data class VisionEventOptions(
     val crossingAt: Int? = null,
     val dwell: Boolean = false,
     val clips: Boolean = false,
+    val unattended: Boolean = false,
 ) {
     init {
         require(crossingAt == null || crossingAt in 10..90)
@@ -33,6 +35,7 @@ internal fun cocoSignal(category: Float): PhoneSignal? {
     if (!category.isFinite() || category.toInt().toFloat() != category) return null
     return when (category.toInt()) {
         2, 3, 5, 7 -> PhoneSignal.VEHICLE // car, motorcycle, bus, truck
+        26, 30, 32 -> PhoneSignal.UNATTENDED_BAG // backpack, handbag, suitcase
         in 15..24 -> PhoneSignal.ANIMAL // bird through giraffe
         else -> null
     }
@@ -142,6 +145,7 @@ private class Crossing(private val x: Float) {
 
 internal class VisionEventPolicy(private val options: VisionEventOptions) {
     private val animals = if (options.animals) ObjectGate(PhoneSignal.ANIMAL) else null
+    private val bag = if (options.unattended) ForgottenBag() else null
     private val vehicles = if (options.vehicles) ObjectGate(PhoneSignal.VEHICLE) else null
     private val crossing = options.crossingAt?.let { Crossing(it / 100f) }
     private val presence = Occupancy()
@@ -155,10 +159,12 @@ internal class VisionEventPolicy(private val options: VisionEventOptions) {
         zones: DetectionZones,
         captured: Long,
         now: Long,
+        unoccupied: Boolean = person.state == PersonState.ABSENT,
         emit: (PhoneSignal) -> Unit,
     ) {
         val fresh = captured >= 0L && captured > last && captured <= now && now - captured <= MAX_AGE
         if (!fresh || captured - last > MAX_AGE) {
+            bag?.interrupt()
             animals?.interrupt()
             vehicles?.interrupt()
             presence.interrupt()
@@ -181,6 +187,7 @@ internal class VisionEventPolicy(private val options: VisionEventOptions) {
         if (options.dwell && stay.sample(empty, arrived >= 0L && captured - arrived >= STAY_MS, captured)) {
             emit(PhoneSignal.DWELL)
         }
+        if (bag?.sample(objects, zones, box, empty && unoccupied, captured) == true) emit(PhoneSignal.UNATTENDED_BAG)
         if (animals?.sample(objects, zones, captured) == true) emit(PhoneSignal.ANIMAL)
         if (vehicles?.sample(objects, zones, captured) == true) emit(PhoneSignal.VEHICLE)
     }

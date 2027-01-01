@@ -1,5 +1,3 @@
-import java.lang.management.ManagementFactory;
-import java.lang.management.ThreadMXBean;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,7 +21,7 @@ public final class MediaLab {
     private static native boolean key(byte[] frame, boolean hevc, boolean critical);
     private static native int[] merge(long[] video, long[] audio);
 
-    private static final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
+
     private static final int ROUNDS = 9;
     private static volatile long sink;
     private static volatile Object output;
@@ -140,7 +138,11 @@ public final class MediaLab {
     }
 
     @FunctionalInterface interface Operation { int run(int i); }
-    private record Case(String label, Operation operation) {}
+    private static final class Case {
+        final String label;
+        final Operation operation;
+        Case(String label, Operation operation) { this.label = label; this.operation = operation; }
+    }
 
     private static long batch(int count, Operation operation) {
         long sum = 0;
@@ -156,9 +158,9 @@ public final class MediaLab {
         for (int round = -4; round < ROUNDS; round++) {
             for (int n = 0; n < variants.length; n++) {
                 int which = Math.floorMod(round + n, variants.length);
-                long t = System.nanoTime(), start = clock.getCurrentThreadCpuTime();
+                long t = System.nanoTime(), start = CpuClock.read();
                 long value = batch(count, variants[which].operation);
-                long used = clock.getCurrentThreadCpuTime() - start, elapsed = System.nanoTime() - t;
+                long used = CpuClock.read() - start, elapsed = System.nanoTime() - t;
                 require(value == reference, "benchmark checksum " + name);
                 if (round >= 0) {
                     cpu[which][round] = used / (double)count;
@@ -175,8 +177,7 @@ public final class MediaLab {
     }
 
     private static void benchmark() {
-        require(clock.isCurrentThreadCpuTimeSupported(), "No CPU timer");
-        if (!clock.isThreadCpuTimeEnabled()) clock.setThreadCpuTimeEnabled(true);
+        CpuClock.prepare();
         Random random = new Random(28);
         System.out.println("case,implementation,iterations,cpu_median_ns,cpu_min_ns,cpu_max_ns,wall_median_ns");
         try (VisionRgb frame = new VisionRgb(new VisionInput(320,180))) {

@@ -35,9 +35,15 @@ internal object XmEvidence {
 /** No probing on entry. Each link reuses the ordinary control and its existing permission checks. */
 internal class CapabilitySheet(
     private val host: CameraPreviewActivity, private val ui: LivePreviewUi, private val stream: LiveCameraStream,
+    private val frame: CameraVideoFrame = ui.first,
 ) : AutoCloseable {
     private val camera = host.camera
     private var dialog: AlertDialog? = null
+    private var optical: OpticalTest? = null
+    private var preview: AlertDialog? = null
+    private var history: AlertDialog? = null
+    private var lag: Long? = null
+    private val initialStream = stream.videoClock
 
     fun show() {
         val pad = LiveLayout.dp(host, 16)
@@ -75,6 +81,19 @@ internal class CapabilitySheet(
             ui.first.region.split -> R.string.cap_crop
             else -> R.string.cap_single
         }))
+        val delay = info(text(R.string.lag29_none))
+        button(text(R.string.lag29_title), stream.ready) {
+            optical?.close()
+            optical = OpticalTest(host, stream, frame) {
+                lag = it
+                delay.text = host.getString(R.string.lag29_estimate, it)
+            }.also { it.show() }
+        }
+        button(text(R.string.lag29_export), true) {
+            preview?.dismiss()
+            preview = previewReport(host, OpticalDelay.report(android.os.Build.VERSION.SDK_INT, SdkEntry.enabled,
+                stream.ready, camera.hasSecondLens(), stream.diagnostics(false), lag.takeIf { initialStream === stream.videoClock }))
+        }
         val result = info("")
         result.visible(false)
         button(text(R.string.cap_test), route != null) { test ->
@@ -101,6 +120,27 @@ internal class CapabilitySheet(
                 close()
                 ui.configuration.performClick()
             }
+        }
+        val records = CapabilityHistory.read(host, camera)
+        button(host.getString(R.string.history29_title, records.size), true) { trigger ->
+            val found = CapabilityHistory.read(host, camera)
+            val content = buildString {
+                append(text(R.string.history29_note))
+                if (found.isEmpty()) append("\n\n").append(text(R.string.history29_empty))
+                found.forEach { append("\n\n").append(it.describe(host)) }
+            }
+            history?.dismiss()
+            val builder = AlertDialog.Builder(host)
+                .setTitle(host.getString(R.string.history29_title, found.size))
+                .setMessage(content)
+                .setNegativeButton(android.R.string.cancel, null)
+            if (found.isNotEmpty()) builder.setNeutralButton(R.string.history29_clear) { _, _ ->
+                if (host.interactive && host.camera === camera) {
+                    CapabilityHistory.clear(host, camera.id)
+                    trigger.text = host.getString(R.string.history29_title, 0)
+                }
+            }
+            history = builder.show()
         }
         info(text(R.string.cap_status))
         fun row(label: Int, kind: String, target: Button) {
@@ -140,6 +180,9 @@ internal class CapabilitySheet(
     }
 
     override fun close() {
+        history?.dismiss()
+        optical?.close()
+        preview?.dismiss()
         dialog?.dismiss()
         dialog = null
     }

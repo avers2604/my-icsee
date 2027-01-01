@@ -23,6 +23,7 @@ enum class PhoneSignal(val kind: AlarmKind) {
     DWELL(AlarmKind.HUMAN),
     ANIMAL(AlarmKind.OTHER),
     VEHICLE(AlarmKind.OTHER),
+    UNATTENDED_BAG(AlarmKind.OTHER),
 }
 
 data class PhoneOrigin(val signal: PhoneSignal, val lens: Int) {

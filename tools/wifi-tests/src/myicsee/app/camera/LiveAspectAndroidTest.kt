@@ -4,6 +4,7 @@ import android.app.Activity
 import android.view.View
 import android.view.View.MeasureSpec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -142,6 +143,46 @@ class LiveAspectAndroidTest {
             ui.measurePortrait()
             ui.fillsWidth(8.0 / 9)
             assertSame(output, ui.first.videoOutput)
+        }
+
+    @Test
+    fun idleFullscreenPreservesTheVideoAndAlwaysKeepsStopAndRecoveryVisible() =
+        preview { ui ->
+            val header = ui.focusButton.parent as View
+            val output = ui.first.videoOutput
+            ui.idleHeader(true)
+            assertFalse(ui.controlsHidden)
+            ui.showFocus(true, false)
+            ui.idleHeader(true)
+            ui.measurePortrait()
+            assertTrue(ui.controlsHidden)
+            assertEquals(View.GONE, header.visibility)
+            assertSame(output, ui.first.videoOutput)
+            ui.idleHeader(false)
+            assertEquals(View.VISIBLE, header.visibility)
+            val stop = VisionStop(ui.first)
+            stop.show { stop.close() }
+            ui.idleHeader(true)
+            assertFalse(ui.controlsHidden)
+            assertEquals(View.VISIBLE, header.visibility)
+            stop.close()
+            ui.actions.stop.visibility = View.VISIBLE
+            ui.idleHeader(true)
+            assertFalse(ui.controlsHidden)
+            ui.actions.stop.visibility = View.GONE
+            ui.overlay.toggle.isSelected = true
+            ui.idleHeader(true)
+            assertFalse(ui.controlsHidden)
+            ui.overlay.toggle.isSelected = false
+            ui.showRetry(true)
+            ui.idleHeader(true)
+            assertFalse(ui.controlsHidden)
+            ui.showRetry(false)
+            ui.idleHeader(true)
+            assertTrue(ui.controlsHidden)
+            ui.showFocus(false, false)
+            assertEquals(View.VISIBLE, header.visibility)
+            assertFalse(ui.controlsHidden)
         }
 
     @Test

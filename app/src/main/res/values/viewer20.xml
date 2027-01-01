@@ -5,7 +5,7 @@
     <string name="widget_label">My iCSee · Camera still</string>
     <string name="widget_empty">Open live video → Widget → Show frame</string>
     <string name="widget_button">Widget</string>
-    <string name="widget_permission">One still will be visible on all My iCSee widgets on this phone. Tap it to open the camera. Update manually. The widget may clear after a restart.</string>
+    <string name="widget_permission">All My iCSee widgets show the same snapshot. Tap it to open the camera. Leaving live view stops updates, but the last snapshot stays until cleared or restarted.</string>
     <string name="widget_clear">Clear</string>
     <string name="widget_set">Show frame</string>
     <string name="widget_time">Still · %1$s</string>

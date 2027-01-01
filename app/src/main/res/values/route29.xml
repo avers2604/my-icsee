@@ -1,0 +1,11 @@
+<resources>
+    <string name="route29_pair">Lens %1$d → SDK channel %2$d</string>
+    <string name="route29_link">Lenses and shortcuts</string>
+    <string name="route29_title">Channel %1$d · Check the video against the lens on Home. Confirm a separate view only.</string>
+    <string name="route29_confirm">I see lens %1$d on channel %2$d. Use the SDK for shortcuts</string>
+    <string name="route29_clear">Remove all lens links for this camera</string>
+    <string name="route29_cleared">Lens links removed</string>
+    <string name="route29_saved">Channel saved. To use pan controls, verify the separate motor in the pan panel.</string>
+    <string name="route29_need">Use live video with saved access on the same network. Finish any recording, call or download.</string>
+    <string name="route29_composite">A composite view cannot be linked as a separate lens.</string>
+</resources>

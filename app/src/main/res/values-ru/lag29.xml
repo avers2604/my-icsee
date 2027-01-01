@@ -1,0 +1,15 @@
+<resources>
+    <string name="lag29_title">Измерить задержку видео</string>
+    <string name="lag29_aim">Покажите экран телефона объективу. Держите его достаточно близко, чтобы камера видела цифры. Через 6 секунд приложение возьмёт один кадр эфира для сравнения со счётчиком. Кадр останется только в памяти до закрытия окна.</string>
+    <string name="lag29_none">Задержка от камеры до экрана ещё не измерена</string>
+    <string name="lag29_start">Начать замер</string>
+    <string name="lag29_wait">Держите экран перед объективом до появления кадра</string>
+    <string name="lag29_digits">Три цифры с экрана на кадре</string>
+    <string name="lag29_read">Рассчитать задержку</string>
+    <string name="lag29_retry">Нет свежего кадра. Проверьте эфир и повторите замер.</string>
+    <string name="lag29_invalid">Проверьте цифры на кадре или повторите замер</string>
+    <string name="lag29_estimate">Камера → экран · около %1$d мс. На оценку влияют частота кадров и время отображения счётчика.</string>
+    <string name="lag29_export">Отчёт без данных камеры</string>
+    <string name="lag29_share">Поделиться</string>
+    <string name="lag29_noshare">Нет приложения для передачи отчёта</string>
+</resources>
